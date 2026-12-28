@@ -395,19 +395,31 @@
     function menuIsOpen(menu) { return menu && !menu.hidden; }
     function anyVctlMenuOpen() { return vctlMenus.some(function (menu) { return menu.isOpen(); }); }
     var hoverControls = false;
+    var pointerInPlayer = false;
+    var lastPointerWasMouse = false;
     var idleTimer = 0;
+    var IDLE_HIDE_DELAY = 2600;
+    var LEAVE_HIDE_DELAY = 500;
     function hasKeyboardFocusInControls() {
         var activeElement = document.activeElement;
         return !!(activeElement && videoControls.contains(activeElement) && activeElement.matches && activeElement.matches(':focus-visible'));
     }
-    function scheduleIdle() {
+    function markPointerType(event) {
+        if (event && event.pointerType) lastPointerWasMouse = event.pointerType === 'mouse';
+    }
+    function scheduleIdle(delay) {
         clearTimeout(idleTimer);
-        if (video.paused || video.ended || hoverControls || anyVctlMenuOpen() || hasKeyboardFocusInControls()) return;
+        if (video.paused || video.ended || hoverControls || draggingSeek || anyVctlMenuOpen() || hasKeyboardFocusInControls()) return;
+        // Leaving the player with a mouse hides the bar after 0.5s. While the
+        // pointer stays over the video (or for touch input) keep the roomier
+        // 2.6s idle window so the controls never feel twitchy.
+        var wait = typeof delay === 'number' ? delay
+            : (pointerInPlayer || !lastPointerWasMouse ? IDLE_HIDE_DELAY : LEAVE_HIDE_DELAY);
         idleTimer = window.setTimeout(function () {
-            if (!video.paused && !video.ended && !hoverControls && !anyVctlMenuOpen() && !hasKeyboardFocusInControls()) {
+            if (!video.paused && !video.ended && !hoverControls && !draggingSeek && !anyVctlMenuOpen() && !hasKeyboardFocusInControls()) {
                 playerWrap.classList.add('controls-idle');
             }
-        }, 2600);
+        }, wait);
     }
     function showControls(restartTimer) {
         playerWrap.classList.remove('controls-idle');
@@ -475,10 +487,29 @@
         video.addEventListener('pause', function () { syncPlayState(); showControls(false); });
         video.addEventListener('ended', function () { syncPlayState(); showControls(false); });
     }
-    playerWrap.addEventListener('pointermove', function () { showControls(true); });
-    playerWrap.addEventListener('pointerdown', function () { showControls(true); });
-    videoControls.addEventListener('pointerenter', function () { hoverControls = true; showControls(true); });
-    videoControls.addEventListener('pointerleave', function () { hoverControls = false; scheduleIdle(); });
+    playerWrap.addEventListener('pointerenter', function (event) {
+        markPointerType(event);
+        pointerInPlayer = true;
+        showControls(true);
+    });
+    playerWrap.addEventListener('pointerleave', function (event) {
+        markPointerType(event);
+        pointerInPlayer = false;
+        scheduleIdle(event && event.pointerType === 'touch' ? IDLE_HIDE_DELAY : LEAVE_HIDE_DELAY);
+    });
+    playerWrap.addEventListener('pointermove', function (event) { markPointerType(event); pointerInPlayer = true; showControls(true); });
+    playerWrap.addEventListener('pointerdown', function (event) { markPointerType(event); pointerInPlayer = true; showControls(true); });
+    videoControls.addEventListener('pointerenter', function (event) {
+        markPointerType(event);
+        pointerInPlayer = true;
+        hoverControls = true;
+        showControls(true);
+    });
+    videoControls.addEventListener('pointerleave', function (event) {
+        markPointerType(event);
+        hoverControls = false;
+        scheduleIdle(!pointerInPlayer && lastPointerWasMouse ? LEAVE_HIDE_DELAY : IDLE_HIDE_DELAY);
+    });
     videoControls.addEventListener('focusin', function () { showControls(false); });
     videoControls.addEventListener('keydown', function () { showControls(true); });
     videoControls.addEventListener('focusout', function () { window.setTimeout(function () { if (!videoControls.contains(document.activeElement)) showControls(true); }, 0); });

@@ -100,6 +100,18 @@ func TestInitAddsProfileColumnsWithoutTouchingExistingRows(t *testing.T) {
 	if stats != want {
 		t.Fatalf("stats = %+v, want %+v (orphan comments/danmaku must be excluded)", stats, want)
 	}
+	publicStats, err := PublicProfileStatsFor("legacy")
+	if err != nil {
+		t.Fatalf("PublicProfileStatsFor: %v", err)
+	}
+	wantPublic := PublicStats{Videos: 1, Comments: 2, Danmaku: 3, DurationSeconds: 125}
+	if publicStats != wantPublic {
+		t.Fatalf("public stats = %+v, want %+v (only ready videos and activity on them)", publicStats, wantPublic)
+	}
+	publicUploads, err := PublicUploadsByUser("legacy")
+	if err != nil || len(publicUploads) != 1 || publicUploads[0].Filename != "older-ready" {
+		t.Fatalf("PublicUploadsByUser should list only ready videos: uploads=%+v err=%v", publicUploads, err)
+	}
 	recent, err := RecentUploadsByUser("legacy", 1)
 	if err != nil || len(recent) != 1 || recent[0].Filename != "newer-failed" {
 		t.Fatalf("RecentUploadsByUser limit/order failed: recent=%+v err=%v", recent, err)

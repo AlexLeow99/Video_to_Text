@@ -33,6 +33,7 @@ func New() http.Handler {
 	mux.HandleFunc("GET /set-language/{lang}", s.handleSetLanguage)
 	mux.HandleFunc("GET /avatar/{username}", s.handleAvatar)
 	mux.HandleFunc("GET /profile", s.handleProfile)
+	mux.HandleFunc("GET /u/{username}", s.handlePublicProfile)
 	mux.HandleFunc("GET /upload", s.handleUpload)
 	mux.HandleFunc("POST /upload", s.handleUpload)
 	mux.HandleFunc("GET /youtube", s.handleYouTube)
@@ -60,6 +61,7 @@ func New() http.Handler {
 	mux.HandleFunc("POST /api/profile/avatar", s.handleAvatarUpload)
 	mux.HandleFunc("DELETE /api/profile/avatar", s.handleAvatarRemove)
 	mux.HandleFunc("POST /api/profile/password", s.handleProfilePassword)
+	mux.HandleFunc("GET /api/users/{username}/preview", s.handlePublicProfilePreview)
 
 	return logRequests(mux)
 }

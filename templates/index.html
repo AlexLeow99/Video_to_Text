@@ -9,24 +9,33 @@
 {{if .records}}
 <div class="video-grid">
     {{range .records}}
-    <a class="video-card" href="/player/{{.Filename}}">
-        <div class="thumb">
-            {{if ne .Status "ready"}}
-            <div class="thumb-badge">{{if eq .Status "processing"}}{{T "index.processing_badge"}}{{else}}{{T "index.failed_badge"}}{{end}}</div>
-            {{end}}
-            <img src="/static/images/{{.Filename}}.png" alt="{{.Title}}" loading="lazy">
-            {{if eq .Status "ready"}}
-            <video muted loop playsinline preload="none" src="/static/videos/{{.Filename}}.mp4"></video>
-            {{end}}
-        </div>
-        <div class="card-body">
-            <div class="card-title" title="{{.Title}}">{{.Title}}</div>
-            <div class="card-meta">
-                <span>{{.Username}}</span>
-                <span>{{.Date}}</span>
+    <article class="video-card">
+        <a class="video-card-link" href="/player/{{.Filename}}">
+            <div class="thumb">
+                {{if ne .Status "ready"}}
+                <div class="thumb-badge">{{if eq .Status "processing"}}{{T "index.processing_badge"}}{{else}}{{T "index.failed_badge"}}{{end}}</div>
+                {{end}}
+                <img src="/static/images/{{.Filename}}.png" alt="{{.Title}}" loading="lazy">
+                {{if eq .Status "ready"}}
+                <video muted loop playsinline preload="none" src="/static/videos/{{.Filename}}.mp4"></video>
+                {{end}}
             </div>
+            <div class="card-body">
+                <div class="card-title" title="{{.Title}}">{{.Title}}</div>
+            </div>
+        </a>
+        <div class="card-meta">
+            {{if .Username}}
+            <button class="user-trigger user-trigger-card" type="button" data-user-preview="{{.Username}}" aria-haspopup="dialog" aria-label="{{T "user_preview.open" "name" .Username}}">
+                <img class="avatar" src="/avatar/{{.Username}}" alt="" loading="lazy">
+                <span>{{.Username}}</span>
+            </button>
+            {{else}}
+            <span>anonymous</span>
+            {{end}}
+            <span>{{.Date}}</span>
         </div>
-    </a>
+    </article>
     {{end}}
 </div>
 {{else}}

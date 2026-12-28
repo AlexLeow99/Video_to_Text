@@ -80,6 +80,31 @@
     <a href="https://github.com/AlexLeow99/Video_to_Text">github.com/AlexLeow99/Video_to_Text</a>
 </footer>
 <div id="lightbox" class="lightbox" hidden><img alt="preview"></div>
+<div class="user-preview" id="userPreview" hidden>
+    <div class="user-preview-backdrop" data-user-preview-close></div>
+    <section class="user-preview-card" role="dialog" aria-modal="true" aria-label="{{T "user_preview.dialog_label"}}" tabindex="-1" aria-busy="true">
+        <button class="user-preview-close" type="button" data-user-preview-close aria-label="{{T "user_preview.close"}}">&times;</button>
+        <div class="user-preview-loading" id="userPreviewLoading" role="status">
+            <span class="loader user-preview-spinner" aria-hidden="true"></span>
+            <span>{{T "user_preview.loading"}}</span>
+        </div>
+        <p class="user-preview-error" id="userPreviewError" role="alert" hidden></p>
+        <div class="user-preview-body" id="userPreviewBody" hidden>
+            <img class="user-preview-avatar" id="userPreviewAvatar" src="" alt="">
+            <h2 id="userPreviewName"></h2>
+            <p class="user-preview-handle" id="userPreviewHandle"></p>
+            <p class="user-preview-bio is-empty" id="userPreviewBio"></p>
+            <p class="user-preview-joined" id="userPreviewJoined"></p>
+            <div class="user-preview-stats" role="group" aria-label="{{T "user_preview.stats_aria"}}">
+                <div><strong id="userPreviewVideos">0</strong><span>{{T "profile.videos"}}</span></div>
+                <div><strong id="userPreviewWatch">0</strong><span>{{T "profile.watch_time"}}</span></div>
+                <div><strong id="userPreviewComments">0</strong><span>{{T "profile.comments"}}</span></div>
+                <div><strong id="userPreviewDanmaku">0</strong><span>{{T "profile.danmaku"}}</span></div>
+            </div>
+            <a class="btn primary user-preview-link" id="userPreviewLink" href="#">{{T "user_preview.view_full"}}</a>
+        </div>
+    </section>
+</div>
 <script>window.I18N = {{.i18nJSON}};</script>
 <script src="/static/app.js"></script>
 <script>

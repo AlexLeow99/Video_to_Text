@@ -1,0 +1,86 @@
+{{define "content"}}
+<div class="public-profile-shell">
+    <a class="profile-back-link" href="/">&#8592; {{T "public_profile.back"}}</a>
+
+    <section class="profile-hero public-profile-hero">
+        <div class="profile-hero-body">
+            <img class="profile-avatar public-profile-avatar" src="{{.profile.AvatarURL}}" alt="{{T "public_profile.avatar_alt" "name" .profile.DisplayName}}" width="148" height="148">
+            <div class="profile-copy">
+                <span class="profile-kicker">{{T "public_profile.kicker"}}</span>
+                <h1>{{.profile.DisplayName}}</h1>
+                <div class="profile-handle">@{{.profile.Username}}</div>
+                <p class="profile-bio{{if not .profile.Bio}} is-empty{{end}}">{{if .profile.Bio}}{{.profile.Bio}}{{else}}{{T "profile.bio_empty"}}{{end}}</p>
+                {{if .profile.CreatedAt}}
+                <div class="profile-meta">
+                    <span class="profile-meta-item">
+                        <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M7 2v2H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-2V2h-2v2H9V2H7Zm12 8v9H5v-9h14ZM5 8V6h14v2H5Z"/></svg>
+                        {{T "profile.joined" "date" .profile.CreatedAt}}
+                    </span>
+                </div>
+                {{end}}
+            </div>
+            {{if .isSelf}}
+            <div class="profile-hero-actions">
+                <a class="btn ghost" href="/profile">{{T "public_profile.edit_own"}}</a>
+            </div>
+            {{end}}
+        </div>
+    </section>
+
+    <section class="profile-stats" aria-label="{{T "public_profile.stats_aria"}}">
+        <div class="profile-stat">
+            <span class="profile-stat-icon" aria-hidden="true">&#9654;</span>
+            <div class="profile-stat-copy">
+                <strong>{{.profile.Stats.Videos}}</strong>
+                <span>{{T "profile.videos"}}</span>
+            </div>
+        </div>
+        <div class="profile-stat">
+            <span class="profile-stat-icon" aria-hidden="true">&#9201;</span>
+            <div class="profile-stat-copy">
+                <strong>{{.durationLabel}}</strong>
+                <span>{{T "profile.watch_time"}}</span>
+            </div>
+        </div>
+        <div class="profile-stat">
+            <span class="profile-stat-icon" aria-hidden="true">&#128172;</span>
+            <div class="profile-stat-copy">
+                <strong>{{.profile.Stats.Comments}}</strong>
+                <span>{{T "profile.comments"}}</span>
+            </div>
+        </div>
+        <div class="profile-stat">
+            <span class="profile-stat-icon" aria-hidden="true">&#10024;</span>
+            <div class="profile-stat-copy">
+                <strong>{{.profile.Stats.Danmaku}}</strong>
+                <span>{{T "profile.danmaku"}}</span>
+            </div>
+        </div>
+    </section>
+
+    <section class="profile-panel public-videos-panel">
+        <div class="profile-panel-head">
+            <h2>{{T "public_profile.videos_title"}}</h2>
+        </div>
+        {{if .videos}}
+        <div class="video-grid public-video-grid">
+            {{range .videos}}
+            <article class="video-card">
+                <a class="video-card-link" href="/player/{{.Filename}}">
+                    <div class="thumb">
+                        <img src="/static/images/{{.Filename}}.png" alt="{{.Title}}" loading="lazy">
+                    </div>
+                    <div class="card-body">
+                        <div class="card-title" title="{{.Title}}">{{.Title}}</div>
+                    </div>
+                </a>
+                <div class="card-meta"><span>{{.Date}}</span></div>
+            </article>
+            {{end}}
+        </div>
+        {{else}}
+        <div class="recent-empty"><p>{{T "public_profile.videos_empty"}}</p></div>
+        {{end}}
+    </section>
+</div>
+{{end}}

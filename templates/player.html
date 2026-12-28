@@ -57,8 +57,14 @@
         <h1 class="watch-title">{{.targets.Title}}</h1>
 
         <div class="uploader-row">
-            <img class="avatar" src="/avatar/{{.targets.Username}}" alt="">
-            <b>{{if .targets.Username}}{{.targets.Username}}{{else}}anonymous{{end}}</b>
+            {{if .targets.Username}}
+            <button class="user-trigger user-trigger-uploader" type="button" data-user-preview="{{.targets.Username}}" aria-haspopup="dialog" aria-label="{{T "user_preview.open" "name" .targets.Username}}">
+                <img class="avatar" src="/avatar/{{.targets.Username}}" alt="">
+                <b>{{.targets.Username}}</b>
+            </button>
+            {{else}}
+            <b>anonymous</b>
+            {{end}}
             <span>&middot;</span>
             <span>{{.targets.Date}}</span>
             {{if and (eq .targets.Source "youtube") .targets.SourceURL}}
@@ -104,10 +110,18 @@
             <ul class="comment-list" id="commentList">
                 {{range .comments}}
                 <li class="comment" data-id="{{.ID}}">
-                    <img class="avatar" src="/avatar/{{.Username}}" alt="">
+                    {{if .Username}}
+                    <button class="avatar-link" type="button" data-user-preview="{{.Username}}" aria-haspopup="dialog" aria-label="{{T "user_preview.open" "name" .Username}}">
+                        <img class="avatar" src="/avatar/{{.Username}}" alt="" loading="lazy">
+                    </button>
+                    {{end}}
                     <div class="comment-main">
                         <div class="comment-head">
-                            <b>{{.Username}}</b>
+                            {{if .Username}}
+                            <button class="user-name-trigger" type="button" data-user-preview="{{.Username}}" aria-haspopup="dialog" aria-label="{{T "user_preview.open" "name" .Username}}"><b>{{.Username}}</b></button>
+                            {{else}}
+                            <b>anonymous</b>
+                            {{end}}
                             <span class="muted">{{.CreatedAt}}</span>
                             {{if and $.user (eq .Username $.user)}}
                             <button class="link danger comment-del" type="button" data-id="{{.ID}}">{{T "common.delete"}}</button>
@@ -130,15 +144,20 @@
         {{if .records}}
         <h3>{{T "player.up_next"}}</h3>
         {{range .records}}
-        <a class="side-item" href="/player/{{.Filename}}">
-            <div class="side-thumb">
+        <div class="side-item">
+            <a class="side-thumb" href="/player/{{.Filename}}" aria-label="{{.Title}}">
                 <img src="/static/images/{{.Filename}}.png" alt="" loading="lazy">
-            </div>
+            </a>
             <div class="side-info">
-                <div class="side-title">{{.Title}}</div>
-                <div class="side-meta">{{.Username}}</div>
+                <a class="side-title" href="/player/{{.Filename}}">{{.Title}}</a>
+                {{if .Username}}
+                <button class="user-trigger user-trigger-side" type="button" data-user-preview="{{.Username}}" aria-haspopup="dialog" aria-label="{{T "user_preview.open" "name" .Username}}">
+                    <img class="avatar" src="/avatar/{{.Username}}" alt="" loading="lazy">
+                    <span>{{.Username}}</span>
+                </button>
+                {{end}}
             </div>
-        </a>
+        </div>
         {{end}}
         {{end}}
     </aside>
@@ -483,16 +502,31 @@
         const li = document.createElement('li');
         li.className = 'comment';
         li.dataset.id = c.id;
-        const avatar = document.createElement('img');
-        avatar.className = 'avatar';
-        avatar.src = '/avatar/' + encodeURIComponent(c.username);
-        avatar.alt = '';
+        const avatar = document.createElement('button');
+        avatar.type = 'button';
+        avatar.className = 'avatar-link';
+        avatar.dataset.userPreview = c.username;
+        avatar.setAttribute('aria-haspopup', 'dialog');
+        avatar.setAttribute('aria-label', TF('user_preview.open', { name: c.username }));
+        const avatarImg = document.createElement('img');
+        avatarImg.className = 'avatar';
+        avatarImg.src = '/avatar/' + encodeURIComponent(c.username);
+        avatarImg.alt = '';
+        avatarImg.loading = 'lazy';
+        avatar.appendChild(avatarImg);
         const main = document.createElement('div');
         main.className = 'comment-main';
         const head = document.createElement('div');
         head.className = 'comment-head';
-        const name = document.createElement('b');
-        name.textContent = c.username;
+        const name = document.createElement('button');
+        name.type = 'button';
+        name.className = 'user-name-trigger';
+        name.dataset.userPreview = c.username;
+        name.setAttribute('aria-haspopup', 'dialog');
+        name.setAttribute('aria-label', TF('user_preview.open', { name: c.username }));
+        const nameText = document.createElement('b');
+        nameText.textContent = c.username;
+        name.appendChild(nameText);
         const time = document.createElement('span');
         time.className = 'muted';
         time.textContent = c.created_at;

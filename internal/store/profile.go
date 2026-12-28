@@ -17,6 +17,15 @@ type ProfileStats struct {
 	DurationSeconds float64
 }
 
+// PublicStats contains only activity that is safe to show to other visitors.
+// Draft/failed uploads and their associated comments or danmaku are excluded.
+type PublicStats struct {
+	Videos          int
+	Comments        int
+	Danmaku         int
+	DurationSeconds float64
+}
+
 // ProfileStatsFor returns a user's upload, comment and danmaku totals.
 func ProfileStatsFor(username string) (ProfileStats, error) {
 	var s ProfileStats
@@ -42,6 +51,38 @@ func ProfileStatsFor(username string) (ProfileStats, error) {
 		return s, fmt.Errorf("danmaku stats: %w", err)
 	}
 	return s, nil
+}
+
+// PublicProfileStatsFor returns a user's public (ready uploads only) totals.
+func PublicProfileStatsFor(username string) (PublicStats, error) {
+	var s PublicStats
+	if err := db.QueryRow(
+		`SELECT COUNT(*), COALESCE(SUM(COALESCE(duration, 0)), 0)
+		 FROM uploads WHERE username = ? AND COALESCE(status, 'ready') = 'ready'`,
+		username).Scan(&s.Videos, &s.DurationSeconds); err != nil {
+		return s, fmt.Errorf("public upload stats: %w", err)
+	}
+	if err := db.QueryRow(
+		`SELECT COUNT(*) FROM comments c JOIN uploads u ON u.filename = c.filename
+		 WHERE c.username = ? AND COALESCE(u.status, 'ready') = 'ready'`,
+		username).Scan(&s.Comments); err != nil {
+		return s, fmt.Errorf("public comment stats: %w", err)
+	}
+	if err := db.QueryRow(
+		`SELECT COUNT(*) FROM danmaku d JOIN uploads u ON u.filename = d.filename
+		 WHERE d.username = ? AND COALESCE(u.status, 'ready') = 'ready'`,
+		username).Scan(&s.Danmaku); err != nil {
+		return s, fmt.Errorf("public danmaku stats: %w", err)
+	}
+	return s, nil
+}
+
+// PublicUploadsByUser lists all ready uploads for a public profile page.
+func PublicUploadsByUser(username string) ([]Upload, error) {
+	return queryUploads(
+		`SELECT `+uploadCols+` FROM uploads
+		 WHERE username = ? AND COALESCE(status, 'ready') = 'ready'
+		 ORDER BY id DESC`, username)
 }
 
 // RecentUploadsByUser lists a user's newest uploads, limited to n.

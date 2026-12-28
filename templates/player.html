@@ -27,9 +27,19 @@
                             <label for="dmTextInput">{{T "studio.content"}}</label>
                             <input type="text" id="dmTextInput" maxlength="200" autocomplete="off">
                         </div>
-                        <div class="dm-control">
-                            <label for="dmFontSize">{{T "studio.font_size"}} <span class="dm-value" id="dmFontSizeValue">5%</span></label>
-                            <input type="range" id="dmFontSize" min="1" max="30" step="0.5" value="5">
+                        <div class="dm-control dm-slider-control">
+                            <div class="dm-control-head">
+                                <label for="dmFontSize">{{T "studio.font_size"}}</label>
+                                <div class="dm-step-group" role="group" aria-label="{{T "studio.font_size"}}">
+                                    <button class="dm-step-btn" type="button" data-step-for="dmFontSize" data-step="-1" aria-label="{{T "studio.step_down"}} {{T "studio.font_size"}}">&minus;</button>
+                                    <span class="dm-number-wrap">
+                                        <input class="dm-number-input" type="number" id="dmFontSizeValue" min="1" max="30" step="0.5" value="5" inputmode="decimal" aria-label="{{T "studio.font_size"}}">
+                                        <span class="dm-number-unit" aria-hidden="true">%</span>
+                                    </span>
+                                    <button class="dm-step-btn" type="button" data-step-for="dmFontSize" data-step="1" aria-label="{{T "studio.step_up"}} {{T "studio.font_size"}}">+</button>
+                                </div>
+                            </div>
+                            <input type="range" id="dmFontSize" min="1" max="30" step="0.01" value="5">
                         </div>
                         <div class="dm-control">
                             <label for="dmFontFamily">{{T "studio.font_family"}}</label>
@@ -64,9 +74,19 @@
                             <label for="dmStrokeColor">{{T "studio.stroke_color"}}</label>
                             <input type="color" id="dmStrokeColor" value="#000000">
                         </div>
-                        <div class="dm-control dm-control-wide">
-                            <label for="dmStrokeWidth">{{T "studio.stroke_width"}} <span class="dm-value" id="dmStrokeWidthValue">0%</span></label>
-                            <input type="range" id="dmStrokeWidth" min="0" max="2" step="0.05" value="0">
+                        <div class="dm-control dm-control-wide dm-slider-control">
+                            <div class="dm-control-head">
+                                <label for="dmStrokeWidth">{{T "studio.stroke_width"}}</label>
+                                <div class="dm-step-group" role="group" aria-label="{{T "studio.stroke_width"}}">
+                                    <button class="dm-step-btn" type="button" data-step-for="dmStrokeWidth" data-step="-1" aria-label="{{T "studio.step_down"}} {{T "studio.stroke_width"}}">&minus;</button>
+                                    <span class="dm-number-wrap">
+                                        <input class="dm-number-input" type="number" id="dmStrokeWidthValue" min="0" max="2" step="0.05" value="0" inputmode="decimal" aria-label="{{T "studio.stroke_width"}}">
+                                        <span class="dm-number-unit" aria-hidden="true">%</span>
+                                    </span>
+                                    <button class="dm-step-btn" type="button" data-step-for="dmStrokeWidth" data-step="1" aria-label="{{T "studio.step_up"}} {{T "studio.stroke_width"}}">+</button>
+                                </div>
+                            </div>
+                            <input type="range" id="dmStrokeWidth" min="0" max="2" step="0.01" value="0">
                         </div>
                         <div class="dm-control dm-control-wide dm-toggles">
                             <label class="dm-check"><input type="checkbox" id="dmBold" checked><span>{{T "studio.bold"}}</span></label>
@@ -92,32 +112,86 @@
                                 <label for="dmY">{{T "studio.y"}}</label>
                                 <input type="number" id="dmY" min="-1" max="2" step="0.01">
                             </div>
-                            <div class="dm-control">
-                                <label for="dmZ">{{T "studio.z"}} <span class="dm-value" id="dmZValue">0.00</span></label>
-                                <input type="range" id="dmZ" min="-2" max="2" step="0.05" value="0">
+                            <div class="dm-control dm-slider-control">
+                                <div class="dm-control-head">
+                                    <label for="dmZ">{{T "studio.z"}}</label>
+                                    <div class="dm-step-group" role="group" aria-label="{{T "studio.z"}}">
+                                        <button class="dm-step-btn" type="button" data-step-for="dmZ" data-step="-1" aria-label="{{T "studio.step_down"}} {{T "studio.z"}}">&minus;</button>
+                                        <span class="dm-number-wrap">
+                                            <input class="dm-number-input" type="number" id="dmZValue" min="-2" max="2" step="0.05" value="0" inputmode="decimal" aria-label="{{T "studio.z"}}">
+                                        </span>
+                                        <button class="dm-step-btn" type="button" data-step-for="dmZ" data-step="1" aria-label="{{T "studio.step_up"}} {{T "studio.z"}}">+</button>
+                                    </div>
+                                </div>
+                                <input type="range" id="dmZ" min="-2" max="2" step="0.01" value="0">
                             </div>
-                            <div class="dm-control">
-                                <label for="dmScale">{{T "studio.scale"}} <span class="dm-value" id="dmScaleValue">1.00</span></label>
-                                <input type="range" id="dmScale" min="0.05" max="4" step="0.05" value="1">
+                            <div class="dm-control dm-slider-control">
+                                <div class="dm-control-head">
+                                    <label for="dmScale">{{T "studio.scale"}}</label>
+                                    <div class="dm-step-group" role="group" aria-label="{{T "studio.scale"}}">
+                                        <button class="dm-step-btn" type="button" data-step-for="dmScale" data-step="-1" aria-label="{{T "studio.step_down"}} {{T "studio.scale"}}">&minus;</button>
+                                        <span class="dm-number-wrap">
+                                            <input class="dm-number-input" type="number" id="dmScaleValue" min="0.05" max="4" step="0.05" value="1" inputmode="decimal" aria-label="{{T "studio.scale"}}">
+                                        </span>
+                                        <button class="dm-step-btn" type="button" data-step-for="dmScale" data-step="1" aria-label="{{T "studio.step_up"}} {{T "studio.scale"}}">+</button>
+                                    </div>
+                                </div>
+                                <input type="range" id="dmScale" min="0.05" max="4" step="0.01" value="1">
                             </div>
-                            <div class="dm-control">
-                                <label for="dmOpacity">{{T "studio.opacity"}} <span class="dm-value" id="dmOpacityValue">1.00</span></label>
+                            <div class="dm-control dm-slider-control">
+                                <div class="dm-control-head">
+                                    <label for="dmOpacity">{{T "studio.opacity"}}</label>
+                                    <div class="dm-step-group" role="group" aria-label="{{T "studio.opacity"}}">
+                                        <button class="dm-step-btn" type="button" data-step-for="dmOpacity" data-step="-1" aria-label="{{T "studio.step_down"}} {{T "studio.opacity"}}">&minus;</button>
+                                        <span class="dm-number-wrap">
+                                            <input class="dm-number-input" type="number" id="dmOpacityValue" min="0" max="1" step="0.01" value="1" inputmode="decimal" aria-label="{{T "studio.opacity"}}">
+                                        </span>
+                                        <button class="dm-step-btn" type="button" data-step-for="dmOpacity" data-step="1" aria-label="{{T "studio.step_up"}} {{T "studio.opacity"}}">+</button>
+                                    </div>
+                                </div>
                                 <input type="range" id="dmOpacity" min="0" max="1" step="0.01" value="1">
                             </div>
-                            <div class="dm-control">
-                                <label for="dmRotateX">{{T "studio.rotate_x"}} <span class="dm-value" id="dmRotateXValue">0</span></label>
-                                <input type="range" id="dmRotateX" min="-360" max="360" step="1" value="0">
+                            <div class="dm-control dm-slider-control">
+                                <div class="dm-control-head">
+                                    <label for="dmRotateX">{{T "studio.rotate_x"}}</label>
+                                    <div class="dm-step-group" role="group" aria-label="{{T "studio.rotate_x"}}">
+                                        <button class="dm-step-btn" type="button" data-step-for="dmRotateX" data-step="-1" aria-label="{{T "studio.step_down"}} {{T "studio.rotate_x"}}">&minus;</button>
+                                        <span class="dm-number-wrap">
+                                            <input class="dm-number-input" type="number" id="dmRotateXValue" min="-360" max="360" step="1" value="0" inputmode="decimal" aria-label="{{T "studio.rotate_x"}}">
+                                            <span class="dm-number-unit" aria-hidden="true">&deg;</span>
+                                        </span>
+                                        <button class="dm-step-btn" type="button" data-step-for="dmRotateX" data-step="1" aria-label="{{T "studio.step_up"}} {{T "studio.rotate_x"}}">+</button>
+                                    </div>
+                                </div>
+                                <input type="range" id="dmRotateX" min="-360" max="360" step="0.01" value="0">
                             </div>
-                            <div class="dm-control">
-                                <label for="dmRotateY">{{T "studio.rotate_y"}} <span class="dm-value" id="dmRotateYValue">0</span></label>
-                                <input type="range" id="dmRotateY" min="-360" max="360" step="1" value="0">
+                            <div class="dm-control dm-slider-control">
+                                <div class="dm-control-head">
+                                    <label for="dmRotateY">{{T "studio.rotate_y"}}</label>
+                                    <div class="dm-step-group" role="group" aria-label="{{T "studio.rotate_y"}}">
+                                        <button class="dm-step-btn" type="button" data-step-for="dmRotateY" data-step="-1" aria-label="{{T "studio.step_down"}} {{T "studio.rotate_y"}}">&minus;</button>
+                                        <span class="dm-number-wrap">
+                                            <input class="dm-number-input" type="number" id="dmRotateYValue" min="-360" max="360" step="1" value="0" inputmode="decimal" aria-label="{{T "studio.rotate_y"}}">
+                                            <span class="dm-number-unit" aria-hidden="true">&deg;</span>
+                                        </span>
+                                        <button class="dm-step-btn" type="button" data-step-for="dmRotateY" data-step="1" aria-label="{{T "studio.step_up"}} {{T "studio.rotate_y"}}">+</button>
+                                    </div>
+                                </div>
+                                <input type="range" id="dmRotateY" min="-360" max="360" step="0.01" value="0">
                             </div>
-                            <div class="dm-control">
-                                <label for="dmRotateZ">{{T "studio.rotate_z"}} <span class="dm-value" id="dmRotateZValue">0</span></label>
-                                <input type="range" id="dmRotateZ" min="-360" max="360" step="1" value="0">
-                            </div>
-                            <div class="dm-control dm-control-wide dm-keyframe-actions">
-                                <button class="btn ghost small" type="button" data-dm-studio-close>{{T "danmaku_side.back_to_list"}}</button>
+                            <div class="dm-control dm-slider-control">
+                                <div class="dm-control-head">
+                                    <label for="dmRotateZ">{{T "studio.rotate_z"}}</label>
+                                    <div class="dm-step-group" role="group" aria-label="{{T "studio.rotate_z"}}">
+                                        <button class="dm-step-btn" type="button" data-step-for="dmRotateZ" data-step="-1" aria-label="{{T "studio.step_down"}} {{T "studio.rotate_z"}}">&minus;</button>
+                                        <span class="dm-number-wrap">
+                                            <input class="dm-number-input" type="number" id="dmRotateZValue" min="-360" max="360" step="1" value="0" inputmode="decimal" aria-label="{{T "studio.rotate_z"}}">
+                                            <span class="dm-number-unit" aria-hidden="true">&deg;</span>
+                                        </span>
+                                        <button class="dm-step-btn" type="button" data-step-for="dmRotateZ" data-step="1" aria-label="{{T "studio.step_up"}} {{T "studio.rotate_z"}}">+</button>
+                                    </div>
+                                </div>
+                                <input type="range" id="dmRotateZ" min="-360" max="360" step="0.01" value="0">
                             </div>
                         </div>
                     </fieldset>

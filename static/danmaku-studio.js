@@ -109,6 +109,7 @@
     function TF(key, params) { return window.TF ? window.TF(key, params) : T(key); }
     function round(n, digits) { var p = Math.pow(10, digits == null ? 2 : digits); return Math.round(n * p) / p; }
     function clamp(n, lo, hi) { return Math.max(lo, Math.min(hi, n)); }
+    function sliderNumberText(value) { return String(round(Number(value), 2)); }
     function fmtTimeMs(sec) {
         var total = Math.max(0, Math.round((Number(sec) || 0) * 1000));
         var h = Math.floor(total / 3600000);
@@ -272,8 +273,8 @@
     }
 
     function syncBaseLabels() {
-        fontSizeValue.textContent = Number(fontSize.value).toString().replace(/\.0$/, '') + '%';
-        strokeWidthValue.textContent = Number(strokeWidth.value).toFixed(2).replace(/0+$/, '').replace(/\.$/, '') + '%';
+        fontSizeValue.value = sliderNumberText(fontSize.value);
+        strokeWidthValue.value = sliderNumberText(strokeWidth.value);
     }
     function syncKeyframeControls() {
         var k = keyframes[selected];
@@ -283,18 +284,18 @@
         keyTime.disabled = selected === 0 || selected === keyframes.length - 1;
         xInput.value = round(k.x, 2);
         yInput.value = round(k.y, 2);
-        zInput.value = k.z;
-        zValue.textContent = Number(k.z).toFixed(2);
-        scaleInput.value = k.scale;
-        scaleValue.textContent = Number(k.scale).toFixed(2);
-        opacityInput.value = k.opacity;
-        opacityValue.textContent = Number(k.opacity).toFixed(2);
-        rotateX.value = k.rx;
-        rotateXValue.textContent = String(Math.round(k.rx));
-        rotateY.value = k.ry;
-        rotateYValue.textContent = String(Math.round(k.ry));
-        rotateZ.value = k.rz;
-        rotateZValue.textContent = String(Math.round(k.rz));
+        zInput.value = round(k.z, 2);
+        zValue.value = sliderNumberText(k.z);
+        scaleInput.value = round(k.scale, 2);
+        scaleValue.value = sliderNumberText(k.scale);
+        opacityInput.value = round(k.opacity, 2);
+        opacityValue.value = sliderNumberText(k.opacity);
+        rotateX.value = round(k.rx, 2);
+        rotateXValue.value = sliderNumberText(k.rx);
+        rotateY.value = round(k.ry, 2);
+        rotateYValue.value = sliderNumberText(k.ry);
+        rotateZ.value = round(k.rz, 2);
+        rotateZValue.value = sliderNumberText(k.rz);
         keyColor.value = k.color;
         textColor.value = k.color;
     }
@@ -543,21 +544,70 @@
         edited();
     });
 
-    function bindRange(input, valueEl, prop, digits) {
+    function bindRange(input, valueEl, prop) {
         input.addEventListener('input', function () {
             var value = parseFloat(input.value);
             if (!isFinite(value)) return;
             keyframes[selected][prop] = value;
-            if (valueEl) valueEl.textContent = digits === 0 ? String(Math.round(value)) : Number(value).toFixed(digits);
+            if (valueEl) valueEl.value = sliderNumberText(value);
             edited();
         });
     }
-    bindRange(zInput, zValue, 'z', 2);
-    bindRange(scaleInput, scaleValue, 'scale', 2);
-    bindRange(opacityInput, opacityValue, 'opacity', 2);
-    bindRange(rotateX, rotateXValue, 'rx', 0);
-    bindRange(rotateY, rotateYValue, 'ry', 0);
-    bindRange(rotateZ, rotateZValue, 'rz', 0);
+    bindRange(zInput, zValue, 'z');
+    bindRange(scaleInput, scaleValue, 'scale');
+    bindRange(opacityInput, opacityValue, 'opacity');
+    bindRange(rotateX, rotateXValue, 'rx');
+    bindRange(rotateY, rotateYValue, 'ry');
+    bindRange(rotateZ, rotateZValue, 'rz');
+
+    // Numeric entry + +/- buttons for every slider. The range steps are fine
+    // (0.01) so typed decimals survive; +/- uses the number input's step.
+    function bindSliderNumber(range, numberInput) {
+        if (!range || !numberInput) return;
+        var min = Number(range.min), max = Number(range.max);
+        var increment = Number(numberInput.step) || 1;
+        var group = numberInput.closest ? numberInput.closest('.dm-step-group') : null;
+        var stepBtns = group ? group.querySelectorAll('.dm-step-btn') : [];
+        function canonical(value) { return round(clamp(Number(value), min, max), 2); }
+        function apply(value) {
+            if (!isFinite(value)) {
+                numberInput.value = sliderNumberText(range.value);
+                return;
+            }
+            value = canonical(value);
+            range.value = String(value);
+            numberInput.value = sliderNumberText(value);
+            range.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+        numberInput.addEventListener('change', function () {
+            if (String(numberInput.value).trim() === '') {
+                numberInput.value = sliderNumberText(range.value);
+                return;
+            }
+            apply(parseFloat(numberInput.value));
+        });
+        numberInput.addEventListener('keydown', function (event) {
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                numberInput.blur();
+            }
+        });
+        stepBtns.forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                var direction = Number(btn.getAttribute('data-step')) || 0;
+                if (!direction) return;
+                apply(canonical(range.value) + direction * increment);
+            });
+        });
+    }
+    bindSliderNumber(fontSize, fontSizeValue);
+    bindSliderNumber(strokeWidth, strokeWidthValue);
+    bindSliderNumber(zInput, zValue);
+    bindSliderNumber(scaleInput, scaleValue);
+    bindSliderNumber(opacityInput, opacityValue);
+    bindSliderNumber(rotateX, rotateXValue);
+    bindSliderNumber(rotateY, rotateYValue);
+    bindSliderNumber(rotateZ, rotateZValue);
 
     function bindPosition(input, prop) {
         input.addEventListener('change', function () {

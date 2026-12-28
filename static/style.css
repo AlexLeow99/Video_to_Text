@@ -1614,7 +1614,11 @@ a.tag-chip:hover { border-color: var(--accent); color: var(--accent); text-decor
 }
 .ask-msg.you { align-self: flex-end; background: var(--accent); color: #fff; border-bottom-right-radius: 4px; }
 .ask-msg.ai { align-self: flex-start; background: var(--panel-2); border-bottom-left-radius: 4px; }
-.ask-form { display: flex; gap: 8px; }
+.ask-form { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
+.ask-form .btn { align-self: flex-end; min-width: 78px; min-height: 34px; padding: 7px 16px; white-space: nowrap; }
+@media (max-width: 480px) {
+    .ask-form .btn { align-self: stretch; width: 100%; }
+}
 
 /* comments */
 .comment-form textarea { min-height: 64px; margin-bottom: 8px; }

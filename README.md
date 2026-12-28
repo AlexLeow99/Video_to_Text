@@ -36,7 +36,7 @@ YouTube downloads.
 - **Top-center notifications**: flash and in-page toasts now appear at the top-center of the viewport **above the sticky header**, instead of the old upper-right position where they could be covered by the navigation bar.
 - **Background processing with live progress**: uploads redirect to the player page immediately; conversion, transcription and summarization run on a background goroutine while the page shows a real-time progress bar (YouTube imports show download progress too).
 - **Language-Agnostic Subtitles**: AI-translated subtitle tracks become selectable in the player.
-- **Ask AI about the video**: Q&A over the transcript, answered by DeepSeek.
+- **Ask AI about the video**: Q&A over the transcript, answered by DeepSeek. The question input and its **Send** button use separate rows, so the button label never wraps into two lines (the button spans the row on narrow screens).
 - **Danmaku (bullet comments)**: live scrolling comments overlaid on the player, with colors and an on/off toggle.
 - **Image / GIF comments**: attach images or animated GIFs to comments (lightbox preview, delete your own comments).
 - **Theme & language settings**: light/dark mode toggle, custom accent color picker, and UI language switch (English / 简体中文).

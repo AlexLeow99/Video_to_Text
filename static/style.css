@@ -2962,7 +2962,10 @@ a.tag-chip:hover { border-color: var(--accent-ink); color: var(--accent-ink); te
 .player-wrap > .dm-video-stage {
     position: absolute;
     inset: 0;
-    z-index: 5;
+    /* Do not form a stacking context here: the dragged text must sit above the
+       video control bar (z-index 6), while the grid/badge stay underneath it. */
+    z-index: auto;
+    isolation: auto;
     width: 100%;
     height: 100%;
     aspect-ratio: auto;
@@ -2975,10 +2978,14 @@ a.tag-chip:hover { border-color: var(--accent-ink); color: var(--accent-ink); te
 .player-wrap > .dm-video-stage:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
 .player-wrap > .dm-video-stage .dm-stage-grid { opacity: 0.28; }
 .player-wrap > .dm-video-stage .dm-stage-item {
+    z-index: 7;
     pointer-events: auto;
     touch-action: none;
     text-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
 }
+/* While the pointer is on (or dragging) the editing text, let the playback bar
+   step aside so it cannot cover the text or steal the drag. */
+.player-wrap.dm-stage-hover .video-controls { opacity: 0; pointer-events: none; }
 .dm-stage-badge {
     position: absolute;
     top: 10px;

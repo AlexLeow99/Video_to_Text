@@ -83,6 +83,7 @@
     var dragPointerId = null;
     var dragX = 0;
     var dragY = 0;
+    var dragPointerType = 'mouse';
     var pendingDeleteId = null;
     var deletingId = null;
     var TRASH_ICON = '<svg class="dm-side-delete-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4.5h6V7M6.5 7l.9 12.2h9.2L17.5 7M10 10.5v5.5M14 10.5v5.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -532,6 +533,14 @@
         };
     }
 
+    function applyStageState(state, W, H) {
+        if (!state) return;
+        DanmakuRenderer.applyState(stageItem, state, W, H);
+        // The renderer mirrors the effect's internal z-index. The editing text
+        // must stay above the playback controls (z-index 6) so it remains
+        // draggable even when it overlaps the progress bar.
+        stageItem.style.zIndex = '7';
+    }
     function renderStateAt(elapsed) {
         if (!window.DanmakuFX || !window.DanmakuRenderer) return;
         var W = stage.clientWidth, H = stage.clientHeight;
@@ -542,14 +551,24 @@
             setStatus(err.message || T('studio.invalid_value'), 'error');
             return;
         }
-        if (state) DanmakuRenderer.applyState(stageItem, state, W, H);
+        if (state) applyStageState(state, W, H);
     }
     function syncEditStageVisibility() {
         if (!stage) return;
         var show = !studio.hidden && activeTab === 'visual' && !previewing && !editPreviewSuppressed;
         stage.hidden = !show;
+        if (!show) setStageControlsQuiet(false);
         var liveLayer = document.getElementById('danmakuLayer');
         if (liveLayer) liveLayer.classList.toggle('is-editing', show);
+    }
+    function setStageControlsQuiet(on) {
+        if (playerWrap) playerWrap.classList.toggle('dm-stage-hover', !!on);
+    }
+    function pointerOverStageItem(event) {
+        if (!stageItem || !event) return false;
+        var rect = stageItem.getBoundingClientRect();
+        return event.clientX >= rect.left && event.clientX <= rect.right
+            && event.clientY >= rect.top && event.clientY <= rect.bottom;
     }
     function renderStudioPreview() {
         syncEditStageVisibility();
@@ -647,7 +666,7 @@
             try { state = compiled.evaluate(t); } catch (err) { state = null; }
             var stageW = stage.clientWidth || (previewLayer ? previewLayer.clientWidth : 0) || (video ? video.clientWidth : 0);
             var stageH = stage.clientHeight || (previewLayer ? previewLayer.clientHeight : 0) || (video ? video.clientHeight : 0);
-            if (state && stageW && stageH) DanmakuRenderer.applyState(stageItem, state, stageW, stageH);
+            if (state && stageW && stageH) applyStageState(state, stageW, stageH);
             if (state && videoPreviewEl && previewLayer && previewLayer.clientWidth) {
                 if (beforeStart) {
                     videoPreviewEl.style.visibility = 'hidden';
@@ -894,7 +913,7 @@
     }
 
     /* Drag directly on the stage. Stored values are ratios, never pixels. */
-    function endDrag() {
+    function endDrag(event) {
         if (!dragging) return;
         dragging = false;
         stage.classList.remove('is-dragging');
@@ -902,6 +921,11 @@
             try { stage.releasePointerCapture(dragPointerId); } catch (err) {}
         }
         dragPointerId = null;
+        var typ = dragPointerType;
+        dragPointerType = 'mouse';
+        // If the mouse is still resting on the text after the drag, keep the
+        // bar out of the way until the pointer leaves the text.
+        setStageControlsQuiet(typ !== 'touch' && pointerOverStageItem(event));
     }
     stage.addEventListener('pointerdown', function (event) {
         if (previewing) stopPreview();
@@ -909,9 +933,11 @@
         if (event.pointerType === 'mouse' && event.button !== 0) return;
         dragging = true;
         dragPointerId = event.pointerId;
+        dragPointerType = event.pointerType || 'mouse';
         dragX = event.clientX;
         dragY = event.clientY;
         stage.classList.add('is-dragging');
+        setStageControlsQuiet(true);
         if (stage.setPointerCapture) {
             try { stage.setPointerCapture(event.pointerId); } catch (err) {}
         }
@@ -932,7 +958,24 @@
     });
     stage.addEventListener('pointerup', endDrag);
     stage.addEventListener('pointercancel', endDrag);
-    stage.addEventListener('lostpointercapture', function () { dragging = false; stage.classList.remove('is-dragging'); dragPointerId = null; });
+    stage.addEventListener('lostpointercapture', function () {
+        if (!dragging) return;
+        dragging = false;
+        stage.classList.remove('is-dragging');
+        dragPointerId = null;
+        dragPointerType = 'mouse';
+        setStageControlsQuiet(false);
+    });
+    if (stageItem) {
+        stageItem.addEventListener('pointerenter', function (event) {
+            if (event.pointerType === 'touch') return;
+            if (studio.hidden || activeTab !== 'visual') return;
+            setStageControlsQuiet(true);
+        });
+        stageItem.addEventListener('pointerleave', function () {
+            if (!dragging) setStageControlsQuiet(false);
+        });
+    }
     stage.addEventListener('keydown', function (event) {
         if (previewing) return;
         var step = event.shiftKey ? 0.05 : 0.01;

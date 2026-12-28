@@ -358,18 +358,15 @@
                                     <span class="dm-setting-number"><input type="number" id="dmSetSpeedValue" min="25" max="300" step="1" value="100" inputmode="numeric" aria-label="{{T "player.settings_speed"}}"><span>%</span></span>
                                 </div>
                             </div>
-                            <p class="dm-settings-hint">{{T "player.settings_scope_hint"}}</p>
                         </fieldset>
                         <fieldset class="dm-settings-section">
                             <legend><label for="dmBlockedWords">{{T "player.settings_blocked"}}</label></legend>
                             <textarea id="dmBlockedWords" rows="2" maxlength="2000" placeholder="{{T "player.blocked_placeholder"}}" aria-label="{{T "player.settings_blocked"}}"></textarea>
                             <div class="dm-settings-scope">
-                                <span>{{T "player.settings_block_scope"}}</span>
                                 <label class="dm-check"><input type="checkbox" id="dmBlockAdvanced" checked><span>{{T "player.settings_block_advanced"}}</span></label>
                                 <label class="dm-check"><input type="checkbox" id="dmBlockNormal" checked><span>{{T "player.settings_block_normal"}}</span></label>
                             </div>
                         </fieldset>
-                        <p class="dm-settings-note">{{T "player.settings_note"}}</p>
                     </div>
                     <div class="dm-settings-foot">
                         <button class="btn ghost small" id="dmSettingsReset" type="button">{{T "player.settings_reset"}}</button>
@@ -1209,7 +1206,6 @@
         });
     }
 
-    let settingsOpen = false;
     function positionSettingsPanel() {
         if (!settingsPanel || settingsPanel.hidden || !settingsBtn) return;
         const margin = 12;
@@ -1217,7 +1213,7 @@
         const r = settingsBtn.getBoundingClientRect();
         const header = document.querySelector('.site-header');
         const topLimit = Math.max(margin, (header ? header.getBoundingClientRect().bottom : 0) + 8);
-        const width = Math.min(380, window.innerWidth - margin * 2);
+        const width = Math.min(360, window.innerWidth - margin * 2);
         const left = Math.min(Math.max(margin, r.left), Math.max(margin, window.innerWidth - width - margin));
         const available = Math.max(120, r.top - gap - topLimit);
         settingsPanel.style.width = width + 'px';
@@ -1229,7 +1225,6 @@
     function openSettingsPanel() {
         if (!settingsPanel) return;
         settingsPanel.hidden = false;
-        settingsOpen = true;
         if (settingsBtn) {
             settingsBtn.classList.add('active');
             settingsBtn.setAttribute('aria-expanded', 'true');
@@ -1239,7 +1234,6 @@
     function closeSettingsPanel(restoreFocus) {
         if (!settingsPanel || settingsPanel.hidden) return;
         settingsPanel.hidden = true;
-        settingsOpen = false;
         if (settingsBtn) {
             settingsBtn.classList.remove('active');
             settingsBtn.setAttribute('aria-expanded', 'false');
@@ -1264,8 +1258,6 @@
         event.stopImmediatePropagation();
         closeSettingsPanel(true);
     });
-    window.addEventListener('resize', function () { if (settingsOpen) positionSettingsPanel(); });
-    document.addEventListener('scroll', function () { if (settingsOpen) positionSettingsPanel(); }, true);
     syncSettingsForm();
 
     document.getElementById('danmakuColors').addEventListener('click', function (e) {

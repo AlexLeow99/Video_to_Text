@@ -41,23 +41,25 @@ type User struct {
 
 // Comment mirrors one row of the `comments` table.
 type Comment struct {
-	ID        int64
-	Filename  string
-	Username  string
-	Content   string
-	Image     string
-	CreatedAt string
+	ID        int64  `json:"id"`
+	Filename  string `json:"filename"`
+	Username  string `json:"username"`
+	Content   string `json:"content"`
+	Image     string `json:"image"`
+	CreatedAt string `json:"created_at"`
 }
 
 // Danmaku mirrors one row of the `danmaku` table.
 type Danmaku struct {
-	ID        int64
-	Filename  string
-	Username  string
-	Content   string
-	Color     string
-	Time      float64
-	CreatedAt string
+	ID        int64   `json:"id"`
+	Filename  string  `json:"filename"`
+	Username  string  `json:"username"`
+	Content   string  `json:"content"`
+	Color     string  `json:"color"`
+	Mode      string  `json:"mode"` // scroll / top / bottom
+	Size      string  `json:"size"` // s / m / l
+	Time      float64 `json:"time"`
+	CreatedAt string  `json:"created_at"`
 }
 
 var db *sql.DB
@@ -87,6 +89,7 @@ var schemaStatements = []string{
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		filename TEXT NOT NULL, username TEXT NOT NULL,
 		content TEXT NOT NULL, color TEXT NOT NULL DEFAULT '#ffffff',
+		mode TEXT NOT NULL DEFAULT 'scroll', size TEXT NOT NULL DEFAULT 'm',
 		time REAL NOT NULL, created_at TEXT NOT NULL)`,
 	`CREATE INDEX IF NOT EXISTS idx_comments_filename ON comments(filename)`,
 	`CREATE INDEX IF NOT EXISTS idx_danmaku_filename ON danmaku(filename)`,
@@ -119,7 +122,24 @@ func Init(path string) error {
 
 // ensureColumns adds columns introduced after the first release (idempotent).
 func ensureColumns() error {
-	rows, err := db.Query(`PRAGMA table_info(uploads)`)
+	if err := ensureTableColumns("uploads", []columnDef{
+		{"status", "TEXT DEFAULT 'ready'"},
+		{"progress", "INTEGER DEFAULT 100"},
+		{"stage", "TEXT DEFAULT 'done'"},
+		{"error", "TEXT"},
+	}); err != nil {
+		return err
+	}
+	return ensureTableColumns("danmaku", []columnDef{
+		{"mode", "TEXT NOT NULL DEFAULT 'scroll'"},
+		{"size", "TEXT NOT NULL DEFAULT 'm'"},
+	})
+}
+
+type columnDef struct{ name, ddl string }
+
+func ensureTableColumns(table string, wanted []columnDef) error {
+	rows, err := db.Query(`PRAGMA table_info(` + table + `)`)
 	if err != nil {
 		return err
 	}
@@ -134,15 +154,9 @@ func ensureColumns() error {
 		}
 		existing[name] = true
 	}
-	wanted := []struct{ name, ddl string }{
-		{"status", "TEXT DEFAULT 'ready'"},
-		{"progress", "INTEGER DEFAULT 100"},
-		{"stage", "TEXT DEFAULT 'done'"},
-		{"error", "TEXT"},
-	}
 	for _, column := range wanted {
 		if !existing[column.name] {
-			if _, err := db.Exec(`ALTER TABLE uploads ADD COLUMN ` + column.name + ` ` + column.ddl); err != nil {
+			if _, err := db.Exec(`ALTER TABLE ` + table + ` ADD COLUMN ` + column.name + ` ` + column.ddl); err != nil {
 				return err
 			}
 		}
@@ -420,7 +434,7 @@ func CountCommentsByUser(username string) int {
 func ListDanmaku(filename string) ([]Danmaku, error) {
 	rows, err := db.Query(
 		`SELECT id, COALESCE(username,''), COALESCE(content,''), COALESCE(color,'#ffffff'),
-			COALESCE(time,0), COALESCE(created_at,'')
+			COALESCE(mode,'scroll'), COALESCE(size,'m'), COALESCE(time,0), COALESCE(created_at,'')
 		 FROM danmaku WHERE filename = ? ORDER BY time ASC, id ASC`, filename)
 	if err != nil {
 		return nil, err
@@ -429,7 +443,8 @@ func ListDanmaku(filename string) ([]Danmaku, error) {
 	result := []Danmaku{}
 	for rows.Next() {
 		var d Danmaku
-		if err := rows.Scan(&d.ID, &d.Username, &d.Content, &d.Color, &d.Time, &d.CreatedAt); err != nil {
+		if err := rows.Scan(&d.ID, &d.Username, &d.Content, &d.Color,
+			&d.Mode, &d.Size, &d.Time, &d.CreatedAt); err != nil {
 			return nil, err
 		}
 		result = append(result, d)
@@ -440,8 +455,9 @@ func ListDanmaku(filename string) ([]Danmaku, error) {
 // InsertDanmaku stores one danmaku bullet and fills its ID.
 func InsertDanmaku(d *Danmaku) error {
 	result, err := db.Exec(
-		`INSERT INTO danmaku (filename, username, content, color, time, created_at) VALUES (?,?,?,?,?,?)`,
-		d.Filename, d.Username, d.Content, d.Color, d.Time, d.CreatedAt)
+		`INSERT INTO danmaku (filename, username, content, color, mode, size, time, created_at)
+		 VALUES (?,?,?,?,?,?,?,?)`,
+		d.Filename, d.Username, d.Content, d.Color, d.Mode, d.Size, d.Time, d.CreatedAt)
 	if err != nil {
 		return err
 	}

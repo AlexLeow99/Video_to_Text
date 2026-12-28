@@ -29,3 +29,4 @@ models/
 # Benchmark run artifacts
 benchmarks/run/
 
+*.exe~

@@ -39,6 +39,17 @@
                         data-color="{{$c}}" style="background: {{$c}};"></button>
                 {{end}}
             </div>
+            <input type="color" class="danmaku-custom-color" id="danmakuCustomColor" value="#ffffff" title="#ffffff">
+            <select id="danmakuMode" class="danmaku-select" title="{{T "player.mode_scroll"}}">
+                <option value="scroll">{{T "player.mode_scroll"}}</option>
+                <option value="top">{{T "player.mode_top"}}</option>
+                <option value="bottom">{{T "player.mode_bottom"}}</option>
+            </select>
+            <select id="danmakuSize" class="danmaku-select" title="{{T "player.size_m"}}">
+                <option value="s">{{T "player.size_s"}}</option>
+                <option value="m" selected>{{T "player.size_m"}}</option>
+                <option value="l">{{T "player.size_l"}}</option>
+            </select>
             <button class="btn primary small" id="danmakuSend" type="button"
                     {{if not .user}}disabled{{end}}>{{T "player.send"}}</button>
         </div>
@@ -146,71 +157,180 @@
     const dmToggle = document.getElementById('danmakuToggle');
     const dmInput = document.getElementById('danmakuInput');
     const dmSend = document.getElementById('danmakuSend');
+    const dmMode = document.getElementById('danmakuMode');
+    const dmSize = document.getElementById('danmakuSize');
+    const dmCustomColor = document.getElementById('danmakuCustomColor');
     let danmakuList = [];
     let danmakuOn = true;
     let currentColor = '#ffffff';
     const activeColorBtn = document.querySelector('.danmaku-color.active');
     if (activeColorBtn) currentColor = activeColorBtn.dataset.color;
-    let lastTime = 0;
-    let laneFreeAt = [];
+
+    /* Video-time driven engine: positions are a pure function of
+       video.currentTime, so pause / seek / toggle stay perfectly in sync. */
+    const active = new Map();      // id -> {el, mode, start, speed, width, hold}
+    const SCROLL_LANE_H = 36, LANE_GAP = 24, FIXED_HOLD = 4, FIXED_LANE_H = 40;
+    let scrollLaneLast = [];
+    let topLineBusy = [];
+    let bottomLineBusy = [];
+    let lastRenderT = -1;
+    let lastUpdateT = -1;
+
+    function fontSizePx(size) {
+        return size === 's' ? 17 : (size === 'l' ? 28 : 22);
+    }
+    function scrollSpeed(W) {
+        return Math.max(110, W / 8);   // crossing the player takes ~8s
+    }
+    function lowerBound(T) {
+        let lo = 0, hi = danmakuList.length;
+        while (lo < hi) {
+            const mid = (lo + hi) >> 1;
+            if (danmakuList[mid].time < T) lo = mid + 1; else hi = mid;
+        }
+        return lo;
+    }
+    function insertSorted(item) {
+        let lo = 0, hi = danmakuList.length;
+        while (lo < hi) {
+            const mid = (lo + hi) >> 1;
+            if (danmakuList[mid].time <= item.time) lo = mid + 1; else hi = mid;
+        }
+        danmakuList.splice(lo, 0, item);
+    }
+    function removeActive(id) {
+        const act = active.get(id);
+        if (act) { act.el.remove(); active.delete(id); }
+    }
+    function clearActive() {
+        active.forEach(function (act) { act.el.remove(); });
+        active.clear();
+        scrollLaneLast = [];
+        topLineBusy = [];
+        bottomLineBusy = [];
+    }
+
+    function pickScrollLane(start, width, W) {
+        const lanes = Math.max(2, Math.floor(layer.clientHeight / SCROLL_LANE_H));
+        const speed = scrollSpeed(W);
+        for (let i = 0; i < lanes; i++) {
+            const last = scrollLaneLast[i];
+            if (!last) { scrollLaneLast[i] = { start: start, width: width }; return i; }
+            const tailX = W - (start - last.start) * speed + last.width;
+            if (tailX <= W - LANE_GAP) { scrollLaneLast[i] = { start: start, width: width }; return i; }
+        }
+        const lane = Math.floor(Math.random() * lanes);
+        scrollLaneLast[lane] = { start: start, width: width };
+        return lane;
+    }
+    function pickFixedLine(mode, start) {
+        const arr = mode === 'top' ? topLineBusy : bottomLineBusy;
+        const lines = Math.max(2, Math.floor(layer.clientHeight * 0.45 / FIXED_LANE_H));
+        for (let i = 0; i < lines; i++) {
+            if (!arr[i] || arr[i] <= start) { arr[i] = start + FIXED_HOLD; return i; }
+        }
+        let best = 0;
+        for (let i = 1; i < lines; i++) if (arr[i] < arr[best]) best = i;
+        arr[best] = start + FIXED_HOLD;
+        return best;
+    }
+
+    function spawn(item, T) {
+        if (active.has(item.id)) return;       // idempotent: duplicates are impossible
+        const W = layer.clientWidth;
+        if (W <= 0) return;
+        const mode = item.mode || 'scroll';
+        const start = item.time;
+        if (mode === 'scroll') {
+            const el = document.createElement('span');
+            el.className = 'danmaku-item';
+            el.textContent = item.content;
+            el.style.color = item.color || '#ffffff';
+            el.style.fontSize = fontSizePx(item.size) + 'px';
+            layer.appendChild(el);
+            const width = el.offsetWidth;
+            const speed = scrollSpeed(W);
+            if ((T - start) * speed >= W + width) { el.remove(); return; }  // already gone
+            const lane = pickScrollLane(start, width, W);
+            el.style.top = (lane * SCROLL_LANE_H + 8) + 'px';
+            el.style.transform = 'translateX(' + Math.round(W - (T - start) * speed) + 'px)';
+            active.set(item.id, { el: el, mode: 'scroll', start: start, speed: speed, width: width, hold: 0 });
+        } else {
+            if (T >= start + FIXED_HOLD) return;   // fixed bullet already expired
+            const el = document.createElement('span');
+            el.className = 'danmaku-item danmaku-fixed';
+            el.textContent = item.content;
+            el.style.color = item.color || '#ffffff';
+            el.style.fontSize = fontSizePx(item.size) + 'px';
+            const line = pickFixedLine(mode, start);
+            if (mode === 'top') el.style.top = (line * FIXED_LANE_H + 6) + 'px';
+            else el.style.bottom = (line * FIXED_LANE_H + 50) + 'px';
+            layer.appendChild(el);
+            active.set(item.id, { el: el, mode: mode, start: start, speed: 0, width: 0, hold: FIXED_HOLD });
+        }
+    }
+
+    function updateActive(T) {
+        const W = layer.clientWidth;
+        active.forEach(function (act, id) {
+            if (act.mode === 'scroll') {
+                const x = W - (T - act.start) * act.speed;
+                if (x + act.width < -30) { removeActive(id); return; }
+                act.el.style.transform = 'translateX(' + Math.round(x) + 'px)';
+            } else if (T >= act.start + act.hold) {
+                removeActive(id);
+            }
+        });
+    }
+
+    function spawnRange(from, to) {
+        for (let i = lowerBound(from + 1e-6); i < danmakuList.length && danmakuList[i].time <= to; i++) {
+            spawn(danmakuList[i], to);
+        }
+    }
+    function rebuildAt(T) {
+        clearActive();
+        const W = layer.clientWidth;
+        if (W <= 0) { lastRenderT = T; lastUpdateT = -1; return; }
+        const lookback = (W + 800) / scrollSpeed(W) + 2;   // bullets still mid-flight
+        for (let i = lowerBound(T - lookback); i < danmakuList.length && danmakuList[i].time <= T; i++) {
+            spawn(danmakuList[i], T);
+        }
+        lastRenderT = T;
+        lastUpdateT = -1;
+    }
+
+    function engineTick() {
+        if (layer.clientWidth > 0) {
+            const T = video.currentTime;
+            if (lastRenderT < 0 || T < lastRenderT - 0.75 || T > lastRenderT + 2) {
+                rebuildAt(T);                        // first frame / seek
+            } else if (T > lastRenderT) {
+                spawnRange(lastRenderT, T);
+                lastRenderT = T;
+            }
+            if (T !== lastUpdateT) {                 // paused: zero DOM writes
+                lastUpdateT = T;
+                updateActive(T);
+            }
+        }
+        requestAnimationFrame(engineTick);
+    }
 
     fetch('/api/danmaku/' + encodeURIComponent(FILENAME))
         .then(function (r) { return r.json(); })
-        .then(function (list) { danmakuList = list; })
+        .then(function (list) {
+            danmakuList = list;
+            rebuildAt(video.currentTime);
+        })
         .catch(function () {});
-
-    function clearActiveDanmaku() {
-        layer.querySelectorAll('.danmaku-item').forEach(function (el) { el.remove(); });
-        laneFreeAt = [];
-    }
-
-    function spawnDanmaku(item) {
-        if (!danmakuOn) return;
-        const el = document.createElement('span');
-        el.className = 'danmaku-item';
-        el.textContent = item.content;
-        el.style.color = item.color || '#ffffff';
-        layer.appendChild(el);
-
-        const lanes = Math.max(2, Math.floor(layer.clientHeight / 36));
-        const now = performance.now();
-        let lane = Math.floor(Math.random() * lanes);
-        for (let i = 0; i < lanes; i++) {
-            if ((laneFreeAt[i] || 0) <= now) { lane = i; break; }
-        }
-        el.style.top = (lane * 36 + 8) + 'px';
-
-        const speed = 130;  // pixels per second
-        const distance = layer.clientWidth + el.offsetWidth;
-        const duration = distance / speed * 1000;
-        laneFreeAt[lane] = now + (el.offsetWidth + 60) / speed * 1000;
-        const anim = el.animate(
-            [{ transform: 'translateX(0px)' }, { transform: 'translateX(-' + distance + 'px)' }],
-            { duration: duration, easing: 'linear' }
-        );
-        anim.onfinish = function () { el.remove(); };
-    }
-
-    video.addEventListener('timeupdate', function () {
-        if (!danmakuOn) return;
-        const t = video.currentTime;
-        if (t > lastTime) {
-            danmakuList.forEach(function (item) {
-                if (item.time > lastTime && item.time <= t) spawnDanmaku(item);
-            });
-        }
-        lastTime = t;
-    });
-    video.addEventListener('seeking', function () {
-        clearActiveDanmaku();
-        lastTime = video.currentTime;
-    });
+    requestAnimationFrame(engineTick);
 
     dmToggle.addEventListener('click', function () {
         danmakuOn = !danmakuOn;
-        layer.style.display = danmakuOn ? '' : 'none';
+        /* hide without deleting: re-enabling keeps every bullet at its exact position */
+        layer.style.visibility = danmakuOn ? 'visible' : 'hidden';
         dmToggle.textContent = danmakuOn ? T('player.danmaku_on') : T('player.danmaku_off');
-        if (!danmakuOn) clearActiveDanmaku();
     });
 
     document.getElementById('danmakuColors').addEventListener('click', function (e) {
@@ -219,7 +339,14 @@
         document.querySelectorAll('.danmaku-color').forEach(function (b) { b.classList.remove('active'); });
         btn.classList.add('active');
         currentColor = btn.dataset.color;
+        if (dmCustomColor) dmCustomColor.value = currentColor;
     });
+    if (dmCustomColor) {
+        dmCustomColor.addEventListener('input', function () {
+            currentColor = dmCustomColor.value;
+            document.querySelectorAll('.danmaku-color').forEach(function (b) { b.classList.remove('active'); });
+        });
+    }
 
     async function sendDanmaku() {
         const text = dmInput.value.trim();
@@ -228,13 +355,16 @@
             const res = await fetch('/api/danmaku/' + encodeURIComponent(FILENAME), {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ content: text, color: currentColor, time: video.currentTime || 0 })
+                body: JSON.stringify({
+                    content: text, color: currentColor, time: video.currentTime || 0,
+                    mode: dmMode ? dmMode.value : 'scroll',
+                    size: dmSize ? dmSize.value : 'm'
+                })
             });
             if (!res.ok) return;
             const item = await res.json();
-            danmakuList.push(item);
-            danmakuList.sort(function (a, b) { return a.time - b.time; });
-            spawnDanmaku(item);
+            insertSorted(item);
+            spawn(item, video.currentTime);   // immediate; the scan skips it by id
             dmInput.value = '';
         } catch (err) { /* network error */ }
     }

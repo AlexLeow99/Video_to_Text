@@ -39,6 +39,8 @@ func (s *server) handleDanmaku(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Content string  `json:"content"`
 		Color   string  `json:"color"`
+		Mode    string  `json:"mode"`
+		Size    string  `json:"size"`
 		Time    float64 `json:"time"`
 	}
 	_ = decodeJSON(r, &body)
@@ -54,13 +56,21 @@ func (s *server) handleDanmaku(w http.ResponseWriter, r *http.Request) {
 	if !colorRe.MatchString(color) {
 		color = "#ffffff"
 	}
+	mode := body.Mode
+	if mode != "top" && mode != "bottom" {
+		mode = "scroll"
+	}
+	size := body.Size
+	if size != "s" && size != "l" {
+		size = "m"
+	}
 	timePoint := body.Time
 	if timePoint < 0 {
 		timePoint = 0
 	}
 	item := &store.Danmaku{
 		Filename: filename, Username: user, Content: content,
-		Color: color, Time: timePoint, CreatedAt: store.Now(),
+		Color: color, Mode: mode, Size: size, Time: timePoint, CreatedAt: store.Now(),
 	}
 	if err := store.InsertDanmaku(item); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -68,6 +78,7 @@ func (s *server) handleDanmaku(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"id": item.ID, "username": user, "content": content,
-		"color": color, "time": timePoint, "created_at": item.CreatedAt,
+		"color": color, "mode": mode, "size": size, "time": timePoint,
+		"created_at": item.CreatedAt,
 	})
 }

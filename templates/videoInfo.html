@@ -39,11 +39,10 @@
             </div>
 
             <div class="field">
-                <label for="summarize">{{T "edit.summary_label"}}</label>
-                {{if .hasTranscript}}
-                <textarea id="summarize" name="summarize" placeholder="{{T "edit.summary_placeholder"}}">{{.targets.Summarize}}</textarea>
-                {{else}}
-                <p class="muted edit-note" id="summaryNeedsVtt">{{T "edit.summary_needs_vtt"}}</p>
+                <label for="summarize">{{T "edit.description_label"}}</label>
+                <textarea id="summarize" name="summarize" placeholder="{{T "edit.description_placeholder"}}">{{.targets.Summarize}}</textarea>
+                {{if not .hasTranscript}}
+                <p class="muted edit-note" id="summaryNeedsVtt" style="margin-top:8px;">{{T "edit.description_needs_vtt"}}</p>
                 {{end}}
             </div>
 

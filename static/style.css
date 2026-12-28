@@ -1588,8 +1588,15 @@ body.profile-modal-open { overflow: hidden; }
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 10px;
     margin-bottom: 8px;
 }
+.summary-head h3 { margin: 0; }
+.summary-head-actions { display: flex; align-items: center; gap: 12px; flex: 0 0 auto; }
+.summary-head-actions form { margin: 0; }
+.summary-head-actions .link { font-size: 13px; white-space: nowrap; }
+.summary-tags { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+.summary-tags:not(.has-description) { margin-top: 0; padding-top: 0; border-top: 0; }
 .summary-box {
     white-space: pre-wrap;
     font-size: 14px;

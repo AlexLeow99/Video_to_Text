@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 
 	_ "modernc.org/sqlite"
 
@@ -15,25 +16,26 @@ import (
 
 // Upload mirrors one row of the `uploads` table (a processed video).
 type Upload struct {
-	ID          int64
-	Filename    string
-	Title       string
-	Username    string
-	Date        string
-	Model       string
-	Language    string
-	Duration    float64
-	Summarize   string
-	SummaryLang string
-	Source      string
-	SourceURL   string
-	Status      string
-	Progress    int
-	Stage       string
-	Error       string
-	Views       int
-	Published   bool
-	Tags        []string
+	ID            int64
+	Filename      string
+	Title         string
+	Username      string
+	Date          string
+	Model         string
+	Language      string
+	Duration      float64
+	Summarize     string
+	SummaryLang   string
+	SummaryCustom bool
+	Source        string
+	SourceURL     string
+	Status        string
+	Progress      int
+	Stage         string
+	Error         string
+	Views         int
+	Published     bool
+	Tags          []string
 }
 
 // User mirrors one row of the `users` table.
@@ -100,6 +102,7 @@ var schemaStatements = []string{
 		title TEXT NOT NULL,
 		username TEXT, date TEXT, model TEXT, language TEXT,
 		duration REAL, summarize TEXT, summary_lang TEXT,
+		summary_custom INTEGER NOT NULL DEFAULT 0,
 		source TEXT DEFAULT 'upload', source_url TEXT,
 		status TEXT DEFAULT 'ready', progress INTEGER DEFAULT 100,
 		stage TEXT DEFAULT 'done', error TEXT,
@@ -175,6 +178,7 @@ func ensureColumns() error {
 		{"error", "TEXT"},
 		{"views", "INTEGER NOT NULL DEFAULT 0"},
 		{"published", "INTEGER NOT NULL DEFAULT 1"},
+		{"summary_custom", "INTEGER NOT NULL DEFAULT 0"},
 		{"tags", "TEXT NOT NULL DEFAULT ''"},
 	}); err != nil {
 		return err
@@ -239,18 +243,20 @@ const uploadCols = `COALESCE(filename,''), COALESCE(title,''), COALESCE(username
 	COALESCE(summarize,''), COALESCE(summary_lang,''), COALESCE(source,''),
 	COALESCE(source_url,''), COALESCE(status,'ready'), COALESCE(progress,100),
 	COALESCE(stage,'done'), COALESCE(error,''), COALESCE(views,0), COALESCE(published,1),
-	COALESCE(tags,''), id`
+	COALESCE(summary_custom,0), COALESCE(tags,''), id`
 
 func scanUpload(row interface{ Scan(...any) error }) (*Upload, error) {
 	u := &Upload{}
 	var rawTags string
+	var summaryCustom int
 	err := row.Scan(&u.Filename, &u.Title, &u.Username, &u.Date, &u.Model,
 		&u.Language, &u.Duration, &u.Summarize, &u.SummaryLang, &u.Source,
 		&u.SourceURL, &u.Status, &u.Progress, &u.Stage, &u.Error, &u.Views, &u.Published,
-		&rawTags, &u.ID)
+		&summaryCustom, &rawTags, &u.ID)
 	if err != nil {
 		return nil, err
 	}
+	u.SummaryCustom = summaryCustom != 0
 	u.Tags = tags.ParseStored(rawTags)
 	return u, nil
 }
@@ -350,7 +356,7 @@ func FinishUpload(filename, title string, duration float64, summary, aiError str
 		aiError = aiError[:500]
 	}
 	_, _ = db.Exec(
-		`UPDATE uploads SET title = ?, duration = ?, summarize = ?, status = 'ready',
+		`UPDATE uploads SET title = ?, duration = ?, summarize = ?, summary_custom = 0, status = 'ready',
 			progress = 100, stage = 'done', error = ? WHERE filename = ?`,
 		title, duration, summary, aiError, filename)
 }
@@ -370,15 +376,33 @@ func UpdateTitle(filename, title string) {
 	_, _ = db.Exec(`UPDATE uploads SET title = ? WHERE filename = ?`, title, filename)
 }
 
-// UpdateSummary stores a regenerated summary and its language.
+// UpdateSummary stores a regenerated (AI) summary and its language. The
+// description is marked as generated rather than user-authored.
 func UpdateSummary(filename, summary, lang string) {
-	_, _ = db.Exec(`UPDATE uploads SET summarize = ?, summary_lang = ? WHERE filename = ?`,
+	_, _ = db.Exec(`UPDATE uploads SET summarize = ?, summary_lang = ?, summary_custom = 0 WHERE filename = ?`,
 		summary, lang, filename)
+}
+
+// UpdateSummaryWithSource stores an edited description and whether the text
+// was written/edited by its owner. Custom descriptions stay visible even when
+// the video has no usable subtitle transcript; AI summaries keep the older
+// transcript-gated behavior.
+func UpdateSummaryWithSource(filename, summary, lang string, custom bool) {
+	if strings.TrimSpace(summary) == "" {
+		custom = false
+	}
+	flag := 0
+	if custom {
+		flag = 1
+	}
+	_, _ = db.Exec(`UPDATE uploads SET summarize = ?, summary_lang = ?, summary_custom = ? WHERE filename = ?`,
+		summary, lang, flag, filename)
 }
 
 // UpdateSummaryText stores an edited summary only.
 func UpdateSummaryText(filename, summary string) {
-	_, _ = db.Exec(`UPDATE uploads SET summarize = ? WHERE filename = ?`, summary, filename)
+	_, _ = db.Exec(`UPDATE uploads SET summarize = ?, summary_custom = CASE WHEN TRIM(?) != '' THEN 1 ELSE 0 END WHERE filename = ?`,
+		summary, summary, filename)
 }
 
 // UpdateTags replaces a video's tag list (normalized and stored as JSON).

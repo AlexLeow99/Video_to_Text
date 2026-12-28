@@ -559,24 +559,32 @@
             {{end}}
         </div>
 
-        {{if .showSummary}}
-        <section class="panel" id="summaryPanel">
+        {{$isOwner := and .user (eq .user .targets.Username)}}
+        {{$showDescription := or .showSummary $isOwner}}
+        {{if or $showDescription .targets.Tags}}
+        <section class="panel description-panel" id="summaryPanel">
             <div class="summary-head">
-                <h3>{{T "player.ai_summary"}}</h3>
-                <button class="link" id="toggleSummary" type="button">{{T "common.show_more"}}</button>
+                <h3>{{if $showDescription}}{{T "player.description_title"}}{{else}}{{T "player.tags_title"}}{{end}}</h3>
+                <div class="summary-head-actions">
+                    {{if $isOwner}}
+                    <form class="summary-edit-form" action="/manageVideo" method="post">
+                        <input type="hidden" name="filename" value="{{.filename}}">
+                        <button class="link" type="submit">{{T "player.edit_description"}}</button>
+                    </form>
+                    {{end}}
+                    {{if $showDescription}}<button class="link" id="toggleSummary" type="button">{{T "common.show_more"}}</button>{{end}}
+                </div>
             </div>
-            <div class="summary-box collapsed" id="summaryBox" data-text="{{.targets.Summarize}}"></div>
-            {{if .targets.Error}}<p class="warning" style="margin-top:8px;">{{.targets.Error}}</p>{{end}}
-        </section>
-        {{end}}
-        {{if .targets.Tags}}
-        <section class="panel" id="tagsPanel">
-            <div class="summary-head">
-                <h3>{{T "player.tags_title"}}</h3>
+            {{if $showDescription}}
+            <div class="summary-box collapsed" id="summaryBox" data-text="{{if .showSummary}}{{.targets.Summarize}}{{end}}"></div>
+            {{end}}
+            {{if .targets.Tags}}
+            <div class="summary-tags{{if $showDescription}} has-description{{end}}" id="tagsPanel">
+                <div class="tag-list" id="videoTags">
+                    {{range .targets.Tags}}<a class="tag-chip" href="/?searchBox={{.}}">{{.}}</a>{{end}}
+                </div>
             </div>
-            <div class="tag-list" id="videoTags">
-                {{range .targets.Tags}}<a class="tag-chip" href="/?searchBox={{.}}">{{.}}</a>{{end}}
-            </div>
+            {{end}}
         </section>
         {{end}}
 
@@ -1433,14 +1441,14 @@
     });
 </script>
 <script>
-    /* ---------------- AI summary ---------------- */
+    /* ---------------- video description ---------------- */
     const summaryBox = document.getElementById('summaryBox');
     const toggleSummary = document.getElementById('toggleSummary');
     if (summaryBox && toggleSummary) {
         (function renderSummary() {
             const text = summaryBox.dataset.text || '';
             if (!text.trim()) {
-                summaryBox.textContent = T('player.no_summary');
+                summaryBox.textContent = T('player.no_description');
                 toggleSummary.style.display = 'none';
                 return;
             }

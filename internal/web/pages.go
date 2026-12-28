@@ -55,7 +55,9 @@ func (s *server) handlePlayer(w http.ResponseWriter, r *http.Request) {
 	commentCount := store.CountComments(filename)
 	subtitle := readSubtitle(filename)
 	hasTranscript := ai.HasTranscript(subtitle)
-	showSummary := hasTranscript && (strings.TrimSpace(record.Summarize) != "" || strings.TrimSpace(record.Error) != "")
+	// A user-written description is always shown. Legacy/AI summaries still
+	// require a usable transcript, matching the earlier grounding rule.
+	showSummary := strings.TrimSpace(record.Summarize) != "" && (hasTranscript || record.SummaryCustom)
 	renderPage(w, r, "player", record.Title+" - "+siteName, data{
 		"filename":      filename,
 		"targets":       record,
@@ -114,9 +116,7 @@ type videoInfoSave struct {
 	hasTranscript bool
 }
 
-// saveVideoInfoForm applies the shared editor fields. Summary text is only kept
-// when the saved subtitle contains usable cues; metadata-only/empty VTT clears
-// stale AI output instead of showing a title-only or outdated summary.
+// saveVideoInfoForm applies the shared editor fields.
 func saveVideoInfoForm(r *http.Request, filename string) videoInfoSave {
 	record, _ := store.UploadByFilename(filename)
 	result := videoInfoSave{record: record, subtitle: readSubtitle(filename)}
@@ -136,21 +136,56 @@ func saveVideoInfoForm(r *http.Request, filename string) videoInfoSave {
 		store.UpdateTags(filename, values)
 	}
 	lang := r.FormValue("summaryLanguage")
-	switch {
-	case !result.hasTranscript:
-		store.UpdateSummary(filename, "", lang)
-	case hasPostValue(r, "summarize"):
-		store.UpdateSummary(filename, r.PostForm.Get("summarize"), lang)
-	case !hadTranscript:
-		// Subtitles were just added in this request; any previously stored
-		// summary came from an empty/header-only file and is stale.
-		store.UpdateSummary(filename, "", lang)
-	case lang != "":
-		store.UpdateSummary(filename, record.Summarize, lang)
+	if lang == "" {
+		lang = record.SummaryLang
 	}
+	summary, custom := resolveSummaryUpdate(record, hadTranscript, result.hasTranscript,
+		r.PostForm.Get("summarize"), hasPostValue(r, "summarize"))
+	store.UpdateSummaryWithSource(filename, summary, lang, custom)
 	updated, _ := store.UploadByFilename(filename)
 	result.record = updated
 	return result
+}
+
+// resolveSummaryUpdate decides whether an edit is a user-written description
+// or an AI summary. Custom descriptions may be kept without any subtitles;
+// unchanged legacy AI guesses are cleared while there is no usable transcript
+// and are also cleared when captions are first added.
+func resolveSummaryUpdate(record *store.Upload, hadTranscript, hasTranscript bool, posted string, present bool) (string, bool) {
+	old, oldCustom := "", false
+	if record != nil {
+		old = normalizeDescription(record.Summarize)
+		oldCustom = record.SummaryCustom
+	}
+	if !present {
+		if !oldCustom && !hadTranscript && hasTranscript {
+			return "", false
+		}
+		return old, oldCustom
+	}
+	summary := normalizeDescription(posted)
+	if summary == "" {
+		return "", false
+	}
+	changed := summary != old
+	if !hasTranscript || !hadTranscript {
+		if changed || oldCustom {
+			return summary, true
+		}
+		return "", false
+	}
+	if changed {
+		return summary, true
+	}
+	return summary, oldCustom
+}
+
+// normalizeDescription makes browser textarea line endings (CRLF) compare
+// equal to text stored in the database (LF) and trims surrounding blank space.
+func normalizeDescription(text string) string {
+	text = strings.ReplaceAll(text, "\r\n", "\n")
+	text = strings.ReplaceAll(text, "\r", "\n")
+	return strings.TrimSpace(text)
 }
 
 func hasPostValue(r *http.Request, key string) bool {

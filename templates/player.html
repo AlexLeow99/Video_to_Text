@@ -373,9 +373,6 @@
                     </div>
                     <div class="dm-settings-foot">
                         <button class="btn ghost small" id="dmSettingsReset" type="button">{{T "player.settings_reset"}}</button>
-                        <button class="btn ghost small dm-settings-editor" id="dmSettingsOpenStudio" type="button">
-                            <svg class="ui-icon" aria-hidden="true"><use href="#i-sparkles"></use></svg>{{T "player.open_advanced_editor"}}
-                        </button>
                     </div>
                 </div>
             </div>
@@ -701,7 +698,6 @@
     const settingsPanel = document.getElementById('danmakuSettings');
     const settingsCloseBtn = document.getElementById('danmakuSettingsClose');
     const settingsResetBtn = document.getElementById('dmSettingsReset');
-    const settingsOpenStudioBtn = document.getElementById('dmSettingsOpenStudio');
     const blockedWordsInput = document.getElementById('dmBlockedWords');
 
     function dmSettingNumber(value, min, max, fallback) {
@@ -1217,27 +1213,18 @@
     function positionSettingsPanel() {
         if (!settingsPanel || settingsPanel.hidden || !settingsBtn) return;
         const margin = 12;
-        if (window.matchMedia && window.matchMedia('(min-width: 1001px)').matches) {
-            const side = document.getElementById('danmakuSide');
-            const header = document.querySelector('.site-header');
-            const width = Math.min(380, window.innerWidth - margin * 2);
-            const sideLeft = side ? side.getBoundingClientRect().left : (window.innerWidth - width - margin);
-            const left = Math.min(Math.max(margin, sideLeft), window.innerWidth - width - margin);
-            const top = Math.max(margin, (header ? header.getBoundingClientRect().bottom : 92) + 12);
-            settingsPanel.style.width = width + 'px';
-            settingsPanel.style.left = left + 'px';
-            settingsPanel.style.top = top + 'px';
-            settingsPanel.style.maxHeight = Math.max(200, window.innerHeight - top - margin) + 'px';
-            return;
-        }
+        const gap = 10;
         const r = settingsBtn.getBoundingClientRect();
+        const header = document.querySelector('.site-header');
+        const topLimit = Math.max(margin, (header ? header.getBoundingClientRect().bottom : 0) + 8);
         const width = Math.min(380, window.innerWidth - margin * 2);
-        const left = Math.min(Math.max(margin, r.left), window.innerWidth - width - margin);
-        const top = r.bottom + 10;
+        const left = Math.min(Math.max(margin, r.left), Math.max(margin, window.innerWidth - width - margin));
+        const available = Math.max(120, r.top - gap - topLimit);
         settingsPanel.style.width = width + 'px';
-        settingsPanel.style.left = Math.max(margin, left) + 'px';
-        settingsPanel.style.top = top + 'px';
-        settingsPanel.style.maxHeight = Math.max(200, window.innerHeight - top - margin) + 'px';
+        settingsPanel.style.left = left + 'px';
+        settingsPanel.style.top = 'auto';
+        settingsPanel.style.bottom = Math.max(margin, window.innerHeight - r.top + gap) + 'px';
+        settingsPanel.style.maxHeight = available + 'px';
     }
     function openSettingsPanel() {
         if (!settingsPanel) return;
@@ -1265,13 +1252,6 @@
         });
     }
     if (settingsCloseBtn) settingsCloseBtn.addEventListener('click', function () { closeSettingsPanel(true); });
-    if (settingsOpenStudioBtn) {
-        settingsOpenStudioBtn.addEventListener('click', function () {
-            closeSettingsPanel(false);
-            const advancedTab = document.getElementById('dmSideTabAdvanced');
-            if (advancedTab) advancedTab.click();
-        });
-    }
     document.addEventListener('click', function (event) {
         if (!settingsPanel || settingsPanel.hidden) return;
         const target = event.target;

@@ -992,9 +992,7 @@ body.profile-modal-open { overflow: hidden; }
 .dm-settings-scope { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 7px; color: var(--muted); font-size: 11px; }
 .dm-settings-scope .dm-check { font-size: 12px !important; }
 .dm-settings-note { margin: 2px 2px 10px; color: var(--muted); font-size: 11px; line-height: 1.5; }
-.dm-settings-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding-top: 2px; }
-.dm-settings-editor { display: inline-flex; align-items: center; gap: 6px; }
-.dm-settings-editor .ui-icon { width: 15px; height: 15px; }
+.dm-settings-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 8px; padding-top: 2px; }
 #danmakuSettingsBtn.has-custom::before {
     content: "";
     position: absolute;

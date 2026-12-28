@@ -1642,7 +1642,7 @@ a.tag-chip:hover { border-color: var(--accent); color: var(--accent); text-decor
 .comment-head .muted { margin-left: auto; }
 .comment-main p { white-space: pre-wrap; word-break: break-word; }
 .comment-img {
-    max-width: 260px;
+    max-width: min(260px, 100%);
     max-height: 200px;
     margin-top: 6px;
     border-radius: 8px;

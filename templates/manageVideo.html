@@ -1,33 +1,43 @@
 {% extends 'base.html' %}
-{% block title %}Manage Videos - SummaVox AI{% endblock %}
+{% block title %}{{ T('manage.title') }} - SummaVox AI{% endblock %}
 {% block content %}
-<h1>Manage Videos</h1>
+<h1>{{ T('manage.title') }}</h1>
 
 {% if targets %}
 <div class="manage-list">
     {% for target in targets %}
+    {% set status = target['status'] or 'ready' %}
     <div class="manage-row">
         <div class="manage-thumb">
             <img src="{{ url_for('static', filename='images/' ~ target['filename'] ~ '.png') }}"
                  alt="{{ target['title'] }}" loading="lazy">
         </div>
         <div class="manage-info">
-            <div class="title" id="title{{ loop.index }}">{{ target['title'] }}</div>
+            <div class="title" id="title{{ loop.index }}">
+                {{ target['title'] }}
+                {% if status == 'processing' %}
+                <span class="chip yellow">{{ T('manage.processing', progress=target['progress'] or 0) }}</span>
+                {% elif status == 'failed' %}
+                <span class="chip red">{{ T('manage.failed') }}</span>
+                {% endif %}
+            </div>
             <div class="muted">{{ target['filename'] }} &middot; {{ target['date'] or '' }}</div>
         </div>
         <div class="manage-actions">
+            {% if status == 'ready' %}
             <form action="{{ url_for('manage_video') }}" method="post">
                 <input type="hidden" name="filename" value="{{ target['filename'] }}">
-                <button class="btn primary small" type="submit">Edit</button>
+                <button class="btn primary small" type="submit">{{ T('common.edit') }}</button>
             </form>
             <form action="{{ url_for('add_subtitle') }}" method="post">
                 <input type="hidden" name="filename" value="{{ target['filename'] }}">
-                <button class="btn blue small" type="submit">Subtitle</button>
+                <button class="btn blue small" type="submit">{{ T('manage.subtitle_btn') }}</button>
             </form>
+            {% endif %}
             <form action="{{ url_for('delete') }}" method="post" class="delete-form">
                 <input type="hidden" name="filename" value="{{ target['filename'] }}">
                 <button class="btn red small delete-btn" type="button"
-                        data-title="{{ target['title'] }}">Delete</button>
+                        data-title="{{ target['title'] }}">{{ T('common.delete') }}</button>
             </form>
         </div>
     </div>
@@ -35,8 +45,8 @@
 </div>
 {% else %}
 <div class="empty-state">
-    <p>You have not uploaded any videos yet.</p>
-    <p><a class="btn primary" href="{{ url_for('upload') }}">Upload a video</a></p>
+    <p>{{ T('manage.empty') }}</p>
+    <p><a class="btn primary" href="{{ url_for('upload') }}">{{ T('manage.upload_btn') }}</a></p>
 </div>
 {% endif %}
 {% endblock %}
@@ -45,8 +55,7 @@
 <script>
     document.querySelectorAll('.delete-btn').forEach(function (btn) {
         btn.addEventListener('click', function () {
-            if (confirm('Are you sure you want to delete "' + btn.dataset.title + '"?\n' +
-                        'The video, subtitles, comments and danmaku will be removed.')) {
+            if (confirm(TF('manage.delete_confirm', { title: btn.dataset.title }))) {
                 btn.closest('form').submit();
             }
         });

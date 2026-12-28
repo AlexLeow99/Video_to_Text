@@ -2,18 +2,18 @@
 {% block title %}Login - SummaVox AI{% endblock %}
 {% block content %}
 <div class="auth-card">
-    <h2>Log In</h2>
+    <h2>{{ T('auth.login_title') }}</h2>
     <form action="{{ url_for('login') }}" method="post">
         <div class="field">
-            <label for="username">Username</label>
+            <label for="username">{{ T('auth.username') }}</label>
             <input type="text" id="username" name="username" value="{{ username }}" required>
         </div>
         <div class="field">
-            <label for="password">Password</label>
+            <label for="password">{{ T('auth.password') }}</label>
             <input type="password" id="password" name="password" required>
         </div>
-        <button class="btn primary" type="submit">Sign In</button>
+        <button class="btn primary" type="submit">{{ T('auth.sign_in') }}</button>
     </form>
-    <div class="alt">No account yet? <a class="link" href="{{ url_for('register') }}">Register</a></div>
+    <div class="alt">{{ T('auth.no_account') }} <a class="link" href="{{ url_for('register') }}">{{ T('auth.register_link') }}</a></div>
 </div>
 {% endblock %}

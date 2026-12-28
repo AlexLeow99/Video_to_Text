@@ -39,7 +39,11 @@ CREATE TABLE IF NOT EXISTS uploads (
     summarize TEXT,
     summary_lang TEXT,
     source TEXT DEFAULT 'upload',
-    source_url TEXT
+    source_url TEXT,
+    status TEXT DEFAULT 'ready',
+    progress INTEGER DEFAULT 100,
+    stage TEXT DEFAULT 'done',
+    error TEXT
 );
 
 CREATE TABLE IF NOT EXISTS comments (
@@ -77,10 +81,25 @@ def init_db():
     conn = connect()
     try:
         conn.executescript(SCHEMA)
+        _ensure_columns(conn)
         _migrate_legacy(conn)
         conn.commit()
     finally:
         conn.close()
+
+
+def _ensure_columns(conn):
+    """Add columns introduced after the first release (idempotent)."""
+    existing = {row["name"] for row in conn.execute("PRAGMA table_info(uploads)")}
+    wanted = {
+        "status": "TEXT DEFAULT 'ready'",
+        "progress": "INTEGER DEFAULT 100",
+        "stage": "TEXT DEFAULT 'done'",
+        "error": "TEXT",
+    }
+    for name, ddl in wanted.items():
+        if name not in existing:
+            conn.execute("ALTER TABLE uploads ADD COLUMN %s %s" % (name, ddl))
 
 
 def _migrate_legacy(conn):

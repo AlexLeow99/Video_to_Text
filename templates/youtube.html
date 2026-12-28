@@ -1,21 +1,21 @@
 {% extends 'base.html' %}
-{% block title %}Upload YouTube Video - SummaVox AI{% endblock %}
+{% block title %}{{ T('youtube.title') }} - SummaVox AI{% endblock %}
 {% block content %}
 <div class="upload-wrap">
-    <h1>Upload YouTube Video</h1>
+    <h1>{{ T('youtube.title') }}</h1>
     <form action="{{ url_for('youtube') }}" method="post" id="ytForm">
         <div class="field">
-            <label for="url">YouTube URL</label>
+            <label for="url">{{ T('youtube.url') }}</label>
             <input type="text" id="url" name="url" required
                    placeholder="https://www.youtube.com/watch?v=...">
         </div>
         <div class="form-grid">
             <div class="field">
-                <label for="title">Title <span class="muted">(optional, defaults to YouTube title)</span></label>
-                <input type="text" id="title" name="title" placeholder="Leave empty to use the original title">
+                <label for="title">{{ T('upload.title_label') }} <span class="muted">{{ T('youtube.optional_title') }}</span></label>
+                <input type="text" id="title" name="title" placeholder="{{ T('youtube.title_placeholder') }}">
             </div>
             <div class="field">
-                <label for="videoLanguage">Video Language</label>
+                <label for="videoLanguage">{{ T('upload.video_language') }}</label>
                 <select id="videoLanguage" name="videoLanguage">
                     {% for name, code in videoLanguages %}
                     <option value="{{ name }}" {{ 'selected' if name == 'Auto-Detect' }}>{{ name }}</option>
@@ -23,7 +23,7 @@
                 </select>
             </div>
             <div class="field">
-                <label for="model">Whisper Model</label>
+                <label for="model">{{ T('upload.model') }}</label>
                 <select id="model" name="model">
                     {% for model in modelList %}
                     <option value="{{ model }}" {{ 'selected' if model == 'small' }}>{{ model }}</option>
@@ -31,7 +31,7 @@
                 </select>
             </div>
             <div class="field">
-                <label for="summaryLanguage">AI Summary Language</label>
+                <label for="summaryLanguage">{{ T('upload.summary_language') }}</label>
                 <select id="summaryLanguage" name="summaryLanguage">
                     {% for lang in summaryLanguages %}
                     <option value="{{ lang }}" {{ 'selected' if lang == 'English' }}>{{ lang }}</option>
@@ -39,38 +39,21 @@
                 </select>
             </div>
         </div>
-        <button class="btn primary" type="submit">Download &amp; Transcribe</button>
-        <p class="muted" style="margin-top:10px;">
-            The video is downloaded with yt-dlp, transcribed locally and summarized with the DeepSeek API.
-        </p>
+        <button class="btn primary" type="submit">{{ T('youtube.submit') }}</button>
+        <p class="muted" style="margin-top:10px;">{{ T('youtube.note') }}</p>
     </form>
 </div>
 
 <div class="loading-overlay" id="loadingOverlay" hidden>
     <div class="loader"></div>
-    <div class="loading-tip" id="loadingTip">Downloading from YouTube...</div>
+    <div class="loading-tip">{{ T('youtube.downloading') }}</div>
 </div>
 {% endblock %}
 
 {% block scripts %}
 <script>
-    const overlay = document.getElementById('loadingOverlay');
-    const tip = document.getElementById('loadingTip');
-    const tips = [
-        'Downloading from YouTube...',
-        'Converting to a web-friendly format...',
-        'Extracting the audio track...',
-        'Transcribing speech to subtitles (this takes a while)...',
-        'Asking DeepSeek to summarize the content...',
-        'Almost there...'
-    ];
-    let tipIndex = 0;
     document.getElementById('ytForm').addEventListener('submit', function () {
-        overlay.hidden = false;
-        setInterval(function () {
-            tipIndex = Math.min(tipIndex + 1, tips.length - 1);
-            tip.textContent = tips[tipIndex];
-        }, 4000);
+        document.getElementById('loadingOverlay').hidden = false;
     });
 </script>
 {% endblock %}

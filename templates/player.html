@@ -1,8 +1,21 @@
 {% extends 'base.html' %}
 {% block title %}{{ targets['title'] }} - SummaVox AI{% endblock %}
 {% block content %}
+{% set is_processing = (targets['status'] or 'ready') != 'ready' %}
 <div class="watch-layout">
     <div class="watch-main">
+        {% if is_processing %}
+        <div class="panel process-panel">
+            <h3 id="processTitle">{{ T('player.processing_title') if targets['status'] == 'processing' else T('player.failed_title') }}</h3>
+            {% if targets['status'] == 'processing' %}
+            <div class="progress-track"><div class="progress-fill" id="progressFill" style="width: {{ targets['progress'] or 0 }}%;"></div></div>
+            <p class="muted" id="processStage">{{ T('stage.' ~ (targets['stage'] or 'queued')) }}</p>
+            {% else %}
+            <p class="warning" id="processError">{{ targets['error'] or '' }}</p>
+            {% endif %}
+            <p class="muted" style="margin-top:12px;">{{ T('player.processing_hint') }}</p>
+        </div>
+        {% else %}
         <div class="player-wrap">
             <video id="video" controls playsinline preload="metadata"
                    poster="{{ url_for('static', filename='images/' ~ filename ~ '.png') }}">
@@ -18,9 +31,9 @@
         </div>
 
         <div class="danmaku-bar">
-            <button class="btn ghost small" id="danmakuToggle" type="button">Danmaku: On</button>
+            <button class="btn ghost small" id="danmakuToggle" type="button">{{ T('player.danmaku_on') }}</button>
             <input type="text" id="danmakuInput" maxlength="100"
-                   placeholder="{{ 'Send danmaku...' if user else 'Log in to send danmaku' }}"
+                   placeholder="{{ T('player.danmaku_placeholder') if user else T('player.danmaku_placeholder_login') }}"
                    {{ '' if user else 'disabled' }}>
             <div class="danmaku-colors" id="danmakuColors">
                 {% for color in danmakuColors %}
@@ -29,7 +42,7 @@
                 {% endfor %}
             </div>
             <button class="btn primary small" id="danmakuSend" type="button"
-                    {{ '' if user else 'disabled' }}>Send</button>
+                    {{ '' if user else 'disabled' }}>{{ T('player.send') }}</button>
         </div>
 
         <h1 class="watch-title">{{ targets['title'] }}</h1>
@@ -41,43 +54,44 @@
             <span>{{ targets['date'] or '' }}</span>
             {% if targets['source'] == 'youtube' and targets['source_url'] %}
             <span>&middot;</span>
-            <a class="link" href="{{ targets['source_url'] }}" target="_blank" rel="noopener">YouTube source</a>
+            <a class="link" href="{{ targets['source_url'] }}" target="_blank" rel="noopener">{{ T('player.youtube_source') }}</a>
             {% endif %}
         </div>
 
         <section class="panel">
             <div class="summary-head">
-                <h3>AI Summary</h3>
-                <button class="link" id="toggleSummary" type="button">Show more</button>
+                <h3>{{ T('player.ai_summary') }}</h3>
+                <button class="link" id="toggleSummary" type="button">{{ T('common.show_more') }}</button>
             </div>
             <div class="summary-box collapsed" id="summaryBox" data-text="{{ targets['summarize'] or '' }}"></div>
+            {% if targets['error'] %}<p class="warning" style="margin-top:8px;">{{ targets['error'] }}</p>{% endif %}
         </section>
 
         <section class="panel">
-            <h3>Ask AI about this video</h3>
+            <h3>{{ T('player.ask_title') }}</h3>
             <div class="ask-log" id="askLog"></div>
             <form class="ask-form" id="askForm">
                 <input type="text" id="askInput" maxlength="500" required
-                       placeholder="e.g. What are the key points of this video?">
-                <button class="btn primary small" type="submit">Ask</button>
+                       placeholder="{{ T('player.ask_placeholder') }}">
+                <button class="btn primary small" type="submit">{{ T('player.ask_button') }}</button>
             </form>
         </section>
 
         <section class="panel">
-            <h3 id="commentTitle">Comments ({{ comments|length }})</h3>
+            <h3 id="commentTitle">{{ T('comments.title_count', count=comments|length) }}</h3>
             {% if user %}
             <form class="comment-form" id="commentForm">
-                <textarea id="commentText" maxlength="500" placeholder="Write a comment..."></textarea>
+                <textarea id="commentText" maxlength="500" placeholder="{{ T('comments.placeholder') }}"></textarea>
                 <div class="comment-tools">
-                    <label class="btn ghost small" for="commentImage">Add Image / GIF</label>
+                    <label class="btn ghost small" for="commentImage">{{ T('comments.add_image') }}</label>
                     <input type="file" id="commentImage" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
                     <span class="muted" id="commentFileName"></span>
                     <img class="comment-preview" id="commentPreview" alt="preview" hidden>
-                    <button class="btn primary small" type="submit" style="margin-left:auto;">Post Comment</button>
+                    <button class="btn primary small" type="submit" style="margin-left:auto;">{{ T('comments.post') }}</button>
                 </div>
             </form>
             {% else %}
-            <p class="muted">Please <a class="link" href="{{ url_for('login') }}">log in</a> to join the discussion.</p>
+            <p class="muted">{{ T('comments.login_hint') }}</p>
             {% endif %}
             <ul class="comment-list" id="commentList">
                 {% for c in comments %}
@@ -88,7 +102,7 @@
                             <b>{{ c['username'] }}</b>
                             <span class="muted">{{ c['created_at'] }}</span>
                             {% if user and c['username'] == user %}
-                            <button class="link danger comment-del" type="button" data-id="{{ c['id'] }}">Delete</button>
+                            <button class="link danger comment-del" type="button" data-id="{{ c['id'] }}">{{ T('common.delete') }}</button>
                             {% endif %}
                         </div>
                         {% if c['content'] %}<p>{{ c['content'] }}</p>{% endif %}
@@ -101,11 +115,12 @@
                 {% endfor %}
             </ul>
         </section>
+        {% endif %}
     </div>
 
     <aside class="watch-side">
         {% if records %}
-        <h3>Up Next</h3>
+        <h3>{{ T('player.up_next') }}</h3>
         {% for record in records %}
         <a class="side-item" href="{{ url_for('player', filename=record['filename']) }}">
             <div class="side-thumb">
@@ -124,6 +139,7 @@
 {% endblock %}
 
 {% block scripts %}
+{% if not is_processing %}
 <script>
     const FILENAME = {{ filename|tojson }};
     const CURRENT_USER = {{ (user or '')|tojson }};
@@ -197,7 +213,7 @@
     dmToggle.addEventListener('click', function () {
         danmakuOn = !danmakuOn;
         layer.style.display = danmakuOn ? '' : 'none';
-        dmToggle.textContent = 'Danmaku: ' + (danmakuOn ? 'On' : 'Off');
+        dmToggle.textContent = danmakuOn ? T('player.danmaku_on') : T('player.danmaku_off');
         if (!danmakuOn) clearActiveDanmaku();
     });
 
@@ -238,7 +254,7 @@
     (function renderSummary() {
         const text = summaryBox.dataset.text || '';
         if (!text.trim()) {
-            summaryBox.textContent = 'No AI summary available yet.';
+            summaryBox.textContent = T('player.no_summary');
             toggleSummary.style.display = 'none';
             return;
         }
@@ -261,7 +277,7 @@
     })();
     toggleSummary.addEventListener('click', function () {
         const collapsed = summaryBox.classList.toggle('collapsed');
-        toggleSummary.textContent = collapsed ? 'Show more' : 'Show less';
+        toggleSummary.textContent = collapsed ? T('common.show_more') : T('common.show_less');
     });
 
     /* ---------------- AI ask ---------------- */
@@ -281,7 +297,7 @@
         if (!question) return;
         appendAsk('you', question);
         askInput.value = '';
-        const pending = appendAsk('ai', 'Thinking...');
+        const pending = appendAsk('ai', T('player.thinking'));
         try {
             const res = await fetch('/api/ask/' + encodeURIComponent(FILENAME), {
                 method: 'POST',
@@ -289,9 +305,9 @@
                 body: JSON.stringify({ question: question })
             });
             const data = await res.json();
-            pending.textContent = res.ok ? data.answer : ('Error: ' + (data.error || 'request failed'));
+            pending.textContent = res.ok ? data.answer : (T('player.error_prefix') + (data.error || T('player.request_failed')));
         } catch (err) {
-            pending.textContent = 'Error: network problem';
+            pending.textContent = T('player.error_prefix') + T('player.network_error');
         }
     });
 </script>
@@ -308,7 +324,7 @@
             const file = imageInput.files[0];
             if (!file) { preview.hidden = true; fileName.textContent = ''; return; }
             if (file.size > 8 * 1024 * 1024) {
-                alert('Image is too large (max 8 MB).');
+                alert(T('comments.image_too_large'));
                 imageInput.value = '';
                 return;
             }
@@ -327,13 +343,13 @@
             try {
                 const res = await fetch('/api/comments/' + encodeURIComponent(FILENAME), { method: 'POST', body: fd });
                 const data = await res.json();
-                if (!res.ok) { alert(data.error || 'Failed to post comment'); return; }
+                if (!res.ok) { alert(data.error || T('comments.post_failed')); return; }
                 commentList.insertBefore(buildComment(data), commentList.firstChild);
                 updateCommentCount(1);
                 commentForm.reset();
                 preview.hidden = true;
                 fileName.textContent = '';
-            } catch (err) { alert('Network error, please try again.'); }
+            } catch (err) { alert(T('comments.network_retry')); }
         });
     }
 
@@ -361,7 +377,7 @@
             del.className = 'link danger comment-del';
             del.type = 'button';
             del.dataset.id = c.id;
-            del.textContent = 'Delete';
+            del.textContent = T('common.delete');
             head.appendChild(del);
         }
         main.appendChild(head);
@@ -386,7 +402,7 @@
     commentList.addEventListener('click', async function (e) {
         const btn = e.target.closest('.comment-del');
         if (!btn) return;
-        if (!confirm('Delete this comment?')) return;
+        if (!confirm(T('comments.delete_confirm'))) return;
         try {
             const res = await fetch('/api/comments/' + encodeURIComponent(FILENAME) + '/' + btn.dataset.id + '/delete', { method: 'POST' });
             if (res.ok) {
@@ -394,15 +410,37 @@
                 updateCommentCount(-1);
             } else {
                 const data = await res.json().catch(function () { return {}; });
-                alert(data.error || 'Failed to delete comment');
+                alert(data.error || T('comments.delete_failed'));
             }
-        } catch (err) { alert('Network error, please try again.'); }
+        } catch (err) { alert(T('comments.network_retry')); }
     });
 
     function updateCommentCount(delta) {
         const match = commentTitle.textContent.match(/\d+/);
         const count = Math.max(0, (match ? parseInt(match[0], 10) : 0) + delta);
-        commentTitle.textContent = 'Comments (' + count + ')';
+        commentTitle.textContent = TF('comments.title_count', { count: count });
     }
 </script>
+{% else %}
+<script>
+    const FILENAME = {{ filename|tojson }};
+    {% if targets['status'] == 'processing' %}
+    const fill = document.getElementById('progressFill');
+    const stageEl = document.getElementById('processStage');
+    const statusTimer = setInterval(async function () {
+        try {
+            const res = await fetch('/api/status/' + encodeURIComponent(FILENAME));
+            if (!res.ok) return;
+            const s = await res.json();
+            if (fill) fill.style.width = (s.progress || 0) + '%';
+            if (stageEl) stageEl.textContent = T('stage.' + (s.stage || 'queued'), s.stage);
+            if (s.status === 'ready' || s.status === 'failed') {
+                clearInterval(statusTimer);
+                window.location.reload();
+            }
+        } catch (err) { /* retried on the next tick */ }
+    }, 1500);
+    {% endif %}
+</script>
+{% endif %}
 {% endblock %}

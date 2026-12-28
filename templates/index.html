@@ -3,20 +3,26 @@
 {% block content %}
 {% if search %}
 <h2 class="section-title">
-    Search results for <span class="query">&ldquo;{{ search }}&rdquo;</span>
-    <a class="link" href="{{ url_for('index') }}">clear</a>
+    {{ T('index.search_results_for') }} <span class="query">&ldquo;{{ search }}&rdquo;</span>
+    <a class="link" href="{{ url_for('index') }}">{{ T('index.clear') }}</a>
 </h2>
 {% endif %}
 
 {% if records %}
 <div class="video-grid">
     {% for record in records %}
+    {% set status = record['status'] or 'ready' %}
     <a class="video-card" href="{{ url_for('player', filename=record['filename']) }}">
         <div class="thumb">
+            {% if status != 'ready' %}
+            <div class="thumb-badge">{{ T('index.processing_badge') if status == 'processing' else T('index.failed_badge') }}</div>
+            {% endif %}
             <img src="{{ url_for('static', filename='images/' ~ record['filename'] ~ '.png') }}"
                  alt="{{ record['title'] }}" loading="lazy">
+            {% if status == 'ready' %}
             <video muted loop playsinline preload="none"
                    src="{{ url_for('static', filename='videos/' ~ record['filename'] ~ '.mp4') }}"></video>
+            {% endif %}
         </div>
         <div class="card-body">
             <div class="card-title" title="{{ record['title'] }}">{{ record['title'] }}</div>
@@ -30,11 +36,11 @@
 </div>
 {% else %}
 <div class="empty-state">
-    <p>{% if search %}No videos match your search.{% else %}No videos yet.{% endif %}</p>
+    <p>{% if search %}{{ T('index.no_match') }}{% else %}{{ T('index.empty') }}{% endif %}</p>
     {% if user %}
-    <p><a class="btn primary" href="{{ url_for('upload') }}">Upload your first video</a></p>
+    <p><a class="btn primary" href="{{ url_for('upload') }}">{{ T('index.upload_first') }}</a></p>
     {% else %}
-    <p><a class="btn ghost" href="{{ url_for('login') }}">Log in to upload videos</a></p>
+    <p><a class="btn ghost" href="{{ url_for('login') }}">{{ T('index.login_to_upload') }}</a></p>
     {% endif %}
 </div>
 {% endif %}

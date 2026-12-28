@@ -61,6 +61,23 @@ def write_vtt(segments, output_path):
             file.write(text + "\n\n")
 
 
+def collect_segments(segments, info):
+    """Materialize segments (raising backend errors) while printing progress."""
+    print("PROGRESS 0", flush=True)
+    result = []
+    duration = getattr(info, "duration", 0) or 0
+    last = -1
+    for segment in segments:
+        result.append(segment)
+        if duration > 0:
+            pct = min(100, int(segment.end / duration * 100))
+            if pct != last:
+                last = pct
+                print(f"PROGRESS {pct}", flush=True)
+    print("PROGRESS 100", flush=True)
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description="Transcribe audio to WebVTT with faster-whisper")
     parser.add_argument("audio", help="input audio/video file (16 kHz wav recommended)")
@@ -85,7 +102,7 @@ def main():
         segments, info = model.transcribe(
             audio_input, language=language, beam_size=5, vad_filter=True
         )
-        segment_list = list(segments)  # materialize: errors surface here
+        segment_list = collect_segments(segments, info)
     except RuntimeError as exc:
         message = str(exc).lower()
         if device != "cpu" and ("cublas" in message or "cuda" in message
@@ -96,7 +113,7 @@ def main():
             segments, info = model.transcribe(
                 audio_input, language=language, beam_size=5, vad_filter=True
             )
-            segment_list = list(segments)
+            segment_list = collect_segments(segments, info)
         else:
             raise
 

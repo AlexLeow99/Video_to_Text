@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% block title %}Profile - SummaVox AI{% endblock %}
+{% block title %}{{ T('nav.profile') }} - SummaVox AI{% endblock %}
 {% block content %}
 <div class="profile-card">
     <img class="profile-avatar" id="profilePic"
@@ -7,20 +7,20 @@
     <input type="file" id="inputImage" accept="image/*" hidden>
     <h1>{{ user }}</h1>
     {% if info.get('email') %}<p class="muted">{{ info.get('email') }}</p>{% endif %}
-    {% if info.get('created_at') %}<p class="muted">Joined {{ info.get('created_at') }}</p>{% endif %}
+    {% if info.get('created_at') %}<p class="muted">{{ T('profile.joined', date=info.get('created_at')) }}</p>{% endif %}
     <div class="profile-stats">
-        <div><b>{{ videoCount }}</b><span>Videos</span></div>
-        <div><b>{{ commentCount }}</b><span>Comments</span></div>
+        <div><b>{{ videoCount }}</b><span>{{ T('profile.videos') }}</span></div>
+        <div><b>{{ commentCount }}</b><span>{{ T('profile.comments') }}</span></div>
     </div>
-    <p class="muted" style="margin-top:14px;">Click the avatar to change it.</p>
+    <p class="muted" style="margin-top:14px;">{{ T('profile.hint') }}</p>
 </div>
 
 <div class="overlay" id="overlay" hidden></div>
 <div class="crop-modal" id="cropModal" hidden>
     <img id="croppingImg" alt="crop">
     <div class="row">
-        <button class="btn primary small" id="cropButton">Save</button>
-        <button class="btn ghost small" id="cancelCrop">Cancel</button>
+        <button class="btn primary small" id="cropButton">{{ T('common.save') }}</button>
+        <button class="btn ghost small" id="cancelCrop">{{ T('common.cancel') }}</button>
     </div>
 </div>
 {% endblock %}
@@ -63,7 +63,7 @@
                 profilePic.src = dataUrl;
                 closeModal();
             } else {
-                alert('Failed to save the avatar.');
+                alert(T('profile.avatar_failed'));
             }
         });
     });

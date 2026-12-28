@@ -1,7 +1,7 @@
 {% extends 'base.html' %}
-{% block title %}Edit {{ targets['title'] }} - SummaVox AI{% endblock %}
+{% block title %}{{ T('edit.title') }} - {{ targets['title'] }}{% endblock %}
 {% block content %}
-<h1>Edit Video Info</h1>
+<h1>{{ T('edit.title') }}</h1>
 
 <div class="edit-layout">
     <div>
@@ -18,17 +18,17 @@
             <input type="hidden" name="filename" value="{{ targets['filename'] }}">
 
             <div class="field">
-                <label for="title">Title</label>
+                <label for="title">{{ T('upload.title_label') }}</label>
                 <input type="text" id="title" name="title" value="{{ targets['title'] }}" required>
             </div>
 
             <div class="field">
-                <label for="subtitle">Subtitle (.vtt)</label>
+                <label for="subtitle">{{ T('edit.subtitle_label') }}</label>
                 <textarea id="subtitle" name="subtitle" class="subtitle-area" spellcheck="false">{{ subtitle }}</textarea>
             </div>
 
             <div class="field">
-                <label for="summaryLanguage">Summary Language</label>
+                <label for="summaryLanguage">{{ T('upload.summary_language') }}</label>
                 <select id="summaryLanguage" name="summaryLanguage">
                     {% for lang in summaryLanguages %}
                     <option value="{{ lang }}" {{ 'selected' if lang == targets['summary_lang'] }}>{{ lang }}</option>
@@ -37,15 +37,15 @@
             </div>
 
             <div class="field">
-                <label for="summarize">AI Summary</label>
+                <label for="summarize">{{ T('edit.summary_label') }}</label>
                 <textarea id="summarize" name="summarize">{{ targets['summarize'] or '' }}</textarea>
             </div>
 
             <div class="btn-row">
                 <button class="btn primary" type="submit"
-                        formaction="{{ url_for('video_info') }}">Save Changes</button>
+                        formaction="{{ url_for('video_info') }}">{{ T('edit.save') }}</button>
                 <button class="btn blue" type="submit"
-                        formaction="{{ url_for('resummarize') }}">Regenerate Summary with AI</button>
+                        formaction="{{ url_for('resummarize') }}">{{ T('edit.regenerate') }}</button>
             </div>
         </form>
     </div>
@@ -53,7 +53,7 @@
 
 <div class="loading-overlay" id="loadingOverlay" hidden>
     <div class="loader"></div>
-    <div class="loading-tip">DeepSeek is reading the transcript and writing a new summary...</div>
+    <div class="loading-tip">{{ T('edit.loading_tip') }}</div>
 </div>
 {% endblock %}
 

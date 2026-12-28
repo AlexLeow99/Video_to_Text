@@ -1,7 +1,7 @@
 {% extends 'base.html' %}
-{% block title %}Subtitles - {{ title }} - SummaVox AI{% endblock %}
+{% block title %}{{ T('subs.title', title=title) }} - SummaVox AI{% endblock %}
 {% block content %}
-<h1>Subtitles: {{ title }}</h1>
+<h1>{{ T('subs.title', title=title) }}</h1>
 
 <div class="edit-layout">
     <div>
@@ -17,7 +17,7 @@
         </video>
         {% if languageTarget %}
         <div class="lang-chips">
-            <span class="muted" style="margin-right:4px;">Already translated:</span>
+            <span class="muted" style="margin-right:4px;">{{ T('subs.translated_label') }}</span>
             {% for lang in languageTarget %}<span class="chip">{{ lang }}</span>{% endfor %}
         </div>
         {% endif %}
@@ -28,9 +28,9 @@
             <input type="hidden" name="filename" value="{{ filename }}">
 
             <div class="field">
-                <label for="subLang">Target Language <span class="muted">(for AI translation)</span></label>
+                <label for="subLang">{{ T('subs.target_lang') }} <span class="muted">{{ T('subs.target_lang_hint') }}</span></label>
                 <select id="subLang" name="subLang">
-                    <option value="">-- Select a language --</option>
+                    <option value="">{{ T('subs.select_lang') }}</option>
                     {% for lang in languageList %}
                     <option value="{{ lang }}" {{ 'selected' if lang == subLang }}>{{ lang }}</option>
                     {% endfor %}
@@ -38,27 +38,24 @@
             </div>
 
             <div class="field">
-                <label for="subtitle">Subtitle (.vtt)</label>
+                <label for="subtitle">{{ T('edit.subtitle_label') }}</label>
                 <textarea id="subtitle" name="subtitle" class="subtitle-area" spellcheck="false">{{ subtitle }}</textarea>
             </div>
 
             <div class="btn-row">
                 <button class="btn blue" type="submit"
-                        formaction="{{ url_for('refresh_subtitle') }}">Translate with AI</button>
+                        formaction="{{ url_for('refresh_subtitle') }}">{{ T('subs.translate') }}</button>
                 <button class="btn primary" type="submit"
-                        formaction="{{ url_for('add_sub') }}">Done</button>
+                        formaction="{{ url_for('add_sub') }}">{{ T('subs.done') }}</button>
             </div>
-            <p class="muted" style="margin-top:8px;">
-                AI translation saves the result as <code>{{ filename }}_&lt;Language&gt;.vtt</code> and
-                it becomes selectable in the player. "Done" saves the edited text.
-            </p>
+            <p class="muted" style="margin-top:8px;">{{ T('subs.note', filename=filename) }}</p>
         </form>
     </div>
 </div>
 
 <div class="loading-overlay" id="loadingOverlay" hidden>
     <div class="loader"></div>
-    <div class="loading-tip">DeepSeek is translating the subtitles, please wait...</div>
+    <div class="loading-tip">{{ T('subs.loading_tip') }}</div>
 </div>
 {% endblock %}
 

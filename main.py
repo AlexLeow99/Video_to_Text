@@ -13,6 +13,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import uuid
 from datetime import datetime
 from functools import wraps
@@ -26,6 +27,7 @@ import ai
 import db
 from converter.converter import (ConversionError, convert_to_mp4, convert_to_wav,
                                  extract_thumbnail, get_duration)
+from i18n import LANGUAGES, T, current_dict, get_lang
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(BASE_DIR, "static")
@@ -72,6 +74,22 @@ ALLOWED_VIDEO_EXTS = {".mp4", ".mov", ".mkv", ".avi", ".webm", ".m4v",
 ALLOWED_IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
 MAX_COMMENT_IMAGE_BYTES = 8 * 1024 * 1024
 DANMAKU_COLORS = ["#ffffff", "#fb7299", "#00a1d6", "#ffd166", "#7bd88f", "#c084fc"]
+ACCENT_PRESETS = ["#fb7299", "#00a1d6", "#7bd88f", "#ffd166", "#c084fc",
+                  "#60a5fa", "#f97316", "#ef4444"]
+
+
+@app.context_processor
+def inject_globals():
+    return {"T": T, "JS_I18N": current_dict(), "current_lang": get_lang(),
+            "ui_languages": LANGUAGES, "accent_presets": ACCENT_PRESETS}
+
+
+@app.route("/set-language/<lang>")
+def set_language(lang):
+    response = redirect(request.referrer or url_for("index"))
+    if lang in dict(LANGUAGES):
+        response.set_cookie("lang", lang, max_age=365 * 24 * 3600, samesite="Lax")
+    return response
 
 
 def ensure_dirs():
@@ -132,61 +150,177 @@ def unique_filename(stem):
     return candidate
 
 
-def generateSubtitle(filename, model, language_code):
-    """Run converter/transcribe.py (faster-whisper) as a subprocess."""
+def generateSubtitle(filename, model, language_code, progress_cb=None):
+    """Transcribe <filename>.wav into <filename>.vtt.
+
+    Uses the configured cloud API when available (converter/cloud_asr.py),
+    otherwise runs converter/transcribe.py (faster-whisper) locally and
+    streams live progress through progress_cb (0-100).
+    """
     wav = os.path.join(AUDIOS_DIR, filename + ".wav")
+    output = subtitle_path(filename)
+    from converter import cloud_asr
+    if cloud_asr.cloud_configured():
+        try:
+            cloud_asr.transcribe_cloud(wav, output, language_code)
+        except cloud_asr.CloudASRError as exc:
+            raise RuntimeError(str(exc)) from exc
+        if progress_cb:
+            progress_cb(100)
+        if not os.path.isfile(output):
+            raise RuntimeError("Cloud transcription produced no subtitle file.")
+        return
     script = os.path.join(BASE_DIR, "converter", "transcribe.py")
     cmd = [sys.executable, script, wav, "--model", model,
            "--language", language_code or "auto", "--output_dir", SUBTITLES_DIR]
-    result = subprocess.run(cmd, cwd=BASE_DIR, text=True, capture_output=True)
-    if result.returncode != 0:
-        lines = (result.stderr or result.stdout or "unknown error").strip().splitlines()
-        raise RuntimeError("Transcription failed: " + (lines[-1] if lines else "unknown error"))
-    if not os.path.isfile(subtitle_path(filename)):
+    proc = subprocess.Popen(cmd, cwd=BASE_DIR, text=True,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    tail = []
+    for line in proc.stdout:
+        line = line.strip()
+        if line.startswith("PROGRESS "):
+            try:
+                pct = int(line.split()[1])
+            except (IndexError, ValueError):
+                continue
+            if progress_cb:
+                progress_cb(max(0, min(100, pct)))
+        elif line:
+            tail.append(line)
+            tail = tail[-10:]
+    exit_code = proc.wait()
+    if exit_code != 0:
+        raise RuntimeError("Transcription failed: " + (tail[-1] if tail else "unknown error"))
+    if not os.path.isfile(output):
         raise RuntimeError("Transcription failed: no subtitle file was produced.")
 
 
-def process_video(filename, raw_path, title, video_language, model, summary_lang,
-                  source="upload", source_url=""):
-    """Convert to mp4, make a thumbnail, extract wav, transcribe, summarize.
+def set_job(filename, progress=None, stage=None):
+    """Update a background job's progress and/or stage (status stays processing)."""
+    fields, params = [], []
+    if progress is not None:
+        fields.append("progress = ?")
+        params.append(max(0, min(100, int(progress))))
+    if stage is not None:
+        fields.append("stage = ?")
+        params.append(stage)
+    if not fields:
+        return
+    params.append(filename)
+    db.execute("UPDATE uploads SET " + ", ".join(fields) + " WHERE filename = ?",
+               tuple(params))
 
-    Returns an AI warning string ('' when the summary was generated fine).
-    """
-    mp4_path = os.path.join(VIDEOS_DIR, filename + ".mp4")
-    convert_to_mp4(raw_path, mp4_path)
-    if (os.path.abspath(raw_path) != os.path.abspath(mp4_path)
-            and os.path.exists(raw_path)):
-        os.remove(raw_path)
+
+def download_youtube(filename, url):
+    """Download a YouTube video to <filename>_raw.mp4, reporting progress (2-12)."""
+    import yt_dlp
+
+    state = {"last": -1}
+
+    def progress_hook(data):
+        if data.get("status") != "downloading":
+            return
+        total = data.get("total_bytes") or data.get("total_bytes_estimate") or 0
+        if not total:
+            return
+        pct = 2 + int(data.get("downloaded_bytes", 0) / total * 10)
+        pct = min(12, pct)
+        if pct != state["last"]:
+            state["last"] = pct
+            set_job(filename, pct, "downloading")
+
+    options = {
+        "format": "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/b",
+        "outtmpl": os.path.join(VIDEOS_DIR, filename + "_raw.%(ext)s"),
+        "noplaylist": True, "quiet": True, "no_warnings": True,
+        "merge_output_format": "mp4",
+        "progress_hooks": [progress_hook],
+        "postprocessors": [{"key": "FFmpegVideoRemuxer",
+                            "preferedformat": "mp4"}],
+    }
+    with yt_dlp.YoutubeDL(options) as ydl:
+        ydl.extract_info(url, download=True)
+    raw_path = os.path.join(VIDEOS_DIR, filename + "_raw.mp4")
+    if not os.path.exists(raw_path):
+        candidates = [f for f in os.listdir(VIDEOS_DIR)
+                      if f.startswith(filename + "_raw.")]
+        if not candidates:
+            raise RuntimeError("Downloaded file not found.")
+        raw_path = os.path.join(VIDEOS_DIR, candidates[0])
+    return raw_path
+
+
+def run_pipeline(filename, raw_path, title, video_language, model, summary_lang,
+                 source="upload", source_url=""):
+    """Background job: download (YouTube) -> convert -> thumbnail -> wav
+    -> transcribe -> summarize. Progress/stage/status are stored in the DB
+    and polled by the player page."""
     try:
-        extract_thumbnail(mp4_path, os.path.join(IMAGES_DIR, filename + ".png"))
-    except ConversionError:
-        pass  # the thumbnail is optional
-    duration = get_duration(mp4_path)
-    convert_to_wav(mp4_path, os.path.join(AUDIOS_DIR, filename + ".wav"))
-    language_code = dict(VIDEO_LANGUAGES).get(video_language)
-    generateSubtitle(filename, model, language_code)
-    subtitle = read_subtitle(filename)
-    summary, ai_error = "", ""
-    try:
-        if subtitle.strip():
-            summary = ai.summarize(subtitle, title, summary_lang)
-    except ai.AIError as exc:
-        ai_error = str(exc)
-    db.execute(
-        "INSERT INTO uploads (filename, title, username, date, model, language, "
-        " duration, summarize, summary_lang, source, source_url) "
-        "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-        (filename, title, session.get("user") or "", now_str(), model,
-         video_language, duration, summary, summary_lang, source, source_url or ""),
-    )
-    return ai_error
+        if source == "youtube" and source_url:
+            set_job(filename, 2, "downloading")
+            raw_path = download_youtube(filename, source_url)
+        set_job(filename, 14, "converting")
+        mp4_path = os.path.join(VIDEOS_DIR, filename + ".mp4")
+        convert_to_mp4(raw_path, mp4_path)
+        if (os.path.abspath(raw_path) != os.path.abspath(mp4_path)
+                and os.path.exists(raw_path)):
+            os.remove(raw_path)
+        set_job(filename, 20, "thumb")
+        try:
+            extract_thumbnail(mp4_path, os.path.join(IMAGES_DIR, filename + ".png"))
+        except ConversionError:
+            pass  # the thumbnail is optional
+        duration = get_duration(mp4_path)
+        set_job(filename, 24, "audio")
+        convert_to_wav(mp4_path, os.path.join(AUDIOS_DIR, filename + ".wav"))
+        set_job(filename, 28, "transcribing")
+        language_code = dict(VIDEO_LANGUAGES).get(video_language)
+
+        def on_transcribe_progress(pct):
+            set_job(filename, 28 + int(pct * 0.46))
+
+        generateSubtitle(filename, model, language_code, on_transcribe_progress)
+        set_job(filename, 78, "summarizing")
+        subtitle = read_subtitle(filename)
+        summary, ai_error = "", ""
+        try:
+            if subtitle.strip():
+                summary = ai.summarize(subtitle, title, summary_lang)
+        except ai.AIError as exc:
+            ai_error = str(exc)
+        set_job(filename, 96, "finishing")
+        db.execute(
+            "UPDATE uploads SET title = ?, duration = ?, summarize = ?, "
+            "status = 'ready', progress = 100, stage = 'done', error = ? "
+            "WHERE filename = ?",
+            (title, duration, summary, ai_error[:500], filename))
+        # the record may have been deleted while the job was running
+        if not db.query_one("SELECT id FROM uploads WHERE filename = ?", (filename,)):
+            for path in (os.path.join(VIDEOS_DIR, filename + ".mp4"),
+                         os.path.join(IMAGES_DIR, filename + ".png"),
+                         os.path.join(AUDIOS_DIR, filename + ".wav"),
+                         subtitle_path(filename)):
+                if os.path.isfile(path):
+                    try:
+                        os.remove(path)
+                    except OSError:
+                        pass
+    except Exception as exc:  # job must always end in a clean state
+        db.execute(
+            "UPDATE uploads SET status = 'failed', stage = 'failed', error = ? "
+            "WHERE filename = ?", (str(exc)[:500], filename))
+        if raw_path and os.path.exists(raw_path):
+            try:
+                os.remove(raw_path)
+            except OSError:
+                pass
 
 
 def login_required(view):
     @wraps(view)
     def wrapped(*args, **kwargs):
         if not session.get("user"):
-            flash("Please log in first.", "error")
+            flash(T("flash.please_login"), "error")
             return redirect(url_for("login"))
         return view(*args, **kwargs)
     return wrapped
@@ -238,15 +372,15 @@ def register():
     repassword = request.form.get("repassword") or ""
     error = None
     if not re.fullmatch(r"[\w.-]{3,32}", username):
-        error = "Username must be 3-32 characters (letters, digits, _ . -)."
+        error = T("flash.reg_bad_username")
     elif not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
-        error = "Please enter a valid email address."
+        error = T("flash.reg_bad_email")
     elif len(password) < 6:
-        error = "Password must be at least 6 characters."
+        error = T("flash.reg_short_pw")
     elif password != repassword:
-        error = "The two passwords do not match."
+        error = T("flash.reg_mismatch")
     elif db.query_one("SELECT id FROM users WHERE username = ?", (username,)):
-        error = "This username is already taken."
+        error = T("flash.reg_taken")
     if error:
         flash(error, "error")
         return render_template("register.html", user=session.get("user"),
@@ -255,7 +389,7 @@ def register():
         "INSERT INTO users (username, email, password_hash, created_at) VALUES (?,?,?,?)",
         (username, email, generate_password_hash(password), now_str()),
     )
-    flash("Registration successful. Please log in.")
+    flash(T("flash.reg_success"))
     return redirect(url_for("login"))
 
 
@@ -267,17 +401,17 @@ def login():
     password = request.form.get("password") or ""
     row = db.query_one("SELECT * FROM users WHERE username = ?", (username,))
     if not row or not check_password_hash(row["password_hash"], password):
-        flash("Invalid username or password.", "error")
+        flash(T("flash.invalid_login"), "error")
         return render_template("login.html", user=session.get("user"), username=username)
     session["user"] = username
-    flash("Welcome back, " + username + "!")
+    flash(T("flash.welcome", name=username))
     return redirect(url_for("index"))
 
 
 @app.route("/logout", methods=["POST"])
 def logout():
     session.pop("user", None)
-    flash("You have been logged out.")
+    flash(T("flash.logged_out"))
     return redirect(url_for("index"))
 
 
@@ -338,11 +472,11 @@ def upload():
                                summaryLanguages=getLanguagesList())
     file = request.files.get("video")
     if not file or not file.filename:
-        flash("Please choose a video file.", "error")
+        flash(T("flash.choose_file"), "error")
         return redirect(url_for("upload"))
     ext = os.path.splitext(file.filename)[1].lower()
     if ext not in ALLOWED_VIDEO_EXTS:
-        flash("Unsupported video format: " + ext, "error")
+        flash(T("flash.bad_format", ext=ext), "error")
         return redirect(url_for("upload"))
     title = (request.form.get("title") or "").strip() or \
         os.path.splitext(os.path.basename(file.filename))[0]
@@ -357,20 +491,21 @@ def upload():
     raw_path = os.path.join(VIDEOS_DIR, filename + "_raw" + ext)
     try:
         file.save(raw_path)
-        ai_error = process_video(filename, raw_path, title, video_language,
-                                 model, summary_lang, source="upload")
-    except (ConversionError, RuntimeError) as exc:
-        for leftover in (raw_path, os.path.join(VIDEOS_DIR, filename + ".mp4")):
-            if os.path.exists(leftover):
-                try:
-                    os.remove(leftover)
-                except OSError:
-                    pass
-        flash("Processing failed: " + str(exc), "error")
+    except OSError:
+        flash(T("flash.save_failed"), "error")
         return redirect(url_for("upload"))
-    flash("Video processed successfully.")
-    if ai_error:
-        flash("AI summary failed: " + ai_error, "error")
+    db.execute(
+        "INSERT INTO uploads (filename, title, username, date, model, language, "
+        " duration, summarize, summary_lang, source, source_url, status, progress, stage) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (filename, title, session.get("user") or "", now_str(), model,
+         video_language, 0.0, "", summary_lang, "upload", "",
+         "processing", 0, "queued"))
+    threading.Thread(
+        target=run_pipeline,
+        args=(filename, raw_path, title, video_language, model, summary_lang,
+              "upload", ""),
+        daemon=True).start()
     return redirect(url_for("player", filename=filename))
 
 
@@ -383,7 +518,7 @@ def youtube():
                                summaryLanguages=getLanguagesList())
     url = (request.form.get("url") or "").strip()
     if not url:
-        flash("Please paste a YouTube URL.", "error")
+        flash(T("flash.yt_need_url"), "error")
         return redirect(url_for("youtube"))
     video_language = request.form.get("videoLanguage", "Auto-Detect")
     if video_language not in dict(VIDEO_LANGUAGES):
@@ -395,49 +530,30 @@ def youtube():
     try:
         import yt_dlp
     except ImportError:
-        flash("yt-dlp is not installed. Run: pip install -r requirements.txt", "error")
+        flash(T("flash.yt_no_ytdlp"), "error")
         return redirect(url_for("youtube"))
-    filename, raw_path = "", ""
     try:
         with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True,
                                "noplaylist": True}) as ydl:
             info = ydl.extract_info(url, download=False)
-        video_id = re.sub(r"[^\w-]", "", str(info.get("id") or "")) or uuid.uuid4().hex[:8]
-        filename = unique_filename("yt-" + video_id)
-        opts = {
-            "format": "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/b",
-            "outtmpl": os.path.join(VIDEOS_DIR, filename + "_raw.%(ext)s"),
-            "noplaylist": True, "quiet": True, "no_warnings": True,
-            "merge_output_format": "mp4",
-            "postprocessors": [{"key": "FFmpegVideoRemuxer",
-                                "preferedformat": "mp4"}],
-        }
-        with yt_dlp.YoutubeDL(opts) as ydl:
-            info = ydl.extract_info(url, download=True)
-        raw_path = os.path.join(VIDEOS_DIR, filename + "_raw.mp4")
-        if not os.path.exists(raw_path):
-            candidates = [f for f in os.listdir(VIDEOS_DIR)
-                          if f.startswith(filename + "_raw.")]
-            if not candidates:
-                raise RuntimeError("Downloaded file not found.")
-            raw_path = os.path.join(VIDEOS_DIR, candidates[0])
-        title = (request.form.get("title") or "").strip() or \
-            info.get("title") or filename
-        ai_error = process_video(filename, raw_path, title, video_language,
-                                 model, summary_lang, source="youtube",
-                                 source_url=url)
     except Exception as exc:  # yt-dlp raises many error types
-        for leftover in (raw_path, os.path.join(VIDEOS_DIR, filename + ".mp4")):
-            if filename and leftover and os.path.exists(leftover):
-                try:
-                    os.remove(leftover)
-                except OSError:
-                    pass
-        flash("YouTube download failed: " + str(exc), "error")
+        flash(T("flash.yt_lookup_failed", error=str(exc)[:200]), "error")
         return redirect(url_for("youtube"))
-    flash("Video processed successfully.")
-    if ai_error:
-        flash("AI summary failed: " + ai_error, "error")
+    video_id = re.sub(r"[^\w-]", "", str(info.get("id") or "")) or uuid.uuid4().hex[:8]
+    filename = unique_filename("yt-" + video_id)
+    title = (request.form.get("title") or "").strip() or info.get("title") or filename
+    db.execute(
+        "INSERT INTO uploads (filename, title, username, date, model, language, "
+        " duration, summarize, summary_lang, source, source_url, status, progress, stage) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (filename, title, session.get("user") or "", now_str(), model,
+         video_language, 0.0, "", summary_lang, "youtube", url,
+         "processing", 0, "queued"))
+    threading.Thread(
+        target=run_pipeline,
+        args=(filename, "", title, video_language, model, summary_lang,
+              "youtube", url),
+        daemon=True).start()
     return redirect(url_for("player", filename=filename))
 
 
@@ -475,7 +591,7 @@ def video_info():
     if summary_lang:
         db.execute("UPDATE uploads SET summary_lang = ? WHERE filename = ?",
                    (summary_lang, filename))
-    flash("Changes saved.")
+    flash(T("flash.changes_saved"))
     return redirect(url_for("manage_video"))
 
 
@@ -491,9 +607,9 @@ def resummarize():
         summary = ai.summarize(subtitle, title, summary_lang)
         db.execute("UPDATE uploads SET summarize = ?, summary_lang = ? "
                    "WHERE filename = ?", (summary, summary_lang, filename))
-        flash("Summary regenerated.")
+        flash(T("flash.summary_regenerated"))
     except ai.AIError as exc:
-        flash("AI error: " + str(exc), "error")
+        flash(T("flash.ai_error", error=str(exc)), "error")
     record = db.query_one("SELECT * FROM uploads WHERE filename = ?", (filename,))
     return render_template("videoInfo.html", user=session.get("user"),
                            targets=record, subtitle=subtitle,
@@ -523,15 +639,15 @@ def refresh_subtitle():
     subtitle = request.form.get("subtitle") or read_subtitle(filename)
     subLang = (request.form.get("subLang") or "").strip()
     if not subLang:
-        flash("Select a subtitle language first!", "error")
+        flash(T("flash.select_sub_lang"), "error")
     else:
         try:
             translated = ai.translate_vtt(subtitle, subLang)
             setSubtitle(filename + "_" + subLang, translated)
             subtitle = translated
-            flash("Translated subtitle saved (" + subLang + ").")
+            flash(T("flash.translated_saved", lang=subLang))
         except ai.AIError as exc:
-            flash("AI error: " + str(exc), "error")
+            flash(T("flash.ai_error", error=str(exc)), "error")
     return render_template("addSubtitle.html", user=session.get("user"),
                            filename=filename, title=title, subtitle=subtitle,
                            subLang=subLang, languageList=getLanguagesList(),
@@ -548,7 +664,7 @@ def add_sub():
     if subLang:
         setSubtitle(filename + "_" + subLang, subtitle)
     else:
-        flash("Select subtitle language!", "error")
+        flash(T("flash.select_sub_lang2"), "error")
     return redirect(url_for("manage_video"))
 
 
@@ -583,7 +699,7 @@ def delete():
                     pass
     db.execute("DELETE FROM comments WHERE filename = ?", (filename,))
     db.execute("DELETE FROM danmaku WHERE filename = ?", (filename,))
-    flash("Video deleted.")
+    flash(T("flash.video_deleted"))
     return redirect(url_for("manage_video"))
 
 
@@ -605,6 +721,17 @@ def player(filename):
 
 
 # ------------------------------------------------------------ APIs
+
+@app.route("/api/status/<filename>")
+def api_status(filename):
+    """Progress endpoint polled by the player page while a job is running."""
+    row = db.query_one(
+        "SELECT status, progress, stage, error FROM uploads WHERE filename = ?",
+        (filename,))
+    if not row:
+        return jsonify({"error": "not found"}), 404
+    return jsonify(row)
+
 
 @app.route("/api/danmaku/<filename>", methods=["GET", "POST"])
 def api_danmaku(filename):

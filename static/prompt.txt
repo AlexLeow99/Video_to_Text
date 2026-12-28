@@ -30,5 +30,3 @@ Content Sentiments:
 
 Hashtags:
 [#hashtag1, #hashtag2, #hashtag3, #hashtag4, #hashtag5]
-
-

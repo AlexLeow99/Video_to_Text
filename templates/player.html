@@ -1,249 +1,408 @@
-<!DOCTYPE html>
-<head>
-    <meta name="viewport" content="width=device-width, height=device-height, initial-scale=1.0, user-scalable=yes">
-    <meta http-equiv="content-type" content="text/html; charset=UTF-8">
-    <meta name="referrer" content="no-referrer">
-    <title>{{ targets['title'] }}</title>
-    <meta name="description" content="视频资料交流、下载">
-    <meta name="keywords" content="视频资料、上传下载">
-    <link rel="icon" sizes="any" href="http://www.printableparadise.com/letter-stencils/printable-letter-k-stencil.png">
-</head>
-
-<style>
-    .videoContainer {
-        flex: 1;
-        margin: 75px;
-        margin-top: 45px;
-        display: flex;
-
-        @media (max-width: 1000px) {
-            margin: 7%;
-            display: block;
-        }
-    }
-
-    .mainVideoContainer{
-        width: 65%;
-        margin-right: 30px;
-
-        @media (max-width: 1000px) {
-            width: 100%;
-            margin-right: 0;
-        }
-    }
-
-    .video {
-        width: 100%;
-        max-height: 550px;
-        border-radius: 10px;
-    }
-
-    .listVideoContainer {
-        width: 35%;
-        margin-left: auto;
-
-        @media (max-width: 1000px) {
-            width: 100%;
-            margin: auto;
-        }
-    }
-
-    .videoTitle {
-        text-align: justify;
-        margin: 10px auto;
-    }
-
-    .userTable {
-        display: flex;
-        align-items: center;
-    }
-
-    .userTable img {
-        margin-right: 10px;
-        width: 40px;
-        height: 40px;
-        border: 0;
-        border-radius: 50%;
-    }
-
-    .summarizeContainer {
-        background: #F0F0F0;
-        margin-top: 15px;
-        margin-bottom: 30px;
-        padding: 14px;
-        border-radius: 10px;
-        font-size: 15px;
-    }
-
-    .summarizeBox {
-        flex: 1;
-        text-align: justify;
-        max-height: 55px;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: pre-line;
-    }
-
-    .videoList {
-        display: flex;
-        margin-bottom: 15px;
-
-        @media (max-width: 1000px) {
-            margin-bottom: 20px;
-        }
-    }
-
-    .videoLink {
-        width: 40%;
-        height: 100%;
-        overflow: hidden;
-        border-radius: 10px;
-
-        @media (max-width: 1000px) {
-            margin-right: 10px;
-        }
-    }
-
-    .videoLink img{
-        width: 100%;
-        height: 100%;
-        object-fit: cover;
-    }
-
-    .information {
-        margin-top: 3px;
-        margin-left: 7px;
-        width: 60%
-    }
-
-    .title {
-        display: -webkit-box;
-        -webkit-box-orient: vertical;
-        -webkit-line-clamp: 2;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        text-align: justify;
-        white-space: normal;
-    }
-
-    .information label {
-        cursor: pointer;
-    }
-
-    .uploadTime {
-        font-size: 10px;
-    }
-
-    #toggleButton {
-        cursor: pointer;
-        color: blue;
-        margin-top: 10px;
-    }
-
-    .tag {
-        cursor: pointer;
-        color: blue;
-    }
-</style>
-
-<body>
-{% include 'header.html' %}
-
-<div class="videoContainer">
-    <div class="mainVideoContainer">
-        <video class="video" controls>
-            <source src="{{ pathVideo }}" type="video/mp4">
-            <track label="Default" kind="subtitles" srclang="Default"
-                   src="{{ pathSubtitle }}.vtt" default>
-            {% for list in languageList %}
-            <track label="{{ list }}" kind="subtitles" srclang="{{ list }}"
-                   src="{{ pathSubtitle }}_{{ list }}.vtt">
-            {% endfor %}
-        </video>
-
-        <h2 class="videoTitle">{{ targets['title'] }}</h2>
-
-        <div class="userTable">
-            <img src="../{{ pathUser }}/{{ targets['username'] }}.png" id="profilePic"/>
-            <label>{{ targets['username'] }}</label>
+{% extends 'base.html' %}
+{% block title %}{{ targets['title'] }} - SummaVox AI{% endblock %}
+{% block content %}
+<div class="watch-layout">
+    <div class="watch-main">
+        <div class="player-wrap">
+            <video id="video" controls playsinline preload="metadata"
+                   poster="{{ url_for('static', filename='images/' ~ filename ~ '.png') }}">
+                <source src="{{ url_for('static', filename='videos/' ~ filename ~ '.mp4') }}" type="video/mp4">
+                <track label="Default" kind="subtitles" srclang="def" default
+                       src="{{ url_for('static', filename='subtitles/' ~ filename ~ '.vtt') }}">
+                {% for lang in languageList %}
+                <track label="{{ lang }}" kind="subtitles" srclang="{{ lang }}"
+                       src="{{ url_for('static', filename='subtitles/' ~ filename ~ '_' ~ lang ~ '.vtt') }}">
+                {% endfor %}
+            </video>
+            <div class="danmaku-layer" id="danmakuLayer"></div>
         </div>
 
-        <div class="summarizeContainer">
-            <label style="font-size: 12px;"><b>Upload Time: {{ targets['date'] }}</b></label>
-            <p class="summarizeBox">{{ targets['summarize'] }}</p>
-            <b><a id="toggleButton" onclick="toggleText()" href="javascript:void(0);">Show More</a></b>
+        <div class="danmaku-bar">
+            <button class="btn ghost small" id="danmakuToggle" type="button">Danmaku: On</button>
+            <input type="text" id="danmakuInput" maxlength="100"
+                   placeholder="{{ 'Send danmaku...' if user else 'Log in to send danmaku' }}"
+                   {{ '' if user else 'disabled' }}>
+            <div class="danmaku-colors" id="danmakuColors">
+                {% for color in danmakuColors %}
+                <button type="button" class="danmaku-color {{ 'active' if loop.first }}"
+                        data-color="{{ color }}" style="background: {{ color }};"></button>
+                {% endfor %}
+            </div>
+            <button class="btn primary small" id="danmakuSend" type="button"
+                    {{ '' if user else 'disabled' }}>Send</button>
         </div>
+
+        <h1 class="watch-title">{{ targets['title'] }}</h1>
+
+        <div class="uploader-row">
+            <img class="avatar" src="{{ url_for('avatar', username=targets['username'] or 'anon') }}" alt="">
+            <b>{{ targets['username'] or 'anonymous' }}</b>
+            <span>&middot;</span>
+            <span>{{ targets['date'] or '' }}</span>
+            {% if targets['source'] == 'youtube' and targets['source_url'] %}
+            <span>&middot;</span>
+            <a class="link" href="{{ targets['source_url'] }}" target="_blank" rel="noopener">YouTube source</a>
+            {% endif %}
+        </div>
+
+        <section class="panel">
+            <div class="summary-head">
+                <h3>AI Summary</h3>
+                <button class="link" id="toggleSummary" type="button">Show more</button>
+            </div>
+            <div class="summary-box collapsed" id="summaryBox" data-text="{{ targets['summarize'] or '' }}"></div>
+        </section>
+
+        <section class="panel">
+            <h3>Ask AI about this video</h3>
+            <div class="ask-log" id="askLog"></div>
+            <form class="ask-form" id="askForm">
+                <input type="text" id="askInput" maxlength="500" required
+                       placeholder="e.g. What are the key points of this video?">
+                <button class="btn primary small" type="submit">Ask</button>
+            </form>
+        </section>
+
+        <section class="panel">
+            <h3 id="commentTitle">Comments ({{ comments|length }})</h3>
+            {% if user %}
+            <form class="comment-form" id="commentForm">
+                <textarea id="commentText" maxlength="500" placeholder="Write a comment..."></textarea>
+                <div class="comment-tools">
+                    <label class="btn ghost small" for="commentImage">Add Image / GIF</label>
+                    <input type="file" id="commentImage" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
+                    <span class="muted" id="commentFileName"></span>
+                    <img class="comment-preview" id="commentPreview" alt="preview" hidden>
+                    <button class="btn primary small" type="submit" style="margin-left:auto;">Post Comment</button>
+                </div>
+            </form>
+            {% else %}
+            <p class="muted">Please <a class="link" href="{{ url_for('login') }}">log in</a> to join the discussion.</p>
+            {% endif %}
+            <ul class="comment-list" id="commentList">
+                {% for c in comments %}
+                <li class="comment" data-id="{{ c['id'] }}">
+                    <img class="avatar" src="{{ url_for('avatar', username=c['username']) }}" alt="">
+                    <div class="comment-main">
+                        <div class="comment-head">
+                            <b>{{ c['username'] }}</b>
+                            <span class="muted">{{ c['created_at'] }}</span>
+                            {% if user and c['username'] == user %}
+                            <button class="link danger comment-del" type="button" data-id="{{ c['id'] }}">Delete</button>
+                            {% endif %}
+                        </div>
+                        {% if c['content'] %}<p>{{ c['content'] }}</p>{% endif %}
+                        {% if c['image'] %}
+                        <img class="comment-img" src="{{ url_for('static', filename=c['image']) }}"
+                             alt="comment image" loading="lazy" onclick="openLightbox(this.src)">
+                        {% endif %}
+                    </div>
+                </li>
+                {% endfor %}
+            </ul>
+        </section>
     </div>
-    <div class="listVideoContainer">
+
+    <aside class="watch-side">
+        {% if records %}
+        <h3>Up Next</h3>
         {% for record in records %}
-        {% if targets['filename'] != record['filename'] %}
-        <div class="videoList">
-            <a href="/player/{{record['filename']}}" style="display: flex;">
-                <div class="videoLink">
-                    <img src="../{{ pathImages }}/{{ record['filename'] }}.png" alt="{{ record['title'] }}">
-                </div>
-                <div class="information">
-                    <label class="title" title="{{ record['title'] }}">{{ record['title'] }}</label>
-                    <label class="uploadTime">{{ record['date'] }}</label>
-                </div>
-            </a>
-        </div>
-        {% endif %}
+        <a class="side-item" href="{{ url_for('player', filename=record['filename']) }}">
+            <div class="side-thumb">
+                <img src="{{ url_for('static', filename='images/' ~ record['filename'] ~ '.png') }}"
+                     alt="" loading="lazy">
+            </div>
+            <div class="side-info">
+                <div class="side-title">{{ record['title'] }}</div>
+                <div class="side-meta">{{ record['username'] }}</div>
+            </div>
+        </a>
         {% endfor %}
-    </div>
+        {% endif %}
+    </aside>
 </div>
+{% endblock %}
 
-{% include 'footer.html' %}
-</body>
-
+{% block scripts %}
 <script>
-    var status = "less";
-    var summarizeBox = document.querySelector(".summarizeBox");
+    const FILENAME = {{ filename|tojson }};
+    const CURRENT_USER = {{ (user or '')|tojson }};
 
-    function toggleText()
-    {
-        if (status == "less") {
-            summarizeBox.style.removeProperty("display");
-            summarizeBox.style.removeProperty("-webkit-line-clamp");
-            summarizeBox.style.removeProperty("-webkit-box-orient");
-            summarizeBox.style.maxHeight = "none";
-            summarizeBox.style.overflow = "visible";
-            document.getElementById("toggleButton").innerText = "Show Less";
-            status = "more";
-        } else if (status == "more") {
-            summarizeBox.style.display = "-webkit-box";
-            summarizeBox.style.webkitLineClamp = 3;
-            summarizeBox.style.webkitBoxOrient = "vertical";
-            summarizeBox.style.maxHeight = "55px";
-            summarizeBox.style.overflow = "hidden";
-            document.getElementById("toggleButton").innerText = "Show More";
-            status = "less"
-        }
+    /* ---------------- danmaku ---------------- */
+    const video = document.getElementById('video');
+    const layer = document.getElementById('danmakuLayer');
+    const dmToggle = document.getElementById('danmakuToggle');
+    const dmInput = document.getElementById('danmakuInput');
+    const dmSend = document.getElementById('danmakuSend');
+    let danmakuList = [];
+    let danmakuOn = true;
+    let currentColor = '#ffffff';
+    const activeColorBtn = document.querySelector('.danmaku-color.active');
+    if (activeColorBtn) currentColor = activeColorBtn.dataset.color;
+    let lastTime = 0;
+    let laneFreeAt = [];
+
+    fetch('/api/danmaku/' + encodeURIComponent(FILENAME))
+        .then(function (r) { return r.json(); })
+        .then(function (list) { danmakuList = list; })
+        .catch(function () {});
+
+    function clearActiveDanmaku() {
+        layer.querySelectorAll('.danmaku-item').forEach(function (el) { el.remove(); });
+        laneFreeAt = [];
     }
 
-    document.addEventListener('DOMContentLoaded', function () {
-        var paragraphs = document.querySelectorAll('p');
+    function spawnDanmaku(item) {
+        if (!danmakuOn) return;
+        const el = document.createElement('span');
+        el.className = 'danmaku-item';
+        el.textContent = item.content;
+        el.style.color = item.color || '#ffffff';
+        layer.appendChild(el);
 
-        paragraphs.forEach(function (paragraph) {
-            if (paragraph.textContent.includes('#')) {
-                var words = paragraph.innerHTML.split(' ');
-                for (var i = 0; i < words.length; i++) {
-                    if (words[i].includes('#')) {
-                        var text = words[i].substring(0, words[i].indexOf('#'));
-                        var searchText = words[i].substring(words[i].indexOf('#') + 1);
+        const lanes = Math.max(2, Math.floor(layer.clientHeight / 36));
+        const now = performance.now();
+        let lane = Math.floor(Math.random() * lanes);
+        for (let i = 0; i < lanes; i++) {
+            if ((laneFreeAt[i] || 0) <= now) { lane = i; break; }
+        }
+        el.style.top = (lane * 36 + 8) + 'px';
 
-                        words[i] = text + '<form action="/" method=post enctype=multipart/form-data id="searchForm' + i + '">'
-                                    + '<input type="hidden" name="searchBox" value="' + searchText + '">'
-                                    + '</form>'
-                                    + '<a href="javascript:void(0);" class="tag" onclick="updateSearchTerm(' + "'" + i + "'" + ')">#' + searchText + '</a>';
-                    }
-                }
-                paragraph.innerHTML = words.join(' ');
-            }
-        });
+        const speed = 130;  // pixels per second
+        const distance = layer.clientWidth + el.offsetWidth;
+        const duration = distance / speed * 1000;
+        laneFreeAt[lane] = now + (el.offsetWidth + 60) / speed * 1000;
+        const anim = el.animate(
+            [{ transform: 'translateX(0px)' }, { transform: 'translateX(-' + distance + 'px)' }],
+            { duration: duration, easing: 'linear' }
+        );
+        anim.onfinish = function () { el.remove(); };
+    }
+
+    video.addEventListener('timeupdate', function () {
+        if (!danmakuOn) return;
+        const t = video.currentTime;
+        if (t > lastTime) {
+            danmakuList.forEach(function (item) {
+                if (item.time > lastTime && item.time <= t) spawnDanmaku(item);
+            });
+        }
+        lastTime = t;
+    });
+    video.addEventListener('seeking', function () {
+        clearActiveDanmaku();
+        lastTime = video.currentTime;
     });
 
-    function updateSearchTerm(term) {
-        document.getElementById('searchForm'+term).submit();
+    dmToggle.addEventListener('click', function () {
+        danmakuOn = !danmakuOn;
+        layer.style.display = danmakuOn ? '' : 'none';
+        dmToggle.textContent = 'Danmaku: ' + (danmakuOn ? 'On' : 'Off');
+        if (!danmakuOn) clearActiveDanmaku();
+    });
+
+    document.getElementById('danmakuColors').addEventListener('click', function (e) {
+        const btn = e.target.closest('.danmaku-color');
+        if (!btn) return;
+        document.querySelectorAll('.danmaku-color').forEach(function (b) { b.classList.remove('active'); });
+        btn.classList.add('active');
+        currentColor = btn.dataset.color;
+    });
+
+    async function sendDanmaku() {
+        const text = dmInput.value.trim();
+        if (!text || !CURRENT_USER) return;
+        try {
+            const res = await fetch('/api/danmaku/' + encodeURIComponent(FILENAME), {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ content: text, color: currentColor, time: video.currentTime || 0 })
+            });
+            if (!res.ok) return;
+            const item = await res.json();
+            danmakuList.push(item);
+            danmakuList.sort(function (a, b) { return a.time - b.time; });
+            spawnDanmaku(item);
+            dmInput.value = '';
+        } catch (err) { /* network error */ }
+    }
+    dmSend.addEventListener('click', sendDanmaku);
+    dmInput.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') { e.preventDefault(); sendDanmaku(); }
+    });
+</script>
+<script>
+    /* ---------------- AI summary ---------------- */
+    const summaryBox = document.getElementById('summaryBox');
+    const toggleSummary = document.getElementById('toggleSummary');
+    (function renderSummary() {
+        const text = summaryBox.dataset.text || '';
+        if (!text.trim()) {
+            summaryBox.textContent = 'No AI summary available yet.';
+            toggleSummary.style.display = 'none';
+            return;
+        }
+        text.split(/(\s+)/).forEach(function (token) {
+            if (!token) return;
+            if (token.startsWith('#') && token.length > 1) {
+                const a = document.createElement('a');
+                a.className = 'hashtag';
+                a.href = "{{ url_for('index') }}?searchBox=" + encodeURIComponent(token.slice(1));
+                a.textContent = token;
+                summaryBox.appendChild(a);
+            } else {
+                summaryBox.appendChild(document.createTextNode(token));
+            }
+        });
+        if (text.length < 260) {
+            summaryBox.classList.remove('collapsed');
+            toggleSummary.style.display = 'none';
+        }
+    })();
+    toggleSummary.addEventListener('click', function () {
+        const collapsed = summaryBox.classList.toggle('collapsed');
+        toggleSummary.textContent = collapsed ? 'Show more' : 'Show less';
+    });
+
+    /* ---------------- AI ask ---------------- */
+    const askForm = document.getElementById('askForm');
+    const askInput = document.getElementById('askInput');
+    const askLog = document.getElementById('askLog');
+    function appendAsk(role, text) {
+        const div = document.createElement('div');
+        div.className = 'ask-msg ' + role;
+        div.textContent = text;
+        askLog.appendChild(div);
+        return div;
+    }
+    askForm.addEventListener('submit', async function (e) {
+        e.preventDefault();
+        const question = askInput.value.trim();
+        if (!question) return;
+        appendAsk('you', question);
+        askInput.value = '';
+        const pending = appendAsk('ai', 'Thinking...');
+        try {
+            const res = await fetch('/api/ask/' + encodeURIComponent(FILENAME), {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ question: question })
+            });
+            const data = await res.json();
+            pending.textContent = res.ok ? data.answer : ('Error: ' + (data.error || 'request failed'));
+        } catch (err) {
+            pending.textContent = 'Error: network problem';
+        }
+    });
+</script>
+<script>
+    /* ---------------- comments ---------------- */
+    const commentForm = document.getElementById('commentForm');
+    const commentList = document.getElementById('commentList');
+    const commentTitle = document.getElementById('commentTitle');
+    if (commentForm) {
+        const imageInput = document.getElementById('commentImage');
+        const preview = document.getElementById('commentPreview');
+        const fileName = document.getElementById('commentFileName');
+        imageInput.addEventListener('change', function () {
+            const file = imageInput.files[0];
+            if (!file) { preview.hidden = true; fileName.textContent = ''; return; }
+            if (file.size > 8 * 1024 * 1024) {
+                alert('Image is too large (max 8 MB).');
+                imageInput.value = '';
+                return;
+            }
+            preview.src = URL.createObjectURL(file);
+            preview.hidden = false;
+            fileName.textContent = file.name;
+        });
+        commentForm.addEventListener('submit', async function (e) {
+            e.preventDefault();
+            const text = document.getElementById('commentText').value.trim();
+            const file = imageInput.files[0];
+            if (!text && !file) return;
+            const fd = new FormData();
+            fd.append('content', text);
+            if (file) fd.append('image', file);
+            try {
+                const res = await fetch('/api/comments/' + encodeURIComponent(FILENAME), { method: 'POST', body: fd });
+                const data = await res.json();
+                if (!res.ok) { alert(data.error || 'Failed to post comment'); return; }
+                commentList.insertBefore(buildComment(data), commentList.firstChild);
+                updateCommentCount(1);
+                commentForm.reset();
+                preview.hidden = true;
+                fileName.textContent = '';
+            } catch (err) { alert('Network error, please try again.'); }
+        });
+    }
+
+    function buildComment(c) {
+        const li = document.createElement('li');
+        li.className = 'comment';
+        li.dataset.id = c.id;
+        const avatar = document.createElement('img');
+        avatar.className = 'avatar';
+        avatar.src = '/avatar/' + encodeURIComponent(c.username);
+        avatar.alt = '';
+        const main = document.createElement('div');
+        main.className = 'comment-main';
+        const head = document.createElement('div');
+        head.className = 'comment-head';
+        const name = document.createElement('b');
+        name.textContent = c.username;
+        const time = document.createElement('span');
+        time.className = 'muted';
+        time.textContent = c.created_at;
+        head.appendChild(name);
+        head.appendChild(time);
+        if (c.username === CURRENT_USER && CURRENT_USER) {
+            const del = document.createElement('button');
+            del.className = 'link danger comment-del';
+            del.type = 'button';
+            del.dataset.id = c.id;
+            del.textContent = 'Delete';
+            head.appendChild(del);
+        }
+        main.appendChild(head);
+        if (c.content) {
+            const p = document.createElement('p');
+            p.textContent = c.content;
+            main.appendChild(p);
+        }
+        if (c.image) {
+            const img = document.createElement('img');
+            img.className = 'comment-img';
+            img.src = "{{ url_for('static', filename='') }}" + c.image;
+            img.alt = 'comment image';
+            img.addEventListener('click', function () { openLightbox(img.src); });
+            main.appendChild(img);
+        }
+        li.appendChild(avatar);
+        li.appendChild(main);
+        return li;
+    }
+
+    commentList.addEventListener('click', async function (e) {
+        const btn = e.target.closest('.comment-del');
+        if (!btn) return;
+        if (!confirm('Delete this comment?')) return;
+        try {
+            const res = await fetch('/api/comments/' + encodeURIComponent(FILENAME) + '/' + btn.dataset.id + '/delete', { method: 'POST' });
+            if (res.ok) {
+                btn.closest('.comment').remove();
+                updateCommentCount(-1);
+            } else {
+                const data = await res.json().catch(function () { return {}; });
+                alert(data.error || 'Failed to delete comment');
+            }
+        } catch (err) { alert('Network error, please try again.'); }
+    });
+
+    function updateCommentCount(delta) {
+        const match = commentTitle.textContent.match(/\d+/);
+        const count = Math.max(0, (match ? parseInt(match[0], 10) : 0) + delta);
+        commentTitle.textContent = 'Comments (' + count + ')';
     }
 </script>
+{% endblock %}

@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Secrets / local config
+.env
+
+# Runtime data
+database
+database.db
+database.db-wal
+database.db-shm
+static/videos/
+static/audios/
+static/subtitles/
+static/images/
+static/user/
+static/uploads/
+
+# Whisper model cache (if placed in-project)
+models/

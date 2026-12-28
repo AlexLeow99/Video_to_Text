@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}SummaVox AI{% endblock %}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<header class="site-header">
+    <a class="brand" href="{{ url_for('index') }}">&#9654; SummaVox <span>AI</span></a>
+    <form class="search" action="{{ url_for('index') }}" method="get" role="search">
+        <input type="text" name="searchBox" value="{{ search|default('', true) }}" placeholder="Search videos">
+        <button type="submit" aria-label="Search">&#9906;</button>
+    </form>
+    <nav class="nav-right">
+        {% if user %}
+        <a class="btn primary small" href="{{ url_for('upload') }}">&#65291; Upload</a>
+        <div class="user-menu">
+            <img class="avatar" src="{{ url_for('avatar', username=user) }}" alt="{{ user }}">
+            <div class="dropdown">
+                <a href="{{ url_for('profile') }}">Profile</a>
+                <a href="{{ url_for('upload') }}">Upload Video</a>
+                <a href="{{ url_for('youtube') }}">Upload YouTube Video</a>
+                <a href="{{ url_for('manage_video') }}">Manage Videos</a>
+                <form action="{{ url_for('logout') }}" method="post">
+                    <button type="submit" class="danger">Logout</button>
+                </form>
+            </div>
+        </div>
+        {% else %}
+        <a class="btn ghost small" href="{{ url_for('login') }}">Log In</a>
+        <a class="btn primary small" href="{{ url_for('register') }}">Sign Up</a>
+        {% endif %}
+    </nav>
+</header>
+
+{% with messages = get_flashed_messages(with_categories=true) %}
+{% if messages %}
+<div class="toasts">
+    {% for category, message in messages %}
+    <div class="toast {{ 'error' if category == 'error' }}">{{ message }}</div>
+    {% endfor %}
+</div>
+{% endif %}
+{% endwith %}
+
+<main class="page">
+{% block content %}{% endblock %}
+</main>
+
+<footer class="site-footer">
+    Created by AlexLeow99 &middot;
+    <a href="https://github.com/AlexLeow99/Video_to_Text">github.com/AlexLeow99/Video_to_Text</a>
+</footer>
+
+<div id="lightbox" class="lightbox" hidden><img alt="preview"></div>
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

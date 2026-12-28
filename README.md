@@ -1,66 +1,86 @@
-# WebVid2Text: Video-to-Text Conversion System
+# WebVid2Text / SummaVox AI: Video-to-Text Conversion System
 
-WebVid2Text is a robust AI-driven system designed for efficient video content processing.
+A robust AI-driven system designed for efficient video content processing.
 
 ## Key Features
 
-1. **Audio-to-Subtitle Conversion:** Transforms video audio into text-based subtitles.
-2. **G4F Summary Generation:** Utilizes G4F to generate concise summaries based on subtitles.
-3. **Language-Agnostic Subtitles:** Choose your preferred language, and WebVid2Text generates subtitles accordingly.
+- **Audio-to-Subtitle Conversion**: Transcribes video audio into WebVTT subtitles locally with [faster-whisper](https://github.com/SYSTRAN/faster-whisper) (fast, lightweight, no PyTorch required).
+- **DeepSeek Summary Generation**: Generates a structured summary (title, key takeaways, sentiment, hashtags) from the subtitles via the [DeepSeek API](https://platform.deepseek.com) - replaces the old g4f integration.
+- **Language-Agnostic Subtitles**: Choose your preferred language for AI translation of subtitles; every translated track becomes selectable in the player.
+- **Ask AI about the video**: Q&A over the transcript, answered by DeepSeek.
+- **Danmaku (bullet comments)**: Live scrolling comments overlaid on the player, with colors and an on/off toggle.
+- **Image / GIF comments**: Post comments with attached images or animated GIFs (lightbox preview, delete your own comments).
+- **YouTube import**: Download videos from YouTube with yt-dlp (replaces the broken pytube).
+- **Video management**: Edit title/subtitles/summary, regenerate summaries, translate subtitles, delete videos.
 
-## Instructions for Windows:
+## What changed from the g4f era
 
-1. Install requirements using the following command:
-    ```bash
-    pip install -r requirements.txt
-    ```
+| Old | New |
+| --- | --- |
+| vendored `g4f/` package (dozens of scraped providers, unstable) | `ai.py` -> DeepSeek API (official, stable, cheap) |
+| `whisper` + `torch` (heavy install) | `faster-whisper` (CTranslate2, int8 CPU friendly) |
+| `moviepy` / `pydub` for conversion | direct `ffmpeg` CLI calls, no extra Python deps |
+| `pytube` (mostly broken these days) | `yt-dlp` |
+| rows stored as python-repr text read with `eval()` | typed SQLite tables + `json`-free structured queries, legacy DB auto-migrates |
+| plaintext-ish session-only user dicts | hashed passwords (`werkzeug.security`) |
+| profile easter egg, 40-line joke loading scripts | removed (cleaner demo) |
 
-2. Run the main application:
-    ```bash
-    python main.py
-    ```
+## Instructions for Windows
 
-3. Open the application through either of the following links:
-    - [http://127.0.0.1:5000/](http://127.0.0.1:5000/)
-    - [http://192.168.231.162:5000/](http://192.168.231.162:5000/)
+1. Clone the repo and create a virtual environment:
 
-### Install Chocolatey:
+   ```powershell
+   python -m venv .venv
+   .venv\Scripts\activate
+   ```
 
-1. Run PowerShell as administrator.
-2. Execute the following command:
-    ```powershell
-    Set-ExecutionPolicy Bypass -Scope Process -Force; [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.ServicePointManager]::SecurityProtocol -bor 3072; iex ((New-Object System.Net.WebClient).DownloadString('https://community.chocolatey.org/install.ps1'))
-    ```
+2. Install requirements:
 
-### Install ffmpeg (Chocolatey required):
+   ```powershell
+   pip install -r requirements.txt
+   ```
 
-1. Run the following command:
-    ```bash
-    choco install ffmpeg
-    ```
+3. Install ffmpeg (required for conversion; Chocolatey recommended):
 
-### Install ngrok to get a free domain (Chocolatey required):
+   ```powershell
+   choco install ffmpeg
+   ```
 
-1. Get your AUTHTOKEN from [ngrok.com](https://ngrok.com/).
-2. Run the following commands:
-    ```bash
-    choco install ngrok
-    ngrok config add-authtoken [YOUR_AUTHTOKEN]
-    ```
+4. Configure the DeepSeek API key:
 
-### Run domain (ngrok required):
+   ```powershell
+   copy .env.example .env
+   notepad .env   # set DEEPSEEK_API_KEY=sk-...
+   ```
 
-1. Run the following command:
-    ```bash
-    ngrok http 5000
-    ```
+5. Run the application:
+
+   ```powershell
+   python main.py
+   ```
+
+6. Open the app:
+
+   - http://127.0.0.1:5000/
+
+   (Optional) Expose it with ngrok:
+
+   ```powershell
+   choco install ngrok
+   ngrok config add-authtoken [YOUR_AUTHTOKEN]
+   ngrok http 5000
+   ```
+
+## Notes
+
+- The first transcription downloads the selected Whisper model automatically; `small` is a good CPU default, `large-v3` is the most accurate.
+- Data folders are created automatically under `static/` (`videos`, `audios`, `subtitles`, `images`, `user`, `uploads/comments`).
+- The old `database` file is migrated automatically into `database.db` on first run (best effort).
+- Environment variables: see `.env.example` (`DEEPSEEK_API_KEY`, `DEEPSEEK_MODEL`, `SECRET_KEY`, `WHISPER_DEVICE`, ...).
 
 ## Acknowledgements
 
-Special thanks to the following authors and their projects:
-
-- [xtekky/gpt4free](https://github.com/xtekky/gpt4free): The official gpt4free repository | various collection of powerful language models.
-
-- [Carleslc/AudioToText](https://github.com/Carleslc/AudioToText): Transcribe and translate audio to text using Whisper and DeepL.
-
-I express my gratitude to these authors for their valuable contributions to the open-source community.
+- [DeepSeek](https://www.deepseek.com) for the LLM API
+- [faster-whisper](https://github.com/SYSTRAN/faster-whisper) for speech recognition
+- [yt-dlp](https://github.com/yt-dlp/yt-dlp) for YouTube downloads
+- [Carleslc/AudioToText](https://github.com/Carleslc/AudioToText) (original inspiration for subtitle generation)

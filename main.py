@@ -1,886 +1,719 @@
 #!/usr/bin/env python
 # coding: utf-8
-# In[1]:
+"""SummaVox AI (WebVid2Text) - Flask web app.
 
-from flask import Flask, request, render_template, redirect, url_for, flash, session
-from converter.converter import convert_to_mp4, convert_to_wav
-import g4f
+Pipeline: upload video / YouTube URL -> ffmpeg (mp4 + wav + thumbnail)
+-> faster-whisper (WebVTT subtitle) -> DeepSeek API (summary, translation, Q&A)
+plus danmaku (bullet comments) and image/GIF comments on the player page.
+"""
+
 import base64
-import shutil
-import time
+import io
 import os
-import sqlite3
-import json
-import cv2
+import re
 import subprocess
-from pytube import YouTube
+import sys
+import uuid
+from datetime import datetime
+from functools import wraps
 
-# Set with provider
-stream = False
+from flask import (Flask, Response, abort, flash, jsonify, redirect,
+                   render_template, request, send_file, session, url_for)
+from PIL import Image
+from werkzeug.security import check_password_hash, generate_password_hash
 
-# In[2]:
+import ai
+import db
+from converter.converter import (ConversionError, convert_to_mp4, convert_to_wav,
+                                 extract_thumbnail, get_duration)
 
-# File upload address
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+STATIC_DIR = os.path.join(BASE_DIR, "static")
+VIDEOS_DIR = os.path.join(STATIC_DIR, "videos")
+AUDIOS_DIR = os.path.join(STATIC_DIR, "audios")
+SUBTITLES_DIR = os.path.join(STATIC_DIR, "subtitles")
+IMAGES_DIR = os.path.join(STATIC_DIR, "images")
+USER_DIR = os.path.join(STATIC_DIR, "user")
+COMMENTS_DIR = os.path.join(STATIC_DIR, "uploads", "comments")
+
 app = Flask(__name__)
-app.secret_key = '123456'
-app.config['UPLOAD_SRC'] = 'static/src'
-app.config['UPLOAD_USER'] = 'static/user'
-app.config['UPLOAD_VIDEOS'] = 'static/videos'
-app.config['UPLOAD_AUDIOS'] = 'static/audios'
-app.config['UPLOAD_SUBTITLES'] = 'static/subtitles'
-app.config['UPLOAD_IMAGES'] = 'static/images'
+app.secret_key = os.environ.get("SECRET_KEY", "summavox-dev-secret-change-me")
+app.config["MAX_CONTENT_LENGTH"] = 4 * 1024 * 1024 * 1024  # 4 GB upload limit
 
-# In[3]:
+# Whisper model choices (faster-whisper / CTranslate2)
+modelList = ["tiny", "base", "small", "medium", "large-v1", "large-v2", "large-v3"]
 
-# Connect database
-data_base = sqlite3.connect('database', check_same_thread=False)
-cursor = data_base.cursor()
-cursor.execute('create table if not exists uploads(info text)')
-cursor.execute('create table if not exists users(info text)')
-data_base.commit()
+# (display name, whisper language code). None = auto-detect.
+VIDEO_LANGUAGES = [
+    ("Auto-Detect", None),
+    ("English", "en"),
+    ("Chinese", "zh"),
+    ("Malay", "ms"),
+    ("Cantonese", "yue"),
+    ("Japanese", "ja"),
+    ("Korean", "ko"),
+    ("French", "fr"),
+    ("German", "de"),
+    ("Spanish", "es"),
+    ("Portuguese", "pt"),
+    ("Russian", "ru"),
+    ("Arabic", "ar"),
+    ("Hindi", "hi"),
+    ("Thai", "th"),
+    ("Vietnamese", "vi"),
+    ("Indonesian", "id"),
+    ("Turkish", "tr"),
+    ("Italian", "it"),
+    ("Dutch", "nl"),
+]
 
-# Model List
-modelList = ['tiny', 'base', 'small', 'medium', 'large-v1', 'large-v2']
+ALLOWED_VIDEO_EXTS = {".mp4", ".mov", ".mkv", ".avi", ".webm", ".m4v",
+                      ".flv", ".wmv", ".ts", ".mpg", ".mpeg", ".3gp"}
+ALLOWED_IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
+MAX_COMMENT_IMAGE_BYTES = 8 * 1024 * 1024
+DANMAKU_COLORS = ["#ffffff", "#fb7299", "#00a1d6", "#ffd166", "#7bd88f", "#c084fc"]
 
 
-# In[4]:
+def ensure_dirs():
+    for directory in (VIDEOS_DIR, AUDIOS_DIR, SUBTITLES_DIR, IMAGES_DIR,
+                      USER_DIR, COMMENTS_DIR):
+        os.makedirs(directory, exist_ok=True)
+
+
+ensure_dirs()
+db.init_db()
+
+
+def now_str():
+    return datetime.now().strftime("%Y-%m-%d %H:%M")
+
 
 def getLanguagesList():
-    with open('static/languages.txt', 'r', encoding='utf-8') as file:
-        lines = [line.strip() for line in file]
-    return lines
+    path = os.path.join(STATIC_DIR, "languages.txt")
+    with open(path, "r", encoding="utf-8") as file:
+        return [line.strip() for line in file if line.strip()]
 
 
-def getLanguageTarget(filename):
-    languageList = getLanguagesList()
-    languageTarget = []
-
-    for list in languageList:
-        pathSubLang = app.config['UPLOAD_SUBTITLES'] + "/" + filename + "_" + list + ".vtt"
-
-        if os.path.exists(pathSubLang):
-            languageTarget.append(list)
-
-    return languageTarget
+def subtitle_path(name):
+    return os.path.join(SUBTITLES_DIR, name + ".vtt")
 
 
-def getrecords():
-    cursor.execute('select * from uploads')
-    results = cursor.fetchall()
-    records = []
-    for r in results:
-        records.append(eval(r[0]))
-    return records
-
-
-def getuserdata():
-    cursor.execute('select * from users')
-    results = cursor.fetchall()
-    records = []
-    for r in results:
-        records.append(eval(r[0]))
-    return records
+def read_subtitle(filename):
+    path = subtitle_path(filename)
+    if not os.path.isfile(path):
+        return ""
+    with open(path, "r", encoding="utf-8", errors="replace") as file:
+        return file.read()
 
 
 def setSubtitle(filename, subtitle):
-    subtitle_path = app.config['UPLOAD_SUBTITLES'] + "/" + filename + ".vtt"
-    with open(subtitle_path, 'wb') as file:
-        file.write(subtitle.encode('utf-8'))
+    with open(subtitle_path(filename), "w", encoding="utf-8") as file:
+        file.write(subtitle)
 
 
-def nameReplace(videoName):
-    filename = videoName.replace(' ', '')
-    filename = filename.replace('.', '-')
-    filename = filename.replace('|', '-')
-    filename = filename.replace('"', '-')
-    filename = filename.replace('/', '-')
-    filename = filename.replace('?', '-')
-    filename = filename.replace('(', '-')
-    filename = filename.replace(')', '-')
-    return filename
-
-
-def generateSubtitle(filename, models, languages):
-    command = [
-        "python",  # 或 'python3'，具体取决于你的环境
-        "converter/audiototext.py",
-        app.config['UPLOAD_AUDIOS'] + "/" + filename + ".wav",
-        "--model",
-        models,
-        "--language",
-        languages,
-        "--output_format",
-        "vtt",
-        "--output_dir",
-        app.config['UPLOAD_SUBTITLES'],
-        "--skip-install"
-    ]
-    subprocess.run(command, check=True, text=True)
-
-
-def openSubtitleFile(filename):
-    with open(
-            app.config['UPLOAD_SUBTITLES'] + "/" + filename + '.vtt', 'r') as f:
-        text = f.read()
-    return text
-
-
-# Summarize the text
-def summarize(subtitle, title, lang):
-    # Open prompt txt
-    with open("static/prompt.txt", 'r') as f:
-        prompt = f.read()
-
-    messages = ""
-    input_text = (prompt + "The language in which you generate results must be " + lang + ". "
-                  + "The video original title is '" + title + "'. "
-                  + "You can only answer the results. "
-                  + "The following content is the .VTT file:\n" + subtitle)
-
-    # Provider(ChatBase, ChatForAi, ChatgptAi, FakeGpt, Hashnode, DeepInfra)
-    response = g4f.ChatCompletion.create(model='gpt-3.5-turbo', provider=g4f.Provider.ChatgptAi,
-                                         messages=[{"role": "user", "content": input_text}],
-                                         stream=g4f.Provider.ChatgptAi.supports_stream)
-
-    for message in response:
-        messages += message
-        print(message, flush=True, end='')
-
-    return messages
-
-
-# In[5]:
-
-@app.route('/', methods=['GET', 'POST'])
-def index():
-    user = session.get('user')
-    records = getrecords()
-    search = ""
-
-    if request.method == 'GET':
-        if records:
-            return render_template('index.html', pathSrc=app.config['UPLOAD_SRC'], pathUser=app.config['UPLOAD_USER'],
-                                   pathImages=app.config['UPLOAD_IMAGES'], pathVideos=app.config['UPLOAD_VIDEOS'],
-                                   pathSubtitles=app.config['UPLOAD_SUBTITLES'], records=records[::-1], user=user)
-        else:
-            flash('There are currently no videos uploaded!')
-
-    else:
-        search = request.form.get('searchBox').lower()
-        target = []
-
-        for record in records:
-            if search in record['title'].lower() or "#" + search in record['summarize'].lower():
-                target.append(record)
-
-        if not target:  # No relevant titles found
-            flash('No relevant titles found!')
-
-        else:
-            return render_template('index.html', pathSrc=app.config['UPLOAD_SRC'], pathUser=app.config['UPLOAD_USER'],
-                                   pathImages=app.config['UPLOAD_IMAGES'], pathVideos=app.config['UPLOAD_VIDEOS'],
-                                   pathSubtitles=app.config['UPLOAD_SUBTITLES'], records=target[::-1], search=search,
-                                   user=user)
-
-    return render_template('index.html', pathSrc=app.config['UPLOAD_SRC'], pathUser=app.config['UPLOAD_USER'],
-                           search=search, user=user)
-
-
-# In[6]:
-
-@app.route('/login', methods=['GET', 'POST'])
-def login():
-    if request.method == 'POST':
-        userdata = getuserdata()
-        username = request.form.get('username')
-        password = request.form.get('password')
-
-        for users in userdata:
-            if username == users['username'] and password == users['password']:
-                session['user'] = username
-                return redirect(url_for('index'))
-
-        flash('The username or password incorrect!')
-        return render_template('login.html', pathSrc=app.config['UPLOAD_SRC'], pathUser=app.config['UPLOAD_USER'],
-                               username=username, password=password)
-
-    return render_template('login.html', pathSrc=app.config['UPLOAD_SRC'], pathUser=app.config['UPLOAD_USER'])
-
-
-@app.route('/register', methods=['GET', 'POST'])
-def register():
-    if request.method == 'POST':
-        userdata = getuserdata()
-        username = request.form.get('username')
-        email = request.form.get('email')
-        password = request.form.get('password')
-        re_password = request.form.get('repassword')
-
-        err = ""
-
-        for users in userdata:
-            if username == users['username']:
-                err = 'The username already exists!'
-            elif email == users['email']:
-                err = 'The email already exists!'
-            elif password != re_password:
-                err = 'The password does not match!'
-
-            if err:
-                flash(err)
-                return render_template('register.html', pathSrc=app.config['UPLOAD_SRC'],
-                                       pathUser=app.config['UPLOAD_USER'], username=username, email=email,
-                                       password=password, repassword=re_password)
-
-        # Save data
-        date = time.strftime('%Y-%m-%d %H:%M:%S', time.localtime())
-        record = {"username": username, "email": email, "password": password, "date": date}
-        record_json = json.dumps(record)
-        cursor.execute('INSERT INTO users (info) VALUES (?)', (record_json,))
-        data_base.commit()
-
-        # Create photo
-        defaultPic = app.config['UPLOAD_SRC'] + "/profile.png"
-        savePath = app.config['UPLOAD_USER'] + "/" + username + ".png"
-        shutil.copy(defaultPic, savePath)
-
-        return render_template('login.html', username=username, password=password,
-                               pathSrc=app.config['UPLOAD_SRC'], pathUser=app.config['UPLOAD_USER'])
-
-    return render_template('register.html', pathSrc=app.config['UPLOAD_SRC'], pathUser=app.config['UPLOAD_USER'])
-
-
-@app.route('/logout', methods=['GET', 'POST'])
-def logout():
-    session['user'] = None
-    return redirect(url_for('index'))
-
-
-@app.route('/profile', methods=['GET', 'POST'])
-def profile():
-    user = session.get('user')
-
-    if request.method == 'POST':
-        cropped_image_data = request.form.get('croppedImage')
-        print("Cropped Image Data:", cropped_image_data)
-        user_path = os.path.join(app.config['UPLOAD_USER'], user)
-
-        with open(user_path + '.png', 'wb') as f:
-            f.write(base64.b64decode(cropped_image_data.split(',')[1]))
-
-    return render_template('profile.html', pathSrc=app.config['UPLOAD_SRC'], pathUser=app.config['UPLOAD_USER'],
-                           user=user)
-
-
-@app.route('/youtube', methods=['GET', 'POST'])
-def youtube():
-    user = session.get('user')
-    languageList = getLanguagesList()
-    languageDetect = False
-    modelDetect = False
-    urlDetect = True
-
-    if request.method == 'POST':
-        url = request.form.get('url')
-        languages = request.form.get('languages')
-        models = request.form.get('models')
-
-        if languages == "Auto-Detect":
-            languageDetect = True
-
-        for language in languageList:
-            if language == languages:
-                languageDetect = True
-
-        for model in modelList:
-            if model == models:
-                modelDetect = True
-
-        try:
-            yt = YouTube(url)
-        except:
-            urlDetect = False
-
-        if urlDetect and languageDetect and modelDetect:
-            video_stream = yt.streams.get_highest_resolution()
-            videoName = yt.title
-            filename = nameReplace(videoName)
-
-            # Download YouTube Video
-            save_path = os.path.join(app.config['UPLOAD_VIDEOS'])
-            video_stream.download(output_path=save_path, filename=filename + '.mp4')
-
-            # Resolve naming duplicate
-            records = getrecords()
-            for record in records:
-                if filename == record['filename']:
-                    flash('The video already exists!')
-                    return redirect(url_for('youtube'))
-
-            # Covert to wav
-            video_path = os.path.join(app.config['UPLOAD_VIDEOS'], filename)
-            audio_path = os.path.join(app.config['UPLOAD_AUDIOS'], filename)
-            wav_output_file = f"{audio_path}.wav"
-            convert_to_wav(video_path + ".mp4", wav_output_file)
-
-            # Convert to Text
-            start_subtitle_time = time.time()
-            generateSubtitle(filename, models, languages)
-            end_subtitle_time = time.time()
-
-            # Open subtitle file
-            text = openSubtitleFile(filename)
-
-            # Summarizing
-            start_summarize_time = time.time()
-            messages = summarize(text, videoName, languages)
-            end_summarize_time = time.time()
-
-            # Calculate the time
-            print()
-            run_subtitle_time = end_subtitle_time - start_subtitle_time
-            subtitle_hours = int(run_subtitle_time // 3600)
-            subtitle_minutes = int((run_subtitle_time % 3600) // 60)
-            subtitle_seconds = int(run_subtitle_time % 60)
-
-            if subtitle_hours > 0:
-                print(f"Generate Subtitle Total Time：{subtitle_hours}H {subtitle_minutes}M {subtitle_seconds}")
-            elif subtitle_minutes > 0:
-                print(f"Generate Subtitle Total Time：{subtitle_minutes}M {subtitle_seconds}S")
-            else:
-                print(f"Generate Subtitle Total Time：{subtitle_seconds}S")
-
-            run_summarize_time = end_summarize_time - start_summarize_time
-            summarize_hours = int(run_summarize_time // 3600)
-            summarize_minutes = int((run_summarize_time % 3600) // 60)
-            summarize_seconds = int(run_summarize_time % 60)
-
-            if summarize_hours > 0:
-                print(f"Generate Summarize Total Time：{summarize_hours}H {summarize_minutes}M {summarize_seconds}")
-            elif summarize_minutes > 0:
-                print(f"Generate Summarize Total Time：{summarize_minutes}M {summarize_seconds}S")
-            else:
-                print(f"Generate Summarize Total Time：{summarize_seconds}S")
-
-            run_time = end_summarize_time - start_subtitle_time
-            hours = int(run_time // 3600)
-            minutes = int((run_time % 3600) // 60)
-            seconds = int(run_time % 60)
-
-            if hours > 0:
-                print(f"Total Time：{hours}H {minutes}M {seconds}")
-            elif minutes > 0:
-                print(f"Total Time：{minutes}M {seconds}S")
-            else:
-                print(f"Total Time：{seconds}S")
-
-            # Return
-            return render_template('videoInfo.html', pathSrc=app.config['UPLOAD_SRC'],
-                                   pathUser=app.config['UPLOAD_USER'], pathVideos=app.config['UPLOAD_VIDEOS'],
-                                   pathSubtitles=app.config['UPLOAD_SUBTITLES'], filename=filename, title=yt.title,
-                                   subtitle=text, messages=messages, languageList=languageList, user=user, web='upload')
-        elif not url:
-            flash('Please enter YouTube URL!')
-        elif not languages:
-            flash('Please select a language!')
-        elif not models:
-            flash('Please select a model!')
-        elif not urlDetect:
-            flash('Please enter valid YouTube URL!')
-        elif not languageDetect:
-            flash('Please enter the valid language!')
-        elif not modelDetect:
-            flash('Please enter the valid model!')
-
-    return render_template('youtube.html', pathSrc=app.config['UPLOAD_SRC'], pathUser=app.config['UPLOAD_USER'],
-                           languageList=languageList, user=user)
-
-
-@app.route('/upload', methods=['GET', 'POST'])
-def upload_file():
-    user = session.get('user')
-    languageList = getLanguagesList()
-    languageDetect = False
-    modelDetect = False
-
-    if request.method == 'POST':
-        file = request.files['file']
-        languages = request.form.get('languages')
-        models = request.form.get('models')
-
-        if languages == "Auto-Detect":
-            languageDetect = True
-
-        for language in languageList:
-            if language == languages:
-                languageDetect = True
-
-        for model in modelList:
-            if model == models:
-                modelDetect = True
-
-        if file and languageDetect and modelDetect:
-            videoName = file.filename.rsplit('.', 1)[0]
-            filetype = file.filename.rsplit('.', 1)[1]
-            filename = nameReplace(videoName)
-
-            # Resolve naming duplicate
-            records = getrecords()
-            for record in records:
-                if filename == record['filename']:
-                    flash('The file already exists!')
-                    return redirect(url_for('upload_file'))
-
-            # Covert to mp4 & wav
-            video_path = os.path.join(app.config['UPLOAD_VIDEOS'], filename)
-            file.save(video_path + "." + filetype)
-
-            if filetype != "mp4":
-                mp4_output_file = f"{video_path}.mp4"
-                convert_to_mp4(video_path + "." + filetype, mp4_output_file)
-                os.remove(video_path + "." + filetype)
-
-            audio_path = os.path.join(app.config['UPLOAD_AUDIOS'], filename)
-            wav_output_file = f"{audio_path}.wav"
-            convert_to_wav(video_path + ".mp4", wav_output_file)
-
-            # Convert to Text
-            start_subtitle_time = time.time()
-            generateSubtitle(filename, models, languages)
-            end_subtitle_time = time.time()
-
-            # Open subtitle file
-            text = openSubtitleFile(filename)
-
-            # Summarizing
-            start_summarize_time = time.time()
-            messages = summarize(text, videoName, languages)
-            end_summarize_time = time.time()
-
-            # Calculate the time
-            print()
-            run_subtitle_time = end_subtitle_time - start_subtitle_time
-            subtitle_hours = int(run_subtitle_time // 3600)
-            subtitle_minutes = int((run_subtitle_time % 3600) // 60)
-            subtitle_seconds = int(run_subtitle_time % 60)
-
-            if subtitle_hours > 0:
-                print(f"Generate Subtitle Total Time：{subtitle_hours}H {subtitle_minutes}M {subtitle_seconds}")
-            elif subtitle_minutes > 0:
-                print(f"Generate Subtitle Total Time：{subtitle_minutes}M {subtitle_seconds}S")
-            else:
-                print(f"Generate Subtitle Total Time：{subtitle_seconds}S")
-
-            run_summarize_time = end_summarize_time - start_summarize_time
-            summarize_hours = int(run_summarize_time // 3600)
-            summarize_minutes = int((run_summarize_time % 3600) // 60)
-            summarize_seconds = int(run_summarize_time % 60)
-
-            if summarize_hours > 0:
-                print(f"Generate Summarize Total Time：{summarize_hours}H {summarize_minutes}M {summarize_seconds}")
-            elif summarize_minutes > 0:
-                print(f"Generate Summarize Total Time：{summarize_minutes}M {summarize_seconds}S")
-            else:
-                print(f"Generate Summarize Total Time：{summarize_seconds}S")
-
-            run_time = end_summarize_time - start_subtitle_time
-            hours = int(run_time // 3600)
-            minutes = int((run_time % 3600) // 60)
-            seconds = int(run_time % 60)
-
-            if hours > 0:
-                print(f"Total Time：{hours}H {minutes}M {seconds}")
-            elif minutes > 0:
-                print(f"Total Time：{minutes}M {seconds}S")
-            else:
-                print(f"Total Time：{seconds}S")
-
-            # Return
-            return render_template('videoInfo.html', pathSrc=app.config['UPLOAD_SRC'],
-                                   pathUser=app.config['UPLOAD_USER'], pathVideos=app.config['UPLOAD_VIDEOS'],
-                                   pathSubtitles=app.config['UPLOAD_SUBTITLES'], filename=filename, title=videoName,
-                                   subtitle=text, messages=messages, languageList=languageList, user=user, web='upload')
-        elif not file:
-            flash('Please select a video!')
-        elif not languages:
-            flash('Please select a language!')
-        elif not models:
-            flash('Please select a model!')
-        elif not languageDetect:
-            flash('Please enter the valid language!')
-        elif not modelDetect:
-            flash('Please enter the valid model!')
-
-    return render_template('upload.html', pathSrc=app.config['UPLOAD_SRC'], pathUser=app.config['UPLOAD_USER'],
-                           languageList=languageList, user=user)
-
-
-@app.route('/refresh', methods=['GET', 'POST'])
-def refresh():
-    user = session.get('user')
-    languageList = getLanguagesList()
-
-    if request.method == 'POST':
-        filename = request.form.get('filename')
-        title = request.form.get('title')
-        subtitle = request.form.get('subtitle')
-        sumLang = request.form.get('summaryLanguages')
-        messages = request.form.get('summarize')
-        date = request.form.get('date')
-        web = request.form.get('web')
-
-        setSubtitle(filename, subtitle)
-
-        return render_template('videoInfo.html', pathSrc=app.config['UPLOAD_SRC'], pathUser=app.config['UPLOAD_USER'],
-                               pathVideos=app.config['UPLOAD_VIDEOS'], pathSubtitles=app.config['UPLOAD_SUBTITLES'],
-                               filename=filename, title=title, subtitle=subtitle, sumLang=sumLang, messages=messages,
-                               date=date, languageList=languageList, user=user, web=web)
-
-
-@app.route('/regenerate', methods=['GET', 'POST'])
-def regenerateSummarize():
-    user = session.get('user')
-    languageList = getLanguagesList()
-    languageDetect = False
-
-    if request.method == 'POST':
-        filename = request.form.get('filename')
-        title = request.form.get('title')
-        subtitle = request.form.get('subtitle')
-        sumLang = request.form.get('summaryLanguages')
-        messages = request.form.get('summarize')
-        date = request.form.get('date')
-        web = request.form.get('web')
-
-        for language in languageList:
-            if language == sumLang:
-                languageDetect = True
-
-        setSubtitle(filename, subtitle)
-
-        if not filename:
-            flash('Please select a video!')
-            return redirect(url_for('upload_file'))
-        elif not title:
-            flash('Please fill in the title!')
-            return render_template('videoInfo.html', pathSrc=app.config['UPLOAD_SRC'],
-                                   pathUser=app.config['UPLOAD_USER'], pathVideos=app.config['UPLOAD_VIDEOS'],
-                                   pathSubtitles=app.config['UPLOAD_SUBTITLES'], filename=filename, subtitle=subtitle,
-                                   sumLang=sumLang, messages=messages, date=date, languageList=languageList, user=user,
-                                   web=web)
-        elif not languageDetect:
-            flash('Please enter the valid language!')
-            return render_template('videoInfo.html', pathSrc=app.config['UPLOAD_SRC'],
-                                   pathUser=app.config['UPLOAD_USER'], pathVideos=app.config['UPLOAD_VIDEOS'],
-                                   pathSubtitles=app.config['UPLOAD_SUBTITLES'], filename=filename, title=title,
-                                   subtitle=subtitle, messages=messages, date=date, languageList=languageList,
-                                   user=user, web=web)
-
-        # Re-summarize
-        messages = summarize(subtitle, title, sumLang)
-
-        return render_template('videoInfo.html', pathSrc=app.config['UPLOAD_SRC'], pathUser=app.config['UPLOAD_USER'],
-                               pathVideos=app.config['UPLOAD_VIDEOS'], pathSubtitles=app.config['UPLOAD_SUBTITLES'],
-                               filename=filename, title=title, subtitle=subtitle, sumLang=sumLang, messages=messages,
-                               date=date, languageList=languageList, user=user, web=web)
-
-    return redirect(url_for('upload_file'))
-
-
-@app.route('/uploadVideo', methods=['GET', 'POST'])
-def upload_video():
-    user = session.get('user')
-    languageList = getLanguagesList()
-
-    if request.method == 'POST':
-        title = request.form.get('title')
-        subtitle = request.form.get('subtitle')
-        filename = request.form.get('filename')
-        messages = request.form.get('summarize')
-        web = request.form.get('web')
-
-        fileDuplicate = False
-        records = getrecords()
-        for record in records:
-            if filename == record['filename']:
-                fileDuplicate = True
-
-        if not filename:
-            flash('Please select a video!')
-            return redirect(url_for('upload_file'))
-        elif not title:
-            flash('Please fill in the title!')
-            return render_template('videoInfo.html', pathSrc=app.config['UPLOAD_SRC'],
-                                   pathUser=app.config['UPLOAD_USER'], pathVideos=app.config['UPLOAD_VIDEOS'],
-                                   pathSubtitles=app.config['UPLOAD_SUBTITLES'], filename=filename, subtitle=subtitle,
-                                   messages=messages, languageList=languageList, user=user, web=web)
-        elif fileDuplicate:
-            flash('The file already exists!')
-            return redirect(url_for('index'))
-
-        setSubtitle(filename, subtitle)
-
-        # Capture Video Frame
-        cap = cv2.VideoCapture(app.config['UPLOAD_VIDEOS'] + "/" + filename + ".mp4")
-
-        for _ in range(59):
-            ret, _ = cap.read()
-            if not ret:
-                print("Error reading frame")
-                cap.release()
-                return
-
-        ret, frame = cap.read()
-
-        if not ret:
-            print("Error reading frame")
-            cap.release()
-            return
-
-        cv2.imwrite(app.config['UPLOAD_IMAGES'] + "/" + filename + ".png", frame, [cv2.IMWRITE_PNG_COMPRESSION, 0])
-        cap.release()
-
-        # Save data
-        date = time.strftime('%Y-%m-%d %H:%M:%S', time.localtime())
-        record = {"username": user, "title": title, "filename": filename, "date": date, "summarize": messages}
-        record_json = json.dumps(record)
-        cursor.execute('INSERT INTO uploads (info) VALUES (?)', (record_json,))
-        data_base.commit()
-
-        return redirect(url_for('index'))
-
-    return redirect(url_for('upload_file'))
-
-
-@app.route("/manageVideo", methods=['GET', 'POST'])
-def manageVideo():
-    user = session.get('user')
-    languageList = getLanguagesList()
-    records = getrecords()
+def getLanguageTarget(filename):
+    """List language variants that already have a translated .vtt on disk."""
     targets = []
-
-    for record in records:
-        if user == record['username']:
-            targets.append(record)
-
-    if not targets:
-        flash("There are currently no videos uploaded!")
-        return render_template('manageVideo.html', pathSrc=app.config['UPLOAD_SRC'], pathUser=app.config['UPLOAD_USER'],
-                               user=user)
-
-    if request.method == 'POST':
-        filename = request.form.get('filename')
-        for target in targets:
-            if filename == target['filename']:
-                subtitle = openSubtitleFile(filename)
-                return render_template('videoInfo.html', pathSrc=app.config['UPLOAD_SRC'],
-                                       pathUser=app.config['UPLOAD_USER'], pathVideos=app.config['UPLOAD_VIDEOS'],
-                                       pathSubtitles=app.config['UPLOAD_SUBTITLES'], filename=filename,
-                                       title=target['title'], subtitle=subtitle, messages=target['summarize'],
-                                       date=target['date'], languageList=languageList, user=user, web='edit')
-
-    return render_template('manageVideo.html', pathSrc=app.config['UPLOAD_SRC'], pathUser=app.config['UPLOAD_USER'],
-                           pathImages=app.config['UPLOAD_IMAGES'], targets=targets[::-1], user=user)
+    for lang in getLanguagesList():
+        if os.path.exists(subtitle_path(filename + "_" + lang)):
+            targets.append(lang)
+    return targets
 
 
-@app.route("/edit", methods=['POST'])
-def edit():
-    user = session.get('user')
-    languageList = getLanguagesList()
+def unique_filename(stem):
+    base = re.sub(r"[^\w\u4e00-\u9fff-]+", "-", stem or "").strip("-_")[:60] or "video"
+    candidate = base
+    counter = 2
+    while (db.query_one("SELECT id FROM uploads WHERE filename = ?", (candidate,))
+           or os.path.exists(os.path.join(VIDEOS_DIR, candidate + ".mp4"))
+           or os.path.exists(subtitle_path(candidate))):
+        candidate = "%s-%d" % (base, counter)
+        counter += 1
+    return candidate
 
-    if request.method == 'POST':
-        title = request.form.get('title')
-        subtitle = request.form.get('subtitle')
-        filename = request.form.get('filename')
-        messages = request.form.get('summarize')
-        date = request.form.get('date')
-        web = request.form.get('web')
 
-        if not title:
-            flash('Please fill in the title!')
-            return render_template('videoInfo.html', pathSrc=app.config['UPLOAD_SRC'],
-                                   pathUser=app.config['UPLOAD_USER'], pathVideos=app.config['UPLOAD_VIDEOS'],
-                                   pathSubtitles=app.config['UPLOAD_SUBTITLES'], filename=filename, subtitle=subtitle,
-                                   messages=messages, date=date, languageList=languageList, user=user, web=web)
+def generateSubtitle(filename, model, language_code):
+    """Run converter/transcribe.py (faster-whisper) as a subprocess."""
+    wav = os.path.join(AUDIOS_DIR, filename + ".wav")
+    script = os.path.join(BASE_DIR, "converter", "transcribe.py")
+    cmd = [sys.executable, script, wav, "--model", model,
+           "--language", language_code or "auto", "--output_dir", SUBTITLES_DIR]
+    result = subprocess.run(cmd, cwd=BASE_DIR, text=True, capture_output=True)
+    if result.returncode != 0:
+        lines = (result.stderr or result.stdout or "unknown error").strip().splitlines()
+        raise RuntimeError("Transcription failed: " + (lines[-1] if lines else "unknown error"))
+    if not os.path.isfile(subtitle_path(filename)):
+        raise RuntimeError("Transcription failed: no subtitle file was produced.")
 
+
+def process_video(filename, raw_path, title, video_language, model, summary_lang,
+                  source="upload", source_url=""):
+    """Convert to mp4, make a thumbnail, extract wav, transcribe, summarize.
+
+    Returns an AI warning string ('' when the summary was generated fine).
+    """
+    mp4_path = os.path.join(VIDEOS_DIR, filename + ".mp4")
+    convert_to_mp4(raw_path, mp4_path)
+    if (os.path.abspath(raw_path) != os.path.abspath(mp4_path)
+            and os.path.exists(raw_path)):
+        os.remove(raw_path)
+    try:
+        extract_thumbnail(mp4_path, os.path.join(IMAGES_DIR, filename + ".png"))
+    except ConversionError:
+        pass  # the thumbnail is optional
+    duration = get_duration(mp4_path)
+    convert_to_wav(mp4_path, os.path.join(AUDIOS_DIR, filename + ".wav"))
+    language_code = dict(VIDEO_LANGUAGES).get(video_language)
+    generateSubtitle(filename, model, language_code)
+    subtitle = read_subtitle(filename)
+    summary, ai_error = "", ""
+    try:
+        if subtitle.strip():
+            summary = ai.summarize(subtitle, title, summary_lang)
+    except ai.AIError as exc:
+        ai_error = str(exc)
+    db.execute(
+        "INSERT INTO uploads (filename, title, username, date, model, language, "
+        " duration, summarize, summary_lang, source, source_url) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+        (filename, title, session.get("user") or "", now_str(), model,
+         video_language, duration, summary, summary_lang, source, source_url or ""),
+    )
+    return ai_error
+
+
+def login_required(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if not session.get("user"):
+            flash("Please log in first.", "error")
+            return redirect(url_for("login"))
+        return view(*args, **kwargs)
+    return wrapped
+
+
+def owned_record(filename):
+    """Fetch an upload record and ensure the logged-in user owns it."""
+    record = db.query_one("SELECT * FROM uploads WHERE filename = ?", (filename,))
+    if not record:
+        abort(404)
+    if record.get("username") != session.get("user"):
+        abort(403)
+    return record
+
+
+def valid_image_blob(blob):
+    try:
+        with Image.open(io.BytesIO(blob)) as img:
+            img.verify()
+        return True
+    except Exception:
+        return False
+
+
+# ---------------------------------------------------------------- pages
+
+@app.route("/", methods=["GET", "POST"])
+def index():
+    user = session.get("user")
+    search = (request.values.get("searchBox") or "").strip()
+    if search:
+        like = "%" + search + "%"
+        records = db.query(
+            "SELECT * FROM uploads WHERE title LIKE ? OR summarize LIKE ? "
+            "ORDER BY id DESC", (like, like))
+    else:
+        records = db.query("SELECT * FROM uploads ORDER BY id DESC")
+    return render_template("index.html", user=user, records=records, search=search)
+
+
+@app.route("/register", methods=["GET", "POST"])
+def register():
+    if request.method == "GET":
+        return render_template("register.html", user=session.get("user"),
+                               username="", email="")
+    username = (request.form.get("username") or "").strip()
+    email = (request.form.get("email") or "").strip()
+    password = request.form.get("password") or ""
+    repassword = request.form.get("repassword") or ""
+    error = None
+    if not re.fullmatch(r"[\w.-]{3,32}", username):
+        error = "Username must be 3-32 characters (letters, digits, _ . -)."
+    elif not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+        error = "Please enter a valid email address."
+    elif len(password) < 6:
+        error = "Password must be at least 6 characters."
+    elif password != repassword:
+        error = "The two passwords do not match."
+    elif db.query_one("SELECT id FROM users WHERE username = ?", (username,)):
+        error = "This username is already taken."
+    if error:
+        flash(error, "error")
+        return render_template("register.html", user=session.get("user"),
+                               username=username, email=email)
+    db.execute(
+        "INSERT INTO users (username, email, password_hash, created_at) VALUES (?,?,?,?)",
+        (username, email, generate_password_hash(password), now_str()),
+    )
+    flash("Registration successful. Please log in.")
+    return redirect(url_for("login"))
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    if request.method == "GET":
+        return render_template("login.html", user=session.get("user"), username="")
+    username = (request.form.get("username") or "").strip()
+    password = request.form.get("password") or ""
+    row = db.query_one("SELECT * FROM users WHERE username = ?", (username,))
+    if not row or not check_password_hash(row["password_hash"], password):
+        flash("Invalid username or password.", "error")
+        return render_template("login.html", user=session.get("user"), username=username)
+    session["user"] = username
+    flash("Welcome back, " + username + "!")
+    return redirect(url_for("index"))
+
+
+@app.route("/logout", methods=["POST"])
+def logout():
+    session.pop("user", None)
+    flash("You have been logged out.")
+    return redirect(url_for("index"))
+
+
+@app.route("/avatar/<username>")
+def avatar(username):
+    """Serve the uploaded avatar, or a generated SVG initial when missing."""
+    if not re.fullmatch(r"[\w.-]{1,64}", username):
+        abort(404)
+    path = os.path.join(USER_DIR, username + ".png")
+    if os.path.isfile(path):
+        return send_file(path)
+    palette = ["#fb7299", "#00a1d6", "#7bd88f", "#ffd166", "#c084fc", "#60a5fa"]
+    color = palette[sum(map(ord, username)) % len(palette)]
+    letter = (username[:1] or "?").upper().replace("<", "").replace("&", "")
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96">'
+        f'<rect width="96" height="96" rx="48" fill="{color}"/>'
+        f'<text x="48" y="62" font-family="Arial, sans-serif" font-size="42" '
+        f'fill="#ffffff" text-anchor="middle">{letter}</text></svg>'
+    )
+    return Response(svg, mimetype="image/svg+xml")
+
+
+@app.route("/profile", methods=["GET", "POST"])
+@login_required
+def profile():
+    username = session["user"]
+    if request.method == "POST":
+        data = request.get_json(silent=True) or {}
+        data_url = data.get("image") or request.form.get("croppedImage") or ""
+        if ";base64," in data_url:
+            data_url = data_url.split(";base64,", 1)[1]
+        try:
+            raw = base64.b64decode(data_url)
+            img = Image.open(io.BytesIO(raw)).convert("RGB")
+            img.thumbnail((256, 256))
+            img.save(os.path.join(USER_DIR, username + ".png"), "PNG")
+        except Exception:
+            return jsonify({"error": "Invalid image data."}), 400
+        return jsonify({"ok": True})
+    info = db.query_one(
+        "SELECT username, email, created_at FROM users WHERE username = ?",
+        (username,)) or {}
+    video_count = len(db.query(
+        "SELECT id FROM uploads WHERE username = ?", (username,)))
+    comment_count = len(db.query(
+        "SELECT id FROM comments WHERE username = ?", (username,)))
+    return render_template("profile.html", user=username, info=info,
+                           videoCount=video_count, commentCount=comment_count)
+
+
+@app.route("/upload", methods=["GET", "POST"])
+@login_required
+def upload():
+    if request.method == "GET":
+        return render_template("upload.html", user=session.get("user"),
+                               videoLanguages=VIDEO_LANGUAGES, modelList=modelList,
+                               summaryLanguages=getLanguagesList())
+    file = request.files.get("video")
+    if not file or not file.filename:
+        flash("Please choose a video file.", "error")
+        return redirect(url_for("upload"))
+    ext = os.path.splitext(file.filename)[1].lower()
+    if ext not in ALLOWED_VIDEO_EXTS:
+        flash("Unsupported video format: " + ext, "error")
+        return redirect(url_for("upload"))
+    title = (request.form.get("title") or "").strip() or \
+        os.path.splitext(os.path.basename(file.filename))[0]
+    video_language = request.form.get("videoLanguage", "Auto-Detect")
+    if video_language not in dict(VIDEO_LANGUAGES):
+        video_language = "Auto-Detect"
+    model = request.form.get("model", "small")
+    if model not in modelList:
+        model = "small"
+    summary_lang = request.form.get("summaryLanguage", "English")
+    filename = unique_filename(os.path.splitext(os.path.basename(file.filename))[0])
+    raw_path = os.path.join(VIDEOS_DIR, filename + "_raw" + ext)
+    try:
+        file.save(raw_path)
+        ai_error = process_video(filename, raw_path, title, video_language,
+                                 model, summary_lang, source="upload")
+    except (ConversionError, RuntimeError) as exc:
+        for leftover in (raw_path, os.path.join(VIDEOS_DIR, filename + ".mp4")):
+            if os.path.exists(leftover):
+                try:
+                    os.remove(leftover)
+                except OSError:
+                    pass
+        flash("Processing failed: " + str(exc), "error")
+        return redirect(url_for("upload"))
+    flash("Video processed successfully.")
+    if ai_error:
+        flash("AI summary failed: " + ai_error, "error")
+    return redirect(url_for("player", filename=filename))
+
+
+@app.route("/youtube", methods=["GET", "POST"])
+@login_required
+def youtube():
+    if request.method == "GET":
+        return render_template("youtube.html", user=session.get("user"),
+                               videoLanguages=VIDEO_LANGUAGES, modelList=modelList,
+                               summaryLanguages=getLanguagesList())
+    url = (request.form.get("url") or "").strip()
+    if not url:
+        flash("Please paste a YouTube URL.", "error")
+        return redirect(url_for("youtube"))
+    video_language = request.form.get("videoLanguage", "Auto-Detect")
+    if video_language not in dict(VIDEO_LANGUAGES):
+        video_language = "Auto-Detect"
+    model = request.form.get("model", "small")
+    if model not in modelList:
+        model = "small"
+    summary_lang = request.form.get("summaryLanguage", "English")
+    try:
+        import yt_dlp
+    except ImportError:
+        flash("yt-dlp is not installed. Run: pip install -r requirements.txt", "error")
+        return redirect(url_for("youtube"))
+    filename, raw_path = "", ""
+    try:
+        with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True,
+                               "noplaylist": True}) as ydl:
+            info = ydl.extract_info(url, download=False)
+        video_id = re.sub(r"[^\w-]", "", str(info.get("id") or "")) or uuid.uuid4().hex[:8]
+        filename = unique_filename("yt-" + video_id)
+        opts = {
+            "format": "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/b",
+            "outtmpl": os.path.join(VIDEOS_DIR, filename + "_raw.%(ext)s"),
+            "noplaylist": True, "quiet": True, "no_warnings": True,
+            "merge_output_format": "mp4",
+            "postprocessors": [{"key": "FFmpegVideoRemuxer",
+                                "preferedformat": "mp4"}],
+        }
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(url, download=True)
+        raw_path = os.path.join(VIDEOS_DIR, filename + "_raw.mp4")
+        if not os.path.exists(raw_path):
+            candidates = [f for f in os.listdir(VIDEOS_DIR)
+                          if f.startswith(filename + "_raw.")]
+            if not candidates:
+                raise RuntimeError("Downloaded file not found.")
+            raw_path = os.path.join(VIDEOS_DIR, candidates[0])
+        title = (request.form.get("title") or "").strip() or \
+            info.get("title") or filename
+        ai_error = process_video(filename, raw_path, title, video_language,
+                                 model, summary_lang, source="youtube",
+                                 source_url=url)
+    except Exception as exc:  # yt-dlp raises many error types
+        for leftover in (raw_path, os.path.join(VIDEOS_DIR, filename + ".mp4")):
+            if filename and leftover and os.path.exists(leftover):
+                try:
+                    os.remove(leftover)
+                except OSError:
+                    pass
+        flash("YouTube download failed: " + str(exc), "error")
+        return redirect(url_for("youtube"))
+    flash("Video processed successfully.")
+    if ai_error:
+        flash("AI summary failed: " + ai_error, "error")
+    return redirect(url_for("player", filename=filename))
+
+
+@app.route("/manageVideo", methods=["GET", "POST"])
+@login_required
+def manage_video():
+    if request.method == "POST":  # "Edit" button -> video info editor
+        filename = request.form.get("filename", "")
+        record = owned_record(filename)
+        return render_template("videoInfo.html", user=session.get("user"),
+                               targets=record, subtitle=read_subtitle(filename),
+                               summaryLanguages=getLanguagesList())
+    targets = db.query("SELECT * FROM uploads WHERE username = ? ORDER BY id DESC",
+                       (session.get("user"),))
+    return render_template("manageVideo.html", user=session.get("user"),
+                           targets=targets)
+
+
+@app.route("/videoInfo", methods=["POST"])
+@login_required
+def video_info():
+    filename = request.form.get("filename", "")
+    owned_record(filename)
+    title = (request.form.get("title") or "").strip()
+    subtitle = request.form.get("subtitle")
+    summarize = request.form.get("summarize")
+    summary_lang = request.form.get("summaryLanguage") or None
+    if title:
+        db.execute("UPDATE uploads SET title = ? WHERE filename = ?", (title, filename))
+    if subtitle is not None:
         setSubtitle(filename, subtitle)
-
-        record = {"username": user, "title": title, "filename": filename, "date": date, "summarize": messages}
-        record_json = json.dumps(record)
-        update_statement = '''
-            UPDATE uploads
-            SET info = ?
-            WHERE json_extract(info, "$.filename") = ?
-        '''
-        cursor.execute(update_statement, (record_json, filename))
-        data_base.commit()
-
-        return redirect(url_for('index'))
+    if summarize is not None:
+        db.execute("UPDATE uploads SET summarize = ? WHERE filename = ?",
+                   (summarize, filename))
+    if summary_lang:
+        db.execute("UPDATE uploads SET summary_lang = ? WHERE filename = ?",
+                   (summary_lang, filename))
+    flash("Changes saved.")
+    return redirect(url_for("manage_video"))
 
 
-@app.route("/addSubtitle", methods=['POST'])
-def addSubtitle():
-    user = session.get('user')
-    filename = request.form.get('filename')
-    subtitle = request.form.get('subtitle')
-    languageList = getLanguagesList()
-    records = getrecords()
-    languageTarget = getLanguageTarget(filename)
-
-    for record in records:
-        if filename == record['filename']:
-            return render_template('addSubtitle.html', pathSrc=app.config['UPLOAD_SRC'],
-                                   pathUser=app.config['UPLOAD_USER'], pathVideos=app.config['UPLOAD_VIDEOS'],
-                                   pathSubtitles=app.config['UPLOAD_SUBTITLES'], filename=filename,
-                                   title=record['title'], subtitle=subtitle, languageList=languageList,
-                                   languageTarget=languageTarget, user=user)
-
-
-@app.route("/selectSubLang", methods=['POST'])
-def selectSubLang():
-    user = session.get('user')
-    filename = request.form.get('filename')
-    title = request.form.get('title')
-    subtitle = request.form.get('subtitle')
-    oldSubLang = request.form.get('oldSubLang')
-    subLang = request.form.get('subLang')
-    languageList = getLanguagesList()
-    languageTarget = getLanguageTarget(filename)
-
-    if subLang and oldSubLang:
-        setSubtitle(filename + "_" + oldSubLang, subtitle)
-    elif not subLang:
-        flash('Select subtitle language!')
-        return render_template('addSubtitle.html', pathSrc=app.config['UPLOAD_SRC'],
-                               pathUser=app.config['UPLOAD_USER'], pathVideos=app.config['UPLOAD_VIDEOS'],
-                               pathSubtitles=app.config['UPLOAD_SUBTITLES'], filename=filename, title=title,
-                               languageList=languageList, languageTarget=languageTarget, user=user)
-
-    for list in languageTarget:
-        if subLang == list:
-            subtitle = openSubtitleFile(filename + "_" + subLang)
-            return render_template('addSubtitle.html', pathSrc=app.config['UPLOAD_SRC'],
-                                   pathUser=app.config['UPLOAD_USER'], pathVideos=app.config['UPLOAD_VIDEOS'],
-                                   pathSubtitles=app.config['UPLOAD_SUBTITLES'], filename=filename, title=title,
-                                   subtitle=subtitle, subLang=subLang, languageList=languageList,
-                                   languageTarget=languageTarget, user=user)
-
-    # Open prompt txt
-    with open("static/subtitlePrompt.txt", 'r') as f:
-        prompt = f.read()
-
-    subtitle = openSubtitleFile(filename)
-    messages = ""
-    input_text = (prompt + "The language in which you generate results must be " + subLang + ". "
-                  + "You can only answer the results. "
-                  + "The following content is the .VTT file:\n" + subtitle)
-
-    # Provider(ChatBase, ChatForAi, ChatgptAi, FakeGpt, Hashnode, DeepInfra)
-    response = g4f.ChatCompletion.create(model='gpt-3.5-turbo', provider=g4f.Provider.ChatgptAi,
-                                         messages=[{"role": "user", "content": input_text}],
-                                         stream=g4f.Provider.ChatgptAi.supports_stream)
-
-    for message in response:
-        messages += message
-        print(message, flush=True, end='')
-
-    setSubtitle(filename + "_" + subLang, messages)
-
-    languageTarget = getLanguageTarget(filename)
-
-    return render_template('addSubtitle.html', pathSrc=app.config['UPLOAD_SRC'], pathUser=app.config['UPLOAD_USER'],
-                           pathVideos=app.config['UPLOAD_VIDEOS'], pathSubtitles=app.config['UPLOAD_SUBTITLES'],
-                           filename=filename, title=title, subtitle=messages, subLang=subLang,
-                           languageList=languageList, languageTarget=languageTarget, user=user)
+@app.route("/resummarize", methods=["POST"])
+@login_required
+def resummarize():
+    filename = request.form.get("filename", "")
+    record = owned_record(filename)
+    title = (request.form.get("title") or record["title"]).strip() or record["title"]
+    summary_lang = request.form.get("summaryLanguage", "English")
+    subtitle = request.form.get("subtitle") or read_subtitle(filename)
+    try:
+        summary = ai.summarize(subtitle, title, summary_lang)
+        db.execute("UPDATE uploads SET summarize = ?, summary_lang = ? "
+                   "WHERE filename = ?", (summary, summary_lang, filename))
+        flash("Summary regenerated.")
+    except ai.AIError as exc:
+        flash("AI error: " + str(exc), "error")
+    record = db.query_one("SELECT * FROM uploads WHERE filename = ?", (filename,))
+    return render_template("videoInfo.html", user=session.get("user"),
+                           targets=record, subtitle=subtitle,
+                           summaryLanguages=getLanguagesList())
 
 
-@app.route("/refreshSubtitle", methods=['POST'])
-def refreshSubtitle():
-    user = session.get('user')
-    languageList = getLanguagesList()
-
-    if request.method == 'POST':
-        filename = request.form.get('filename')
-        title = request.form.get('title')
-        subtitle = request.form.get('subtitle')
-        subLang = request.form.get('subLang')
-        languageTarget = getLanguageTarget(filename)
-
-        if subLang:
-            setSubtitle(filename + "_" + subLang, subtitle)
-        else:
-            flash('Select subtitle language!')
-
-        return render_template('addSubtitle.html', pathSrc=app.config['UPLOAD_SRC'],
-                               pathUser=app.config['UPLOAD_USER'], pathVideos=app.config['UPLOAD_VIDEOS'],
-                               pathSubtitles=app.config['UPLOAD_SUBTITLES'], filename=filename,
-                               title=title, subtitle=subtitle, subLang=subLang, languageList=languageList,
-                               languageTarget=languageTarget, user=user)
+@app.route("/addSubtitle", methods=["GET", "POST"])
+@login_required
+def add_subtitle():
+    filename = request.values.get("filename", "")
+    record = owned_record(filename)
+    subtitle = request.form.get("subtitle") or read_subtitle(filename)
+    return render_template("addSubtitle.html", user=session.get("user"),
+                           filename=filename, title=record["title"],
+                           subtitle=subtitle,
+                           subLang=request.form.get("subLang", ""),
+                           languageList=getLanguagesList(),
+                           languageTarget=getLanguageTarget(filename))
 
 
-@app.route("/addSub", methods=['POST'])
-def addSub():
-    if request.method == 'POST':
-        filename = request.form.get('filename')
-        subtitle = request.form.get('subtitle')
-        subLang = request.form.get('subLang')
+@app.route("/refreshSubtitle", methods=["POST"])
+@login_required
+def refresh_subtitle():
+    filename = request.form.get("filename", "")
+    record = owned_record(filename)
+    title = request.form.get("title") or record["title"]
+    subtitle = request.form.get("subtitle") or read_subtitle(filename)
+    subLang = (request.form.get("subLang") or "").strip()
+    if not subLang:
+        flash("Select a subtitle language first!", "error")
+    else:
+        try:
+            translated = ai.translate_vtt(subtitle, subLang)
+            setSubtitle(filename + "_" + subLang, translated)
+            subtitle = translated
+            flash("Translated subtitle saved (" + subLang + ").")
+        except ai.AIError as exc:
+            flash("AI error: " + str(exc), "error")
+    return render_template("addSubtitle.html", user=session.get("user"),
+                           filename=filename, title=title, subtitle=subtitle,
+                           subLang=subLang, languageList=getLanguagesList(),
+                           languageTarget=getLanguageTarget(filename))
 
-        if subLang:
-            setSubtitle(filename + "_" + subLang, subtitle)
 
-        return redirect(url_for('manageVideo'))
+@app.route("/addSub", methods=["POST"])
+@login_required
+def add_sub():
+    filename = request.form.get("filename", "")
+    owned_record(filename)
+    subtitle = request.form.get("subtitle") or ""
+    subLang = (request.form.get("subLang") or "").strip()
+    if subLang:
+        setSubtitle(filename + "_" + subLang, subtitle)
+    else:
+        flash("Select subtitle language!", "error")
+    return redirect(url_for("manage_video"))
 
 
-@app.route("/delete", methods=['POST'])
+@app.route("/delete", methods=["POST"])
+@login_required
 def delete():
-    filename = request.form.get('filename')
-    delete_statement = 'DELETE FROM uploads WHERE json_extract(info, "$.filename") = ?'
-    cursor.execute(delete_statement, (filename,))
-    data_base.commit()
-
-    files = os.listdir(app.config['UPLOAD_SUBTITLES'])
-
-    # 遍历并删除包含 "mikumiku" 的文件
-    for file in files:
-        if filename in file:
-            file_path = os.path.join(app.config['UPLOAD_SUBTITLES'], file)
+    filename = request.form.get("filename", "")
+    owned_record(filename)
+    db.execute("DELETE FROM uploads WHERE filename = ?", (filename,))
+    for path in (os.path.join(VIDEOS_DIR, filename + ".mp4"),
+                 os.path.join(IMAGES_DIR, filename + ".png"),
+                 os.path.join(AUDIOS_DIR, filename + ".wav")):
+        if os.path.isfile(path):
             try:
-                if os.path.isfile(file_path):
-                    os.remove(file_path)
-                    print(f"{file} 已删除")
-                else:
-                    print(f"{file} 不是文件")
-            except Exception as e:
-                print(f"删除 {file} 时发生错误: {e}")
+                os.remove(path)
+            except OSError:
+                pass
+    for fname in os.listdir(SUBTITLES_DIR):
+        if fname == filename + ".vtt" or fname.startswith(filename + "_"):
+            try:
+                os.remove(os.path.join(SUBTITLES_DIR, fname))
+            except OSError:
+                pass
+    for comment in db.query("SELECT image FROM comments WHERE filename = ?",
+                            (filename,)):
+        if comment.get("image"):
+            image_file = os.path.join(STATIC_DIR, comment["image"])
+            if os.path.isfile(image_file):
+                try:
+                    os.remove(image_file)
+                except OSError:
+                    pass
+    db.execute("DELETE FROM comments WHERE filename = ?", (filename,))
+    db.execute("DELETE FROM danmaku WHERE filename = ?", (filename,))
+    flash("Video deleted.")
+    return redirect(url_for("manage_video"))
 
-    return redirect(url_for('manageVideo'))
 
-
-# In[7]:
-
-@app.route("/player/<filename>", methods=['GET'])
+@app.route("/player/<filename>", methods=["GET"])
 def player(filename):
-    user = session.get('user')
-    pathVideo = "../" + app.config['UPLOAD_VIDEOS'] + "/" + filename + ".mp4"
-    pathSubtitle = "../" + app.config['UPLOAD_SUBTITLES'] + "/" + filename
-    target = []
-    records = getrecords()
-
-    for record in records:
-        if filename == record['filename']:
-            target.append(record)
-
-    # If target not null，get first node
-    targets = target[0] if target else None
-
-    languageTarget = getLanguageTarget(filename)
-
-    return render_template('player.html', pathSrc=app.config['UPLOAD_SRC'], pathUser=app.config['UPLOAD_USER'],
-                           pathImages=app.config['UPLOAD_IMAGES'], pathVideo=pathVideo, pathSubtitle=pathSubtitle,
-                           targets=targets, records=records[::-1], languageList=languageTarget, user=user)
+    record = db.query_one("SELECT * FROM uploads WHERE filename = ?", (filename,))
+    if not record:
+        abort(404)
+    records = db.query(
+        "SELECT * FROM uploads WHERE filename != ? ORDER BY id DESC LIMIT 12",
+        (filename,))
+    comments = db.query(
+        "SELECT * FROM comments WHERE filename = ? ORDER BY id DESC", (filename,))
+    return render_template("player.html", user=session.get("user"),
+                           targets=record, records=records, filename=filename,
+                           languageList=getLanguageTarget(filename),
+                           comments=comments,
+                           danmakuColors=DANMAKU_COLORS)
 
 
-# In[8]:
+# ------------------------------------------------------------ APIs
 
-if __name__ == '__main__':
-    app.run(host='0.0.0.0', port=5000, debug=True)
+@app.route("/api/danmaku/<filename>", methods=["GET", "POST"])
+def api_danmaku(filename):
+    if request.method == "GET":
+        rows = db.query(
+            "SELECT id, username, content, color, time, created_at FROM danmaku "
+            "WHERE filename = ? ORDER BY time ASC, id ASC", (filename,))
+        return jsonify(rows)
+    user = session.get("user")
+    if not user:
+        return jsonify({"error": "Please log in to send danmaku."}), 401
+    data = request.get_json(silent=True) or {}
+    content = str(data.get("content") or "").strip()
+    if not content:
+        return jsonify({"error": "Danmaku text is empty."}), 400
+    content = content[:100]
+    color = str(data.get("color") or "#ffffff")
+    if not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+        color = "#ffffff"
+    try:
+        time_point = max(0.0, float(data.get("time", 0)))
+    except (TypeError, ValueError):
+        time_point = 0.0
+    created = now_str()
+    new_id = db.execute(
+        "INSERT INTO danmaku (filename, username, content, color, time, created_at) "
+        "VALUES (?,?,?,?,?,?)",
+        (filename, user, content, color, time_point, created),
+    )
+    return jsonify({"id": new_id, "username": user, "content": content,
+                    "color": color, "time": time_point, "created_at": created})
+
+
+@app.route("/api/comments/<filename>", methods=["GET", "POST"])
+def api_comments(filename):
+    if request.method == "GET":
+        rows = db.query(
+            "SELECT * FROM comments WHERE filename = ? ORDER BY id DESC",
+            (filename,))
+        return jsonify(rows)
+    user = session.get("user")
+    if not user:
+        return jsonify({"error": "Please log in to comment."}), 401
+    content = (request.form.get("content") or "").strip()[:500]
+    image_rel = None
+    file = request.files.get("image")
+    if file and file.filename:
+        ext = os.path.splitext(file.filename)[1].lower()
+        if ext not in ALLOWED_IMAGE_EXTS:
+            return jsonify({"error": "Only PNG, JPG, GIF or WebP images are allowed."}), 400
+        blob = file.read()
+        if len(blob) > MAX_COMMENT_IMAGE_BYTES:
+            return jsonify({"error": "Image is too large (max 8 MB)."}), 400
+        if blob and not valid_image_blob(blob):
+            return jsonify({"error": "The uploaded file is not a valid image."}), 400
+        if blob:
+            name = uuid.uuid4().hex + ext
+            with open(os.path.join(COMMENTS_DIR, name), "wb") as out:
+                out.write(blob)
+            image_rel = "uploads/comments/" + name
+    if not content and not image_rel:
+        return jsonify({"error": "Comment is empty."}), 400
+    created = now_str()
+    new_id = db.execute(
+        "INSERT INTO comments (filename, username, content, image, created_at) "
+        "VALUES (?,?,?,?,?)",
+        (filename, user, content, image_rel, created))
+    return jsonify({"id": new_id, "filename": filename, "username": user,
+                    "content": content, "image": image_rel, "created_at": created})
+
+
+@app.route("/api/comments/<filename>/<int:comment_id>/delete", methods=["POST"])
+def api_comment_delete(filename, comment_id):
+    user = session.get("user")
+    if not user:
+        return jsonify({"error": "Please log in first."}), 401
+    row = db.query_one("SELECT * FROM comments WHERE id = ? AND filename = ?",
+                       (comment_id, filename))
+    if not row:
+        return jsonify({"error": "Comment not found."}), 404
+    if row["username"] != user:
+        return jsonify({"error": "You can only delete your own comments."}), 403
+    if row.get("image"):
+        image_file = os.path.join(STATIC_DIR, row["image"])
+        if os.path.isfile(image_file):
+            try:
+                os.remove(image_file)
+            except OSError:
+                pass
+    db.execute("DELETE FROM comments WHERE id = ?", (comment_id,))
+    return jsonify({"ok": True})
+
+
+@app.route("/api/ask/<filename>", methods=["POST"])
+def api_ask(filename):
+    data = request.get_json(silent=True) or {}
+    question = str(data.get("question") or "").strip()[:500]
+    if not question:
+        return jsonify({"error": "Question is empty."}), 400
+    subtitle = read_subtitle(filename)
+    if not subtitle.strip():
+        return jsonify({"error": "This video has no subtitle to answer from yet."}), 400
+    try:
+        answer = ai.ask(subtitle, question)
+    except ai.AIError as exc:
+        return jsonify({"error": str(exc)}), 502
+    return jsonify({"answer": answer})
+
+
+if __name__ == "__main__":
+    debug = os.environ.get("FLASK_DEBUG", "1") == "1"
+    app.run(host="0.0.0.0", port=5000, debug=debug)

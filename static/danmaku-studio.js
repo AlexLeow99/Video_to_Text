@@ -74,12 +74,11 @@
     var previewFrame = 0;
     var videoPreviewEl = null;
     var previewAnchor = 0;
-    var previewJustStoppedAt = 0;
-    var timeFieldGuardAt = 0;
     var sendTime = 0;
     var previousFocus = null;
     var activeTab = 'visual';
     var editPreviewSuppressed = false;
+    var skipTimeCommit = false;
     var dragging = false;
     var dragPointerId = null;
     var dragX = 0;
@@ -383,7 +382,6 @@
         removeVideoPreview();
         if (!previewing) return;
         previewing = false;
-        previewJustStoppedAt = performance.now();
         if (video && !video.paused) {
             try { video.pause(); } catch (err) {}
         }
@@ -470,20 +468,12 @@
         previewFrame = requestAnimationFrame(tick);
     }
 
-    function syncTimeFromPlayhead(event) {
-        if (studio.hidden || previewing || !sendTimeInput || !video) return;
-        if (document.activeElement === sendTimeInput) return;
-        var now = performance.now();
-        if (event && event.type === 'timeupdate' && previewJustStoppedAt && now - previewJustStoppedAt < 450) return;
-        if (timeFieldGuardAt && now - timeFieldGuardAt < 600) return;
-        var t = round(Number(video.currentTime) || 0, 3);
-        if (Math.abs(t - sendTime) < 0.0005) return;
-        sendTime = t;
-        sendTimeInput.value = fmtTimeMs(t);
-        sendTimeInput.removeAttribute('aria-invalid');
-    }
     function commitTimeInput() {
         if (!sendTimeInput) return true;
+        if (skipTimeCommit) {
+            skipTimeCommit = false;
+            return true;
+        }
         var value = parseTimeInput(sendTimeInput.value);
         if (!timeIsAllowed(value)) {
             showTimeError();
@@ -494,7 +484,6 @@
             try { video.pause(); } catch (err) {}
         }
         setTimeInputValue(value);
-        timeFieldGuardAt = performance.now();
         if (video && Math.abs((Number(video.currentTime) || 0) - sendTime) > 0.0005) {
             try { video.currentTime = sendTime; } catch (err) {}
         }
@@ -510,7 +499,6 @@
             try { video.pause(); } catch (err) {}
         }
         setTimeInputValue(round(Number(video.currentTime) || 0, 3));
-        timeFieldGuardAt = performance.now();
         setStatus('', '');
         editPreviewSuppressed = false;
         if (activeTab === 'visual') renderStudioPreview();
@@ -702,10 +690,14 @@
             }
         });
     }
-    if (sendTimeNowBtn) sendTimeNowBtn.addEventListener('click', captureCurrentTime);
-    if (video) {
-        video.addEventListener('timeupdate', syncTimeFromPlayhead);
-        video.addEventListener('seeked', syncTimeFromPlayhead);
+    if (sendTimeNowBtn) {
+        // Clicking Current time blurs the time field first. Do not let that
+        // blur commit the old typed time (and seek the video back) before we
+        // capture the actual current playhead.
+        sendTimeNowBtn.addEventListener('pointerdown', function () { skipTimeCommit = true; });
+        sendTimeNowBtn.addEventListener('pointerup', function () { skipTimeCommit = false; });
+        sendTimeNowBtn.addEventListener('pointercancel', function () { skipTimeCommit = false; });
+        sendTimeNowBtn.addEventListener('click', function () { skipTimeCommit = false; captureCurrentTime(); });
     }
 
     /* Drag directly on the stage. Stored values are ratios, never pixels. */

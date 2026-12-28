@@ -50,7 +50,9 @@ func (s *server) handlePlayer(w http.ResponseWriter, r *http.Request) {
 		log.Printf("load reactions %s: %v", filename, err)
 	}
 	related, _ := store.RelatedUploads(filename, 12)
-	comments, _ := store.ListComments(filename)
+	comments, _ := store.ListCommentsFor(filename, viewer)
+	decorateComments(comments, viewer, record.Username)
+	commentCount := store.CountComments(filename)
 	subtitle := readSubtitle(filename)
 	hasTranscript := ai.HasTranscript(subtitle)
 	showSummary := hasTranscript && (strings.TrimSpace(record.Summarize) != "" || strings.TrimSpace(record.Error) != "")
@@ -60,6 +62,7 @@ func (s *server) handlePlayer(w http.ResponseWriter, r *http.Request) {
 		"records":       related,
 		"languageList":  languageTargets(filename),
 		"comments":      comments,
+		"commentCount":  commentCount,
 		"danmakuColors": config.DanmakuColors,
 		"reaction":      reaction,
 		"hasTranscript": hasTranscript,

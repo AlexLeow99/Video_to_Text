@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"sort"
 
 	_ "modernc.org/sqlite"
 
@@ -48,12 +49,21 @@ type User struct {
 
 // Comment mirrors one row of the `comments` table.
 type Comment struct {
-	ID        int64  `json:"id"`
-	Filename  string `json:"filename"`
-	Username  string `json:"username"`
-	Content   string `json:"content"`
-	Image     string `json:"image"`
-	CreatedAt string `json:"created_at"`
+	ID           int64     `json:"id"`
+	Filename     string    `json:"filename"`
+	Username     string    `json:"username"`
+	Content      string    `json:"content"`
+	Image        string    `json:"image"`
+	CreatedAt    string    `json:"created_at"`
+	ParentID     int64     `json:"parent_id"`
+	ReplyTo      string    `json:"reply_to"`
+	Pinned       bool      `json:"pinned"`
+	Likes        int       `json:"likes"`
+	Dislikes     int       `json:"dislikes"`
+	UserReaction int       `json:"user_reaction"`
+	CanPin       bool      `json:"can_pin"`
+	CanDelete    bool      `json:"can_delete"`
+	Replies      []Comment `json:"replies"`
 }
 
 // Danmaku mirrors one row of the `danmaku` table.
@@ -98,7 +108,16 @@ var schemaStatements = []string{
 	`CREATE TABLE IF NOT EXISTS comments (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		filename TEXT NOT NULL, username TEXT NOT NULL,
-		content TEXT, image TEXT, created_at TEXT NOT NULL)`,
+		content TEXT, image TEXT, created_at TEXT NOT NULL,
+		parent_id INTEGER NOT NULL DEFAULT 0,
+		reply_to TEXT NOT NULL DEFAULT '',
+		pinned INTEGER NOT NULL DEFAULT 0)`,
+	`CREATE TABLE IF NOT EXISTS comment_reactions (
+		comment_id INTEGER NOT NULL,
+		username TEXT NOT NULL,
+		value INTEGER NOT NULL CHECK(value IN (1, -1)),
+		created_at TEXT NOT NULL,
+		PRIMARY KEY (comment_id, username))`,
 	`CREATE TABLE IF NOT EXISTS danmaku (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		filename TEXT NOT NULL, username TEXT NOT NULL,
@@ -118,6 +137,7 @@ var schemaStatements = []string{
 	`CREATE INDEX IF NOT EXISTS idx_danmaku_filename ON danmaku(filename)`,
 	`CREATE INDEX IF NOT EXISTS idx_uploads_username ON uploads(username, id DESC)`,
 	`CREATE INDEX IF NOT EXISTS idx_comments_username ON comments(username)`,
+	`CREATE INDEX IF NOT EXISTS idx_comment_reactions_comment ON comment_reactions(comment_id)`,
 	`CREATE INDEX IF NOT EXISTS idx_danmaku_username ON danmaku(username)`,
 }
 
@@ -163,6 +183,16 @@ func ensureColumns() error {
 		{"display_name", "TEXT NOT NULL DEFAULT ''"},
 		{"bio", "TEXT NOT NULL DEFAULT ''"},
 	}); err != nil {
+		return err
+	}
+	if err := ensureTableColumns("comments", []columnDef{
+		{"parent_id", "INTEGER NOT NULL DEFAULT 0"},
+		{"reply_to", "TEXT NOT NULL DEFAULT ''"},
+		{"pinned", "INTEGER NOT NULL DEFAULT 0"},
+	}); err != nil {
+		return err
+	}
+	if _, err := db.Exec(`CREATE INDEX IF NOT EXISTS idx_comments_parent ON comments(filename, parent_id)`); err != nil {
 		return err
 	}
 	return ensureTableColumns("danmaku", []columnDef{
@@ -404,31 +434,124 @@ func CreateUser(username, email, passwordHash, createdAt string) error {
 
 // ------------------------------------------------------------- comments
 
-// ListComments returns a video's comments, newest first.
-func ListComments(filename string) ([]Comment, error) {
-	rows, err := db.Query(
-		`SELECT id, filename, COALESCE(username,''), COALESCE(content,''), COALESCE(image,''), COALESCE(created_at,'')
-		 FROM comments WHERE filename = ? ORDER BY id DESC`, filename)
+const commentCols = `id, COALESCE(filename,''), COALESCE(username,''), COALESCE(content,''),
+	COALESCE(image,''), COALESCE(created_at,''), COALESCE(parent_id,0), COALESCE(reply_to,''),
+	COALESCE(pinned,0)`
+
+func scanComment(row interface{ Scan(...any) error }) (*Comment, error) {
+	c := &Comment{Replies: []Comment{}}
+	var pinned int
+	err := row.Scan(&c.ID, &c.Filename, &c.Username, &c.Content, &c.Image,
+		&c.CreatedAt, &c.ParentID, &c.ReplyTo, &pinned)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	result := []Comment{}
+	c.Pinned = pinned != 0
+	return c, nil
+}
+
+// ListComments returns top-level comments with nested replies for a viewer.
+// The legacy one-argument form is kept for callers that do not need reactions.
+func ListComments(filename string) ([]Comment, error) {
+	return ListCommentsFor(filename, "")
+}
+
+// ListCommentsFor returns top-level comments (pinned first, newest next) with
+// one level of replies, reaction counts and the viewer's own reaction.
+func ListCommentsFor(filename, viewer string) ([]Comment, error) {
+	rows, err := db.Query(
+		`SELECT `+commentCols+` FROM comments WHERE filename = ?
+		 ORDER BY COALESCE(pinned,0) DESC, id DESC`, filename)
+	if err != nil {
+		return nil, err
+	}
+	all := []Comment{}
 	for rows.Next() {
-		var c Comment
-		if err := rows.Scan(&c.ID, &c.Filename, &c.Username, &c.Content, &c.Image, &c.CreatedAt); err != nil {
+		c, err := scanComment(rows)
+		if err != nil {
+			rows.Close()
 			return nil, err
 		}
-		result = append(result, c)
+		all = append(all, *c)
 	}
-	return result, rows.Err()
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if len(all) == 0 {
+		return all, nil
+	}
+	byID := make(map[int64]int, len(all))
+	for i := range all {
+		byID[all[i].ID] = i
+	}
+	// Reaction totals and the viewer's current vote for every comment.
+	reactionRows, err := db.Query(
+		`SELECT cr.comment_id,
+		        COALESCE(SUM(CASE WHEN cr.value = 1 THEN 1 ELSE 0 END), 0),
+		        COALESCE(SUM(CASE WHEN cr.value = -1 THEN 1 ELSE 0 END), 0),
+		        COALESCE(SUM(CASE WHEN cr.username = ? AND cr.value = 1 THEN 1 ELSE 0 END), 0),
+		        COALESCE(SUM(CASE WHEN cr.username = ? AND cr.value = -1 THEN 1 ELSE 0 END), 0)
+		   FROM comment_reactions cr
+		   JOIN comments c ON c.id = cr.comment_id
+		  WHERE c.filename = ?
+		  GROUP BY cr.comment_id`, viewer, viewer, filename)
+	if err == nil {
+		for reactionRows.Next() {
+			var commentID int64
+			var likes, dislikes, userLike, userDislike int
+			if reactionRows.Scan(&commentID, &likes, &dislikes, &userLike, &userDislike) != nil {
+				continue
+			}
+			if i, ok := byID[commentID]; ok {
+				all[i].Likes = likes
+				all[i].Dislikes = dislikes
+				if userLike > 0 {
+					all[i].UserReaction = 1
+				} else if userDislike > 0 {
+					all[i].UserReaction = -1
+				}
+			}
+		}
+		reactionRows.Close()
+	}
+	top := []Comment{}
+	replies := map[int64][]Comment{}
+	for i := range all {
+		c := &all[i]
+		if c.ParentID > 0 {
+			if pi, ok := byID[c.ParentID]; ok && all[pi].ParentID == 0 {
+				replies[c.ParentID] = append(replies[c.ParentID], *c)
+				continue
+			}
+			c.ParentID = 0
+		}
+		top = append(top, *c)
+	}
+	for i := range top {
+		list := replies[top[i].ID]
+		if len(list) == 0 {
+			top[i].Replies = []Comment{}
+			continue
+		}
+		sort.SliceStable(list, func(a, b int) bool { return list[a].ID < list[b].ID })
+		top[i].Replies = list
+	}
+	return top, nil
+}
+
+// CountComments counts every comment row (top-level comments and replies).
+func CountComments(filename string) int {
+	var n int
+	_ = db.QueryRow(`SELECT COUNT(*) FROM comments WHERE filename = ?`, filename).Scan(&n)
+	return n
 }
 
 // InsertComment stores a comment and fills its ID.
 func InsertComment(c *Comment) error {
 	result, err := db.Exec(
-		`INSERT INTO comments (filename, username, content, image, created_at) VALUES (?,?,?,?,?)`,
-		c.Filename, c.Username, c.Content, c.Image, c.CreatedAt)
+		`INSERT INTO comments (filename, username, content, image, created_at, parent_id, reply_to)
+		 VALUES (?,?,?,?,?,?,?)`,
+		c.Filename, c.Username, c.Content, c.Image, c.CreatedAt, c.ParentID, c.ReplyTo)
 	if err != nil {
 		return err
 	}
@@ -438,22 +561,136 @@ func InsertComment(c *Comment) error {
 
 // CommentByID fetches a comment scoped to its video or (nil, nil).
 func CommentByID(filename string, id int64) (*Comment, error) {
-	c := &Comment{}
-	err := db.QueryRow(
-		`SELECT id, filename, COALESCE(username,''), COALESCE(content,''), COALESCE(image,''), COALESCE(created_at,'')
-		 FROM comments WHERE id = ? AND filename = ?`, id, filename).
-		Scan(&c.ID, &c.Filename, &c.Username, &c.Content, &c.Image, &c.CreatedAt)
+	c, err := scanComment(db.QueryRow(
+		`SELECT `+commentCols+` FROM comments WHERE id = ? AND filename = ?`, id, filename))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
-	if err != nil {
-		return nil, err
-	}
-	return c, nil
+	return c, err
 }
 
-// DeleteComment removes one comment row.
+// SetCommentReaction stores or clears one user's like (1) / dislike (-1) on a
+// comment. value 0 removes the reaction.
+func SetCommentReaction(commentID int64, username string, value int) error {
+	if value != 1 && value != -1 && value != 0 {
+		return fmt.Errorf("invalid reaction value %d", value)
+	}
+	if value == 0 {
+		_, err := db.Exec(`DELETE FROM comment_reactions WHERE comment_id = ? AND username = ?`,
+			commentID, username)
+		return err
+	}
+	_, err := db.Exec(
+		`INSERT INTO comment_reactions (comment_id, username, value, created_at) VALUES (?,?,?,?)
+		 ON CONFLICT(comment_id, username) DO UPDATE SET value = excluded.value, created_at = excluded.created_at`,
+		commentID, username, value, Now())
+	return err
+}
+
+// CommentReactionSummaryFor returns a comment's totals and the viewer's vote.
+func CommentReactionSummaryFor(commentID int64, viewer string) (likes, dislikes, userReaction int, err error) {
+	var userLike, userDislike int
+	err = db.QueryRow(
+		`SELECT COALESCE(SUM(CASE WHEN value = 1 THEN 1 ELSE 0 END), 0),
+		        COALESCE(SUM(CASE WHEN value = -1 THEN 1 ELSE 0 END), 0),
+		        COALESCE(SUM(CASE WHEN username = ? AND value = 1 THEN 1 ELSE 0 END), 0),
+		        COALESCE(SUM(CASE WHEN username = ? AND value = -1 THEN 1 ELSE 0 END), 0)
+		   FROM comment_reactions WHERE comment_id = ?`, viewer, viewer, commentID).
+		Scan(&likes, &dislikes, &userLike, &userDislike)
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	if userLike > 0 {
+		userReaction = 1
+	} else if userDislike > 0 {
+		userReaction = -1
+	}
+	return likes, dislikes, userReaction, nil
+}
+
+// SetCommentPinned pins or unpins a top-level comment. Only one comment per
+// video can be pinned at a time.
+func SetCommentPinned(filename string, id int64, pinned bool) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if pinned {
+		if _, err := tx.Exec(`UPDATE comments SET pinned = 0 WHERE filename = ? AND pinned = 1`, filename); err != nil {
+			return err
+		}
+	} else {
+		if _, err := tx.Exec(`UPDATE comments SET pinned = 0 WHERE filename = ? AND id = ?`, filename, id); err != nil {
+			return err
+		}
+	}
+	if pinned {
+		if _, err := tx.Exec(`UPDATE comments SET pinned = 1 WHERE filename = ? AND id = ? AND parent_id = 0`, filename, id); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// DeleteCommentTree removes a comment and its direct replies (including all
+// reactions) and returns the image paths that the caller should unlink.
+func DeleteCommentTree(filename string, id int64) ([]string, int, error) {
+	rows, err := db.Query(`SELECT id, COALESCE(image,'') FROM comments WHERE filename = ? AND parent_id = ?`, filename, id)
+	if err != nil {
+		return nil, 0, err
+	}
+	ids := []int64{id}
+	images := []string{}
+	for rows.Next() {
+		var childID int64
+		var image string
+		if err := rows.Scan(&childID, &image); err != nil {
+			rows.Close()
+			return nil, 0, err
+		}
+		ids = append(ids, childID)
+		if image != "" {
+			images = append(images, image)
+		}
+	}
+	rows.Close()
+	var ownImage string
+	if err := db.QueryRow(`SELECT COALESCE(image,'') FROM comments WHERE filename = ? AND id = ?`, filename, id).Scan(&ownImage); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, 0, nil
+		}
+		return nil, 0, err
+	}
+	if ownImage != "" {
+		images = append(images, ownImage)
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		return nil, 0, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, commentID := range ids {
+		if _, err := tx.Exec(`DELETE FROM comment_reactions WHERE comment_id = ?`, commentID); err != nil {
+			return nil, 0, err
+		}
+	}
+	if _, err := tx.Exec(`DELETE FROM comments WHERE filename = ? AND parent_id = ?`, filename, id); err != nil {
+		return nil, 0, err
+	}
+	if _, err := tx.Exec(`DELETE FROM comments WHERE filename = ? AND id = ?`, filename, id); err != nil {
+		return nil, 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, 0, err
+	}
+	return images, len(ids), nil
+}
+
+// DeleteComment removes one comment and any direct replies.
 func DeleteComment(id int64) {
+	_, _ = db.Exec(`DELETE FROM comment_reactions WHERE comment_id IN (SELECT id FROM comments WHERE id = ? OR parent_id = ?)`, id, id)
+	_, _ = db.Exec(`DELETE FROM comments WHERE parent_id = ?`, id)
 	_, _ = db.Exec(`DELETE FROM comments WHERE id = ?`, id)
 }
 
@@ -471,6 +708,7 @@ func DeleteCommentsFor(filename string) []string {
 		}
 		rows.Close()
 	}
+	_, _ = db.Exec(`DELETE FROM comment_reactions WHERE comment_id IN (SELECT id FROM comments WHERE filename = ?)`, filename)
 	_, _ = db.Exec(`DELETE FROM comments WHERE filename = ?`, filename)
 	return paths
 }

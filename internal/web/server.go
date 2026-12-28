@@ -58,6 +58,8 @@ func New() http.Handler {
 	mux.HandleFunc("GET /api/comments/{filename}", s.handleComments)
 	mux.HandleFunc("POST /api/comments/{filename}", s.handleComments)
 	mux.HandleFunc("POST /api/comments/{filename}/{id}/delete", s.handleCommentDelete)
+	mux.HandleFunc("POST /api/comments/{filename}/{id}/react", s.handleCommentReact)
+	mux.HandleFunc("POST /api/comments/{filename}/{id}/pin", s.handleCommentPin)
 	mux.HandleFunc("POST /api/ask/{filename}", s.handleAsk)
 	mux.HandleFunc("POST /api/profile", s.handleProfileUpdate)
 	mux.HandleFunc("POST /api/profile/avatar", s.handleAvatarUpload)

@@ -307,6 +307,11 @@
         <rect x="2.8" y="4.5" width="18.4" height="15" rx="2.4" fill="none" stroke="currentColor" stroke-width="1.8"/>
         <rect x="11.5" y="11" width="7.8" height="5.6" rx="1.2" fill="currentColor"/>
     </symbol>
+    <symbol id="i-more" viewBox="0 0 24 24">
+        <circle cx="12" cy="5" r="1.8" fill="currentColor"/>
+        <circle cx="12" cy="12" r="1.8" fill="currentColor"/>
+        <circle cx="12" cy="19" r="1.8" fill="currentColor"/>
+    </symbol>
 </svg>
 {{end}}
 <div class="watch-layout">
@@ -584,8 +589,27 @@
                 <button class="btn primary small" type="submit">{{T "player.ask_button"}}</button>
             </form>
         </section>
-                <section class="panel">
-            <h3 id="commentTitle">{{T "comments.title_count" "count" (len .comments)}}</h3>
+        <section class="panel comments-panel" id="commentsSection" data-owner="{{.targets.Username}}" data-count="{{.commentCount}}">
+            <div class="comment-topbar">
+                <h3 id="commentTitle">{{T "comments.title_count" "count" .commentCount}}</h3>
+                <button class="comment-settings-btn" id="commentSettingsBtn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="commentSettings">
+                    <svg class="ui-icon" aria-hidden="true"><use href="#i-settings"></use></svg>
+                    <span>{{T "comments.settings"}}</span>
+                </button>
+                <div class="comment-settings-pop" id="commentSettings" role="dialog" aria-label="{{T "comments.settings"}}" hidden>
+                    <div class="comment-settings-head">
+                        <strong>{{T "comments.blocked_words"}}</strong>
+                        <button class="dm-settings-close" id="commentSettingsClose" type="button" aria-label="{{T "player.settings_close"}}">&times;</button>
+                    </div>
+                    <textarea id="commentBlockedWords" rows="3" maxlength="2000" placeholder="{{T "comments.blocked_placeholder"}}"></textarea>
+                    <p class="comment-settings-hint">{{T "comments.blocked_hint"}}</p>
+                    <div class="comment-settings-foot">
+                        <span class="muted">{{T "comments.blocked_saved"}}</span>
+                        <button class="btn ghost small" id="commentBlockedClear" type="button">{{T "comments.blocked_clear"}}</button>
+                    </div>
+                </div>
+            </div>
+            <button class="comment-blocked-note" id="commentBlockedNote" type="button" hidden></button>
             <p class="muted comment-login-hint" id="commentLoginHint"{{if .user}} hidden{{end}}>{{T "comments.login_hint"}} <button class="link" type="button" data-login-open data-login-focus="commentText">{{T "nav.login"}}</button></p>
             <form class="comment-form" id="commentForm"{{if not .user}} hidden{{end}}>
                 <textarea id="commentText" maxlength="500" placeholder="{{T "comments.placeholder"}}"></textarea>
@@ -597,35 +621,10 @@
                     <button class="btn primary small" type="submit" style="margin-left:auto;">{{T "comments.post"}}</button>
                 </div>
             </form>
-            <ul class="comment-list" id="commentList">
-                {{range .comments}}
-                <li class="comment" data-id="{{.ID}}">
-                    {{if .Username}}
-                    <button class="avatar-link" type="button" data-user-preview="{{.Username}}" aria-haspopup="dialog" aria-label="{{T "user_preview.open" "name" .Username}}">
-                        <img class="avatar" src="/avatar/{{.Username}}" alt="" loading="lazy">
-                    </button>
-                    {{end}}
-                    <div class="comment-main">
-                        <div class="comment-head">
-                            {{if .Username}}
-                            <button class="user-name-trigger" type="button" data-user-preview="{{.Username}}" aria-haspopup="dialog" aria-label="{{T "user_preview.open" "name" .Username}}"><b>{{.Username}}</b></button>
-                            {{else}}
-                            <b>anonymous</b>
-                            {{end}}
-                            <span class="muted">{{.CreatedAt}}</span>
-                            {{if and $.user (eq .Username $.user)}}
-                            <button class="link danger comment-del" type="button" data-id="{{.ID}}">{{T "common.delete"}}</button>
-                            {{end}}
-                        </div>
-                        {{if .Content}}<p>{{.Content}}</p>{{end}}
-                        {{if .Image}}
-                        <img class="comment-img" src="/static/{{.Image}}"
-                             alt="comment image" loading="lazy" onclick="openLightbox(this.src)">
-                        {{end}}
-                    </div>
-                </li>
-                {{end}}
-            </ul>
+            <div class="comment-list" id="commentList" role="list">
+                {{range .comments}}{{template "commentItem" .}}{{end}}
+            </div>
+            <script type="application/json" id="commentsData">{{js .comments}}</script>
         </section>
         {{end}}
     </div>
@@ -1488,154 +1487,9 @@
         }
     });
 </script>
-<script>
-    /* ---------------- comments ---------------- */
-    const commentForm = document.getElementById('commentForm');
-    const commentList = document.getElementById('commentList');
-    const commentTitle = document.getElementById('commentTitle');
-    const commentLoginHint = document.getElementById('commentLoginHint');
-    if (commentForm) {
-        const imageInput = document.getElementById('commentImage');
-        const preview = document.getElementById('commentPreview');
-        const fileName = document.getElementById('commentFileName');
-        imageInput.addEventListener('change', function () {
-            const file = imageInput.files[0];
-            if (!file) { preview.hidden = true; fileName.textContent = ''; return; }
-            if (file.size > 8 * 1024 * 1024) {
-                alert(T('comments.image_too_large'));
-                imageInput.value = '';
-                return;
-            }
-            preview.src = URL.createObjectURL(file);
-            preview.hidden = false;
-            fileName.textContent = file.name;
-        });
-        commentForm.addEventListener('submit', async function (e) {
-            e.preventDefault();
-            const text = document.getElementById('commentText').value.trim();
-            const file = imageInput.files[0];
-            if (!text && !file) return;
-            const fd = new FormData();
-            fd.append('content', text);
-            if (file) fd.append('image', file);
-            try {
-                const res = await fetch('/api/comments/' + encodeURIComponent(FILENAME), { method: 'POST', body: fd });
-                const data = await res.json();
-                if (!res.ok) { alert(data.error || T('comments.post_failed')); return; }
-                commentList.insertBefore(buildComment(data), commentList.firstChild);
-                updateCommentCount(1);
-                commentForm.reset();
-                preview.hidden = true;
-                fileName.textContent = '';
-            } catch (err) { alert(T('comments.network_retry')); }
-        });
-    }
-
-    function buildComment(c) {
-        const li = document.createElement('li');
-        li.className = 'comment';
-        li.dataset.id = c.id;
-        const avatar = document.createElement('button');
-        avatar.type = 'button';
-        avatar.className = 'avatar-link';
-        avatar.dataset.userPreview = c.username;
-        avatar.setAttribute('aria-haspopup', 'dialog');
-        avatar.setAttribute('aria-label', TF('user_preview.open', { name: c.username }));
-        const avatarImg = document.createElement('img');
-        avatarImg.className = 'avatar';
-        avatarImg.src = '/avatar/' + encodeURIComponent(c.username);
-        avatarImg.alt = '';
-        avatarImg.loading = 'lazy';
-        avatar.appendChild(avatarImg);
-        const main = document.createElement('div');
-        main.className = 'comment-main';
-        const head = document.createElement('div');
-        head.className = 'comment-head';
-        const name = document.createElement('button');
-        name.type = 'button';
-        name.className = 'user-name-trigger';
-        name.dataset.userPreview = c.username;
-        name.setAttribute('aria-haspopup', 'dialog');
-        name.setAttribute('aria-label', TF('user_preview.open', { name: c.username }));
-        const nameText = document.createElement('b');
-        nameText.textContent = c.username;
-        name.appendChild(nameText);
-        const time = document.createElement('span');
-        time.className = 'muted';
-        time.textContent = c.created_at;
-        head.appendChild(name);
-        head.appendChild(time);
-        if (c.username === CURRENT_USER && CURRENT_USER) {
-            const del = document.createElement('button');
-            del.className = 'link danger comment-del';
-            del.type = 'button';
-            del.dataset.id = c.id;
-            del.textContent = T('common.delete');
-            head.appendChild(del);
-        }
-        main.appendChild(head);
-        if (c.content) {
-            const p = document.createElement('p');
-            p.textContent = c.content;
-            main.appendChild(p);
-        }
-        if (c.image) {
-            const img = document.createElement('img');
-            img.className = 'comment-img';
-            img.src = '/static/' + c.image;
-            img.alt = 'comment image';
-            img.addEventListener('click', function () { openLightbox(img.src); });
-            main.appendChild(img);
-        }
-        li.appendChild(avatar);
-        li.appendChild(main);
-        return li;
-    }
-
-    commentList.addEventListener('click', async function (e) {
-        const btn = e.target.closest('.comment-del');
-        if (!btn) return;
-        if (!confirm(T('comments.delete_confirm'))) return;
-        try {
-            const res = await fetch('/api/comments/' + encodeURIComponent(FILENAME) + '/' + btn.dataset.id + '/delete', { method: 'POST' });
-            if (res.ok) {
-                btn.closest('.comment').remove();
-                updateCommentCount(-1);
-            } else {
-                const data = await res.json().catch(function () { return {}; });
-                alert(data.error || T('comments.delete_failed'));
-            }
-        } catch (err) { alert(T('comments.network_retry')); }
-    });
-
-    function updateCommentCount(delta) {
-        const match = commentTitle.textContent.match(/\d+/);
-        const count = Math.max(0, (match ? parseInt(match[0], 10) : 0) + delta);
-        commentTitle.textContent = TF('comments.title_count', { count: count });
-    }
-
-    async function refreshComments() {
-        try {
-            const res = await fetch('/api/comments/' + encodeURIComponent(FILENAME), {
-                headers: { 'Accept': 'application/json' }
-            });
-            if (!res.ok) return;
-            const rows = await res.json();
-            if (!Array.isArray(rows)) return;
-            commentList.textContent = '';
-            rows.forEach(function (c) { commentList.appendChild(buildComment(c)); });
-            commentTitle.textContent = TF('comments.title_count', { count: rows.length });
-        } catch (err) { /* keep the existing list if refresh fails */ }
-    }
-    document.addEventListener('auth:login', function (event) {
-        if (!event.detail || !event.detail.user) return;
-        if (commentForm) commentForm.hidden = false;
-        if (commentLoginHint) commentLoginHint.hidden = true;
-        refreshComments();
-    });
-</script>
 <script src="/static/danmaku-studio.js"></script>
 <script src="/static/player-controls.js"></script>
+<script src="/static/comments.js"></script>
 {{else}}
 <script>
     const FILENAME = {{js .filename}};
@@ -1658,4 +1512,45 @@
     {{end}}
 </script>
 {{end}}
+{{end}}
+
+{{define "commentItem"}}
+<article class="comment{{if .ParentID}} comment-reply{{end}}{{if .Pinned}} comment-pinned{{end}}" id="comment-{{.ID}}" data-id="{{.ID}}" data-parent-id="{{.ParentID}}" data-username="{{.Username}}" data-content="{{.Content}}" data-pinned="{{if .Pinned}}1{{else}}0{{end}}" role="listitem">
+    {{if .Username}}
+    <button class="avatar-link" type="button" data-user-preview="{{.Username}}" aria-haspopup="dialog" aria-label="{{T "user_preview.open" "name" .Username}}">
+        <img class="avatar" src="/avatar/{{.Username}}" alt="" loading="lazy">
+    </button>
+    {{end}}
+    <div class="comment-main">
+        <div class="comment-head">
+            {{if .Username}}
+            <button class="user-name-trigger" type="button" data-user-preview="{{.Username}}" aria-haspopup="dialog" aria-label="{{T "user_preview.open" "name" .Username}}"><b>{{.Username}}</b></button>
+            {{else}}
+            <b>anonymous</b>
+            {{end}}
+            {{if .Pinned}}<span class="comment-pin-badge">{{T "comments.pinned"}}</span>{{end}}
+            <span class="muted">{{.CreatedAt}}</span>
+        </div>
+        {{if .ReplyTo}}<p class="comment-reply-to">{{T "comments.reply_to" "name" .ReplyTo}}</p>{{end}}
+        {{if .Content}}<p class="comment-content">{{.Content}}</p>{{end}}
+        {{if .Image}}
+        <img class="comment-img" src="/static/{{.Image}}"
+             alt="comment image" loading="lazy" onclick="openLightbox(this.src)">
+        {{end}}
+        <div class="comment-actions">
+            <button type="button" class="comment-act comment-like{{if gt .UserReaction 0}} is-active{{end}}" data-comment-action="like" data-id="{{.ID}}" aria-pressed="{{if gt .UserReaction 0}}true{{else}}false{{end}}" aria-label="{{T "comments.like"}}">
+                <svg class="ui-icon" aria-hidden="true"><use href="#i-thumb"></use></svg><span class="comment-like-count">{{.Likes}}</span>
+            </button>
+            <button type="button" class="comment-act comment-dislike{{if lt .UserReaction 0}} is-active{{end}}" data-comment-action="dislike" data-id="{{.ID}}" aria-pressed="{{if lt .UserReaction 0}}true{{else}}false{{end}}" aria-label="{{T "comments.dislike"}}">
+                <svg class="ui-icon" aria-hidden="true"><use href="#i-thumb"></use></svg><span class="comment-dislike-count">{{.Dislikes}}</span>
+            </button>
+            <button type="button" class="comment-act comment-reply-btn" data-comment-action="reply" data-id="{{.ID}}" aria-label="{{T "comments.reply"}}">{{T "comments.reply"}}</button>
+            <span class="comment-actions-spacer"></span>
+            <button type="button" class="comment-act comment-more" data-comment-action="more" data-id="{{.ID}}" aria-label="{{T "comments.more_actions"}}" aria-haspopup="menu" aria-expanded="false">
+                <svg class="ui-icon" aria-hidden="true"><use href="#i-more"></use></svg>
+            </button>
+        </div>
+        {{if .Replies}}<div class="comment-replies" role="list">{{range .Replies}}{{template "commentItem" .}}{{end}}</div>{{end}}
+    </div>
+</article>
 {{end}}

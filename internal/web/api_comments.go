@@ -1,6 +1,7 @@
 package web
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"os"
@@ -17,11 +18,18 @@ import (
 // image/GIF attachment (multipart field "image").
 func (s *server) handleComments(w http.ResponseWriter, r *http.Request) {
 	filename := r.PathValue("filename")
-	if _, ok := visibleUploadForAPI(w, r, filename); !ok {
+	record, ok := visibleUploadForAPI(w, r, filename)
+	if !ok {
 		return
 	}
 	if r.Method == http.MethodGet {
-		rows, _ := store.ListComments(filename)
+		viewer := sessionUser(r)
+		rows, err := store.ListCommentsFor(filename, viewer)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Could not load comments."})
+			return
+		}
+		decorateComments(rows, viewer, record.Username)
 		writeJSON(w, http.StatusOK, rows)
 		return
 	}
@@ -70,9 +78,24 @@ func (s *server) handleComments(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Comment is empty."})
 		return
 	}
+	parentID, _ := strconv.ParseInt(strings.TrimSpace(r.FormValue("parent_id")), 10, 64)
+	replyTo := strings.TrimSpace(r.FormValue("reply_to"))
+	if parentID > 0 {
+		parent, err := store.CommentByID(filename, parentID)
+		if err != nil || parent == nil || parent.ParentID != 0 {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Parent comment not found."})
+			return
+		}
+		if runes := []rune(replyTo); len(runes) > 64 {
+			replyTo = string(runes[:64])
+		}
+	} else {
+		parentID = 0
+		replyTo = ""
+	}
 	comment := &store.Comment{
 		Filename: filename, Username: user, Content: content,
-		Image: imageRel, CreatedAt: store.Now(),
+		Image: imageRel, CreatedAt: store.Now(), ParentID: parentID, ReplyTo: replyTo,
 	}
 	if err := store.InsertComment(comment); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -81,10 +104,26 @@ func (s *server) handleComments(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"id": comment.ID, "filename": filename, "username": user,
 		"content": content, "image": imageRel, "created_at": comment.CreatedAt,
+		"parent_id": parentID, "reply_to": replyTo, "pinned": false,
+		"likes": 0, "dislikes": 0, "user_reaction": 0,
+		"can_pin": parentID == 0 && user == record.Username, "can_delete": true,
+		"replies": []store.Comment{},
 	})
 }
 
-// handleCommentDelete removes one comment (author only).
+// decorateComments fills the viewer-dependent permission flags used by both
+// the server template and the JSON API.
+func decorateComments(comments []store.Comment, viewer, owner string) {
+	for i := range comments {
+		c := &comments[i]
+		c.CanDelete = viewer != "" && (viewer == c.Username || (owner != "" && viewer == owner))
+		c.CanPin = viewer != "" && owner != "" && viewer == owner && c.ParentID == 0
+		decorateComments(c.Replies, viewer, owner)
+	}
+}
+
+// handleCommentDelete removes a comment and its replies. The comment author
+// and the video owner may delete.
 func (s *server) handleCommentDelete(w http.ResponseWriter, r *http.Request) {
 	user := sessionUser(r)
 	if user == "" {
@@ -102,15 +141,134 @@ func (s *server) handleCommentDelete(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "Comment not found."})
 		return
 	}
-	if comment.Username != user {
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": "You can only delete your own comments."})
+	record, _ := store.UploadByFilename(filename)
+	if comment.Username != user && (record == nil || record.Username != user) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "You can only delete your own comments or comments on your videos."})
 		return
 	}
-	if comment.Image != "" {
-		_ = os.Remove(filepath.Join(config.StaticDir, filepath.FromSlash(comment.Image)))
+	images, deleted, err := store.DeleteCommentTree(filename, id)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
 	}
-	store.DeleteComment(id)
-	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	for _, image := range images {
+		_ = os.Remove(filepath.Join(config.StaticDir, filepath.FromSlash(image)))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "deleted": deleted})
+}
+
+// handleCommentReact sets, switches or clears the signed-in viewer's like or
+// dislike on one comment.
+func (s *server) handleCommentReact(w http.ResponseWriter, r *http.Request) {
+	user := sessionUser(r)
+	if user == "" {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Please log in first."})
+		return
+	}
+	filename := r.PathValue("filename")
+	if _, ok := visibleUploadForAPI(w, r, filename); !ok {
+		return
+	}
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad id"})
+		return
+	}
+	comment, err := store.CommentByID(filename, id)
+	if err != nil || comment == nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "Comment not found."})
+		return
+	}
+	if ct := strings.ToLower(r.Header.Get("Content-Type")); !strings.HasPrefix(ct, "application/json") {
+		writeJSON(w, http.StatusUnsupportedMediaType, map[string]string{"error": "Expected a JSON request."})
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 8<<10)
+	var body struct {
+		Reaction string `json:"reaction"`
+	}
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid reaction request."})
+		return
+	}
+	value := 0
+	switch body.Reaction {
+	case "like":
+		value = 1
+	case "dislike":
+		value = -1
+	case "none":
+		value = 0
+	default:
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid reaction."})
+		return
+	}
+	if err := store.SetCommentReaction(id, user, value); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	likes, dislikes, userReaction, err := store.CommentReactionSummaryFor(id, user)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"likes": likes, "dislikes": dislikes, "user_reaction": userReaction,
+	})
+}
+
+// handleCommentPin lets the video owner pin or unpin one top-level comment.
+func (s *server) handleCommentPin(w http.ResponseWriter, r *http.Request) {
+	user := sessionUser(r)
+	if user == "" {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Please log in first."})
+		return
+	}
+	filename := r.PathValue("filename")
+	record, err := store.UploadByFilename(filename)
+	if err != nil || record == nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "Video not found."})
+		return
+	}
+	if record.Username != user {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "Only the video owner can pin comments."})
+		return
+	}
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad id"})
+		return
+	}
+	comment, err := store.CommentByID(filename, id)
+	if err != nil || comment == nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "Comment not found."})
+		return
+	}
+	if comment.ParentID != 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Only top-level comments can be pinned."})
+		return
+	}
+	if ct := strings.ToLower(r.Header.Get("Content-Type")); !strings.HasPrefix(ct, "application/json") {
+		writeJSON(w, http.StatusUnsupportedMediaType, map[string]string{"error": "Expected a JSON request."})
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 8<<10)
+	var body struct {
+		Pinned bool `json:"pinned"`
+	}
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid pin request."})
+		return
+	}
+	if err := store.SetCommentPinned(filename, id, body.Pinned); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id, "pinned": body.Pinned})
 }
 
 // handleAsk answers a question about a video using its subtitle transcript.

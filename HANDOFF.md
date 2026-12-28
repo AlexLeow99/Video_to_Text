@@ -1,4 +1,4 @@
-# SummaVox AI（Video_to_Text）交接文档 / Handoff
+# MikuFans（Video_to_Text）交接文档 / Handoff
 
 > 给接手的 agent（dsh）与开发者：本文件汇总项目现状、全部需求沿革、架构与约定。
 > 生成时间：2026-12-28。当前版本：main 分支最新（已推送 https://github.com/AlexLeow99/Video_to_Text）。

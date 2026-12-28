@@ -69,7 +69,7 @@ func (s *server) handlePublicProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	renderPage(w, r, "publicProfile",
-		fmt.Sprintf("%s (@%s) - SummaVox AI", profile.DisplayName, profile.Username),
+		fmt.Sprintf("%s (@%s) - %s", profile.DisplayName, profile.Username, siteName),
 		data{
 			"profile":       profile,
 			"videos":        videos,

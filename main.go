@@ -1,4 +1,4 @@
-// SummaVox AI (WebVid2Text) - modular Go rewrite of the Flask app.
+// MikuFans (WebVid2Text) - modular Go rewrite of the Flask app.
 //
 // Entry point: loads config, opens the SQLite store and starts the HTTP server.
 // Module map (see README for details):
@@ -33,7 +33,7 @@ func main() {
 	if port := os.Getenv("PORT"); port != "" {
 		addr = "127.0.0.1:" + port
 	}
-	log.Printf("SummaVox AI is running on http://%s", addr)
+	log.Printf("MikuFans is running on http://%s", addr)
 	if err := http.ListenAndServe(addr, web.New()); err != nil {
 		log.Fatal(err)
 	}

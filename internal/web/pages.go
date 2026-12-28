@@ -10,6 +10,8 @@ import (
 	"summavox/internal/store"
 )
 
+const siteName = "MikuFans"
+
 // ------------------------------------------------------------ index
 
 func (s *server) handleIndex(w http.ResponseWriter, r *http.Request) {
@@ -18,7 +20,7 @@ func (s *server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		log.Printf("list uploads: %v", err)
 	}
-	renderPage(w, r, "index", "SummaVox AI",
+	renderPage(w, r, "index", siteName,
 		data{"records": records, "search": search})
 }
 
@@ -49,7 +51,7 @@ func (s *server) handlePlayer(w http.ResponseWriter, r *http.Request) {
 	}
 	related, _ := store.RelatedUploads(filename, 12)
 	comments, _ := store.ListComments(filename)
-	renderPage(w, r, "player", record.Title+" - SummaVox AI", data{
+	renderPage(w, r, "player", record.Title+" - "+siteName, data{
 		"filename":      filename,
 		"targets":       record,
 		"records":       related,

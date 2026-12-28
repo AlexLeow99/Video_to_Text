@@ -1,4 +1,4 @@
-# WebVid2Text / SummaVox AI: Video-to-Text Conversion System
+# WebVid2Text / MikuFans: Video-to-Text Conversion System
 
 A robust AI-driven system designed for efficient video content processing.
 The web app is now a **modular Go application** (single static binary, low memory,

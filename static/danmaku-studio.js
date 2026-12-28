@@ -41,12 +41,13 @@
     var addKeyframeBtn = $('dmAddKeyframe');
     var removeKeyframeBtn = $('dmRemoveKeyframe');
     var previewBtn = $('dmPreviewBtn');
+    var sendTimeInput = $('dmSendTime');
+    var sendTimeNowBtn = $('dmSendTimeNow');
     var basInput = $('dmBasInput');
     var basSampleBtn = $('dmBasSample');
     var basValidateBtn = $('dmBasValidate');
     var basImportBtn = $('dmBasImport');
     var basFileInput = $('dmBasFile');
-    var studioAt = $('dmStudioAt');
     var statusEl = $('dmStudioStatus');
     var sendBtn = $('dmStudioSend');
     var closeBtn = studio.querySelector('.dm-studio-close');
@@ -72,6 +73,10 @@
     var previewing = false;
     var previewFrame = 0;
     var videoPreviewEl = null;
+    var previewAnchor = 0;
+    var previewJustStoppedAt = 0;
+    var timeFieldGuardAt = 0;
+    var sendTime = 0;
     var previousFocus = null;
     var activeTab = 'visual';
     var dragging = false;
@@ -103,17 +108,70 @@
     function TF(key, params) { return window.TF ? window.TF(key, params) : T(key); }
     function round(n, digits) { var p = Math.pow(10, digits == null ? 2 : digits); return Math.round(n * p) / p; }
     function clamp(n, lo, hi) { return Math.max(lo, Math.min(hi, n)); }
-    function fmtTime(sec) {
-        sec = Math.max(0, Number(sec) || 0);
-        var m = Math.floor(sec / 60);
-        var s = (sec - m * 60).toFixed(1);
-        if (s.length < 4) s = '0' + s;
-        return (m < 10 ? '0' : '') + m + ':' + s;
+    function fmtTimeMs(sec) {
+        var total = Math.max(0, Math.round((Number(sec) || 0) * 1000));
+        var h = Math.floor(total / 3600000);
+        var m = Math.floor(total / 60000) % 60;
+        var s = Math.floor(total / 1000) % 60;
+        var ms = total % 1000;
+        var mm = (m < 10 ? '0' : '') + m;
+        var ss = (s < 10 ? '0' : '') + s;
+        var mmm = (ms < 10 ? '00' : (ms < 100 ? '0' : '')) + ms;
+        if (h > 0) return h + ':' + mm + ':' + ss + '.' + mmm;
+        return mm + ':' + ss + '.' + mmm;
     }
     function fmtListTime(sec) {
-        sec = Math.max(0, Math.floor(Number(sec) || 0));
-        var m = Math.floor(sec / 60), s = sec % 60;
-        return (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s;
+        return fmtTimeMs(sec);
+    }
+    function parseTimeInput(raw) {
+        raw = String(raw == null ? '' : raw).trim().replace(',', '.');
+        if (!raw) return NaN;
+        var parts = raw.split(':');
+        var seconds;
+        if (parts.length === 1) {
+            if (!/^\d+(?:\.\d{1,3})?$/.test(parts[0])) return NaN;
+            seconds = Number(parts[0]);
+        } else if (parts.length === 2) {
+            if (!/^\d+$/.test(parts[0]) || !/^\d{1,2}(?:\.\d{1,3})?$/.test(parts[1])) return NaN;
+            if (Number(parts[1]) >= 60) return NaN;
+            seconds = Number(parts[0]) * 60 + Number(parts[1]);
+        } else if (parts.length === 3) {
+            if (!/^\d+$/.test(parts[0]) || !/^\d{1,2}$/.test(parts[1]) || !/^\d{1,2}(?:\.\d{1,3})?$/.test(parts[2])) return NaN;
+            if (Number(parts[1]) >= 60 || Number(parts[2]) >= 60) return NaN;
+            seconds = Number(parts[0]) * 3600 + Number(parts[1]) * 60 + Number(parts[2]);
+        } else {
+            return NaN;
+        }
+        if (!isFinite(seconds) || seconds < 0) return NaN;
+        return round(seconds, 3);
+    }
+    function videoTimeLimit() {
+        var d = video ? Number(video.duration) : NaN;
+        return isFinite(d) && d > 0 ? d : Infinity;
+    }
+    function timeIsAllowed(t) {
+        return isFinite(t) && t >= 0 && t <= videoTimeLimit() + 0.001;
+    }
+    function setTimeInputValue(t) {
+        sendTime = round(t, 3);
+        if (sendTimeInput) {
+            sendTimeInput.value = fmtTimeMs(sendTime);
+            sendTimeInput.removeAttribute('aria-invalid');
+        }
+    }
+    function showTimeError() {
+        if (sendTimeInput) sendTimeInput.setAttribute('aria-invalid', 'true');
+        setStatus(T('studio.time_invalid'), 'error');
+    }
+    function readTimeInput() {
+        if (!sendTimeInput) return sendTime;
+        var parsed = parseTimeInput(sendTimeInput.value);
+        if (!timeIsAllowed(parsed)) {
+            showTimeError();
+            return null;
+        }
+        setTimeInputValue(parsed);
+        return sendTime;
     }
     function danmakuListText(item) {
         if (item.kind === 'bas') {
@@ -313,9 +371,14 @@
     }
     function stopPreview() {
         cancelAnimationFrame(previewFrame);
+        previewFrame = 0;
         removeVideoPreview();
         if (!previewing) return;
         previewing = false;
+        previewJustStoppedAt = performance.now();
+        if (video && !video.paused) {
+            try { video.pause(); } catch (err) {}
+        }
         previewBtn.textContent = T('studio.preview');
         previewBtn.setAttribute('aria-pressed', 'false');
         setStatus('', '');
@@ -323,6 +386,11 @@
     }
     function startPreview() {
         if (!window.DanmakuFX || !window.DanmakuRenderer) return;
+        var timeValue = readTimeInput();
+        if (timeValue === null) {
+            if (sendTimeInput) sendTimeInput.focus();
+            return;
+        }
         var result = DanmakuFX.validateAdvanced(buildEffect());
         if (!result.ok) {
             setStatus(TF('studio.bas_invalid', { error: (result.errors && result.errors[0] && (result.errors[0].message || result.errors[0])) || T('studio.invalid_value') }), 'error');
@@ -339,28 +407,91 @@
             videoPreviewEl.className = 'danmaku-item danmaku-pro dm-preview-live';
             videoPreviewEl.id = 'dmVideoPreview';
             videoPreviewEl.setAttribute('aria-hidden', 'true');
+            videoPreviewEl.style.visibility = 'hidden';
             previewLayer.appendChild(videoPreviewEl);
             previewLayer.hidden = false;
             var liveLayer = document.getElementById('danmakuLayer');
             if (liveLayer) liveLayer.classList.add('is-previewing');
         }
         previewing = true;
+        previewAnchor = sendTime;
+        var limit = videoTimeLimit();
+        if (isFinite(limit) && previewAnchor >= limit) previewAnchor = Math.max(0, limit - 0.001);
         previewBtn.textContent = T('studio.stop_preview');
         previewBtn.setAttribute('aria-pressed', 'true');
         setStatus(T('studio.preview_status'), '');
-        var started = performance.now();
-        function tick(now) {
+        if (video) {
+            if (Math.abs((Number(video.currentTime) || 0) - previewAnchor) > 0.0005 || video.ended) {
+                try { video.currentTime = previewAnchor; } catch (err) {}
+            }
+            try {
+                var played = video.play();
+                if (played && played.catch) played.catch(function () {});
+            } catch (err) {}
+        }
+        function tick() {
             if (!previewing) return;
-            var t = ((now - started) / 1000) % duration;
+            var playhead = video ? Number(video.currentTime) || 0 : previewAnchor;
+            var beforeStart = playhead + 0.0005 < previewAnchor;
+            var t = beforeStart ? 0 : Math.min(duration, Math.max(0, playhead - previewAnchor));
             var state = null;
             try { state = compiled.evaluate(t); } catch (err) { state = null; }
             if (state && stage.clientWidth) DanmakuRenderer.applyState(stageItem, state, stage.clientWidth, stage.clientHeight);
             if (state && videoPreviewEl && previewLayer && previewLayer.clientWidth) {
-                DanmakuRenderer.applyState(videoPreviewEl, state, previewLayer.clientWidth, previewLayer.clientHeight);
+                if (beforeStart) {
+                    videoPreviewEl.style.visibility = 'hidden';
+                } else {
+                    videoPreviewEl.style.visibility = 'visible';
+                    DanmakuRenderer.applyState(videoPreviewEl, state, previewLayer.clientWidth, previewLayer.clientHeight);
+                }
             }
             previewFrame = requestAnimationFrame(tick);
         }
         previewFrame = requestAnimationFrame(tick);
+    }
+
+    function syncTimeFromPlayhead(event) {
+        if (studio.hidden || previewing || !sendTimeInput || !video) return;
+        if (document.activeElement === sendTimeInput) return;
+        var now = performance.now();
+        if (event && event.type === 'timeupdate' && previewJustStoppedAt && now - previewJustStoppedAt < 450) return;
+        if (timeFieldGuardAt && now - timeFieldGuardAt < 600) return;
+        var t = round(Number(video.currentTime) || 0, 3);
+        if (Math.abs(t - sendTime) < 0.0005) return;
+        sendTime = t;
+        sendTimeInput.value = fmtTimeMs(t);
+        sendTimeInput.removeAttribute('aria-invalid');
+    }
+    function commitTimeInput() {
+        if (!sendTimeInput) return true;
+        var value = parseTimeInput(sendTimeInput.value);
+        if (!timeIsAllowed(value)) {
+            showTimeError();
+            return false;
+        }
+        if (previewing) stopPreview();
+        if (video && !video.paused) {
+            try { video.pause(); } catch (err) {}
+        }
+        setTimeInputValue(value);
+        timeFieldGuardAt = performance.now();
+        if (video && Math.abs((Number(video.currentTime) || 0) - sendTime) > 0.0005) {
+            try { video.currentTime = sendTime; } catch (err) {}
+        }
+        setStatus('', '');
+        if (activeTab === 'visual') renderStudioPreview();
+        return true;
+    }
+    function captureCurrentTime() {
+        if (!video) return;
+        if (previewing) stopPreview();
+        else if (!video.paused) {
+            try { video.pause(); } catch (err) {}
+        }
+        setTimeInputValue(round(Number(video.currentTime) || 0, 3));
+        timeFieldGuardAt = performance.now();
+        setStatus('', '');
+        if (activeTab === 'visual') renderStudioPreview();
     }
 
     function selectKeyframe(i) {
@@ -483,6 +614,21 @@
     previewBtn.addEventListener('click', function () {
         if (previewing) stopPreview(); else startPreview();
     });
+    if (sendTimeInput) {
+        sendTimeInput.addEventListener('input', function () { sendTimeInput.removeAttribute('aria-invalid'); });
+        sendTimeInput.addEventListener('change', commitTimeInput);
+        sendTimeInput.addEventListener('keydown', function (event) {
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                commitTimeInput();
+            }
+        });
+    }
+    if (sendTimeNowBtn) sendTimeNowBtn.addEventListener('click', captureCurrentTime);
+    if (video) {
+        video.addEventListener('timeupdate', syncTimeFromPlayhead);
+        video.addEventListener('seeked', syncTimeFromPlayhead);
+    }
 
     /* Drag directly on the stage. Stored values are ratios, never pixels. */
     function endDrag() {
@@ -620,8 +766,9 @@
         initDraft();
         previousFocus = trigger || document.activeElement;
         if (video) video.pause();
+        sendTime = round(Number(video && video.currentTime) || 0, 3);
         updateSideTabState('advanced');
-        studioAt.textContent = TF('studio.send_at', { time: fmtTime(video.currentTime) });
+        setTimeInputValue(sendTime);
         setStatus('', '');
         activateTab('visual', false);
         renderKeyframeList();
@@ -661,7 +808,16 @@
     async function sendStudio() {
         if (!CURRENT_USER) { alert(T('studio.login_to_studio')); return; }
         if (sending) return;
-        var payload = { time: Math.max(0, Number(video.currentTime) || 0) };
+        if (sendTimeInput) {
+            var checkedTime = readTimeInput();
+            if (checkedTime === null) {
+                sendTimeInput.focus();
+                return;
+            }
+        } else {
+            sendTime = round(Number(video && video.currentTime) || 0, 3);
+        }
+        var payload = { time: sendTime };
         if (activeTab === 'visual') {
             if (!textInput.value.trim()) {
                 setStatus(T('studio.invalid_text'), 'error');

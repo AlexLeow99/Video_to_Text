@@ -137,7 +137,12 @@
             </div>
         </div>
         <div class="dm-studio-footer">
-            <p class="dm-studio-at" id="dmStudioAt"></p>
+            <div class="dm-time-row">
+                <label class="dm-time-label" for="dmSendTime">{{T "studio.time_label"}}</label>
+                <input class="dm-time-input" id="dmSendTime" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="00:00.000" value="00:00.000" aria-label="{{T "studio.time_label"}}" aria-describedby="dmTimeHint">
+                <button class="btn ghost small dm-time-now" id="dmSendTimeNow" type="button">{{T "studio.time_now"}}</button>
+                <span class="dm-time-hint" id="dmTimeHint">{{T "studio.time_hint"}}</span>
+            </div>
             <p class="form-status" id="dmStudioStatus" role="status" aria-live="polite"></p>
             <div class="dm-studio-actions">
                 <button class="btn ghost" type="button" data-dm-studio-close>{{T "danmaku_side.back_to_list"}}</button>

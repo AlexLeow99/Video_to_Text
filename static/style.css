@@ -1587,7 +1587,7 @@ body.profile-modal-open { overflow: hidden; }
 .danmaku-side-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .dm-side-list { min-height: 128px; }
 .dm-side-list-head,
-.dm-side-item { display: grid; grid-template-columns: 46px minmax(0, 1fr) auto; column-gap: 8px; align-items: center; }
+.dm-side-item { display: grid; grid-template-columns: 66px minmax(0, 1fr) auto; column-gap: 8px; align-items: center; }
 .dm-side-list-head {
     position: sticky;
     top: 0;
@@ -1797,7 +1797,26 @@ body.profile-modal-open { overflow: hidden; }
 }
 .dm-bas-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 9px; }
 .dm-studio-footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 13px 24px 18px; border-top: 1px solid var(--border); }
-.dm-studio-at { margin: 0; color: var(--muted); font-size: 12px; }
+.dm-time-row { display: flex; flex: 1 1 100%; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
+.dm-time-label { display: inline; margin: 0; color: var(--text); font-size: 11.5px; font-weight: 700; white-space: nowrap; }
+.dm-time-row input.dm-time-input {
+    width: 98px;
+    flex: 0 0 auto;
+    min-height: 30px;
+    padding: 4px 7px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--panel-2);
+    color: var(--text);
+    font: inherit;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.01em;
+}
+.dm-time-row input.dm-time-input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.dm-time-row input.dm-time-input[aria-invalid="true"] { border-color: var(--red); }
+.dm-time-row .dm-time-now.btn { min-height: 30px; padding: 4px 8px; border-radius: 8px; font-size: 11.5px; }
+.dm-time-hint { color: var(--muted); font-size: 10.5px; white-space: nowrap; }
 .dm-studio-footer .form-status { flex: 1; min-width: 110px; margin: 0; text-align: right; }
 .dm-studio-actions { display: flex; flex: 0 0 auto; gap: 8px; margin-left: auto; }
 .dm-studio-actions .btn { min-width: 88px; }

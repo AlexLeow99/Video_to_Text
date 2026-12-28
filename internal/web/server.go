@@ -66,7 +66,7 @@ func New() http.Handler {
 	mux.HandleFunc("GET /api/videos/{filename}/reaction", s.handleReaction)
 	mux.HandleFunc("POST /api/videos/{filename}/reaction", s.handleReaction)
 
-	return logRequests(mux)
+	return logRequests(withSessionRefresh(mux))
 }
 
 // staticFileHandler serves files only: directories and dot-files (temporary or

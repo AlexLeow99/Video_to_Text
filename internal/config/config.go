@@ -32,6 +32,8 @@ var (
 	SecretKey    string
 )
 
+const legacyDevelopmentSecret = "summavox-dev-secret-change-me"
+
 // ModelList are the local whisper model sizes accepted by converter/transcribe.py.
 var ModelList = []string{"tiny", "base", "small", "medium", "large-v1", "large-v2", "large-v3"}
 
@@ -115,20 +117,52 @@ func Load() {
 		DBPath = filepath.Join(BaseDir, "database.db")
 	}
 	SecretKey = os.Getenv("SECRET_KEY")
-	if SecretKey == "" || SecretKey == "summavox-dev-secret-change-me" {
-		// Never sign sessions with a publicly known fallback. A random
-		// per-process key is safe for local use; it simply invalidates old
-		// sessions after a restart until SECRET_KEY is configured in .env.
-		key := make([]byte, 32)
-		if _, err := rand.Read(key); err != nil {
-			log.Fatalf("SECRET_KEY is not set and a random key could not be generated: %v", err)
+	if SecretKey == "" || SecretKey == legacyDevelopmentSecret {
+		// Never sign sessions with a publicly known fallback. Without a
+		// configured SECRET_KEY, keep a generated random key next to the app so
+		// login sessions survive restarts instead of being invalidated on every
+		// launch. The key file is gitignored and is not part of the database.
+		key, keyPath, created, err := loadOrCreateSessionSecret(BaseDir)
+		if err != nil {
+			log.Fatalf("SECRET_KEY is not set and a persistent session key could not be loaded or created: %v", err)
 		}
-		SecretKey = base64.RawURLEncoding.EncodeToString(key)
-		log.Printf("SECRET_KEY is not set; using an ephemeral random key (sessions reset on restart)")
+		SecretKey = key
+		if created {
+			log.Printf("SECRET_KEY is not set; created a persistent session key at %s (login sessions survive restarts)", keyPath)
+		} else {
+			log.Printf("SECRET_KEY is not set; using the persistent session key at %s (login sessions survive restarts)", keyPath)
+		}
 	}
 	for _, dir := range []string{VideosDir, AudiosDir, SubtitlesDir, ImagesDir, UserDir, CommentsDir} {
 		_ = os.MkdirAll(dir, 0o755)
 	}
+}
+
+// loadOrCreateSessionSecret reads the generated signing key from dir, creating
+// it with a fresh random value on first use. Keeping this on disk is what lets
+// signed login sessions survive server restarts when SECRET_KEY is not set.
+func loadOrCreateSessionSecret(dir string) (string, string, bool, error) {
+	path := filepath.Join(dir, ".session-secret")
+	if data, err := os.ReadFile(path); err == nil {
+		key := strings.TrimSpace(string(data))
+		if key != "" && key != legacyDevelopmentSecret {
+			return key, path, false, nil
+		}
+	} else if !os.IsNotExist(err) {
+		return "", path, false, err
+	}
+	keyBytes := make([]byte, 32)
+	if _, err := rand.Read(keyBytes); err != nil {
+		return "", path, false, err
+	}
+	key := base64.RawURLEncoding.EncodeToString(keyBytes)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", path, false, err
+	}
+	if err := os.WriteFile(path, []byte(key+"\n"), 0o600); err != nil {
+		return "", path, false, err
+	}
+	return key, path, true, nil
 }
 
 // findBaseDir prefers the working directory when it contains the project

@@ -10,6 +10,7 @@ summavox
 
 # Secrets / local config
 .env
+.session-secret
 
 # Runtime data
 database
@@ -33,4 +34,3 @@ benchmarks/run/
 
 # automatic database snapshots
 backups/
-

@@ -31,6 +31,22 @@ func (s *server) handlePlayer(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	if !uploadVisibleTo(r, record) {
+		http.NotFound(w, r)
+		return
+	}
+	viewer := sessionUser(r)
+	if record.Status == "ready" {
+		if views, err := store.IncrementViews(filename); err == nil {
+			record.Views = views
+		} else {
+			log.Printf("increment views %s: %v", filename, err)
+		}
+	}
+	reaction, err := store.ReactionSummaryFor(filename, viewer)
+	if err != nil {
+		log.Printf("load reactions %s: %v", filename, err)
+	}
 	related, _ := store.RelatedUploads(filename, 12)
 	comments, _ := store.ListComments(filename)
 	renderPage(w, r, "player", record.Title+" - SummaVox AI", data{
@@ -40,6 +56,7 @@ func (s *server) handlePlayer(w http.ResponseWriter, r *http.Request) {
 		"languageList":  languageTargets(filename),
 		"comments":      comments,
 		"danmakuColors": config.DanmakuColors,
+		"reaction":      reaction,
 	})
 }
 

@@ -40,6 +40,7 @@ func New() http.Handler {
 	mux.HandleFunc("POST /youtube", s.handleYouTube)
 	mux.HandleFunc("GET /manageVideo", s.handleManage)
 	mux.HandleFunc("POST /manageVideo", s.handleManage)
+	mux.HandleFunc("POST /manageVideo/publish", s.handlePublish)
 	mux.HandleFunc("POST /videoInfo", s.handleVideoInfo)
 	mux.HandleFunc("POST /resummarize", s.handleResummarize)
 	mux.HandleFunc("GET /addSubtitle", s.handleAddSubtitle)
@@ -62,6 +63,7 @@ func New() http.Handler {
 	mux.HandleFunc("DELETE /api/profile/avatar", s.handleAvatarRemove)
 	mux.HandleFunc("POST /api/profile/password", s.handleProfilePassword)
 	mux.HandleFunc("GET /api/users/{username}/preview", s.handlePublicProfilePreview)
+	mux.HandleFunc("POST /api/videos/{filename}/reaction", s.handleReaction)
 
 	return logRequests(mux)
 }

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"encoding/json"
 	"net/http"
 	"regexp"
 	"strings"
@@ -12,9 +13,8 @@ var colorRe = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 
 // handleStatus is polled by the player page while a job is running.
 func (s *server) handleStatus(w http.ResponseWriter, r *http.Request) {
-	record, err := store.UploadByFilename(r.PathValue("filename"))
-	if err != nil || record == nil {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
+	record, ok := visibleUploadForAPI(w, r, r.PathValue("filename"))
+	if !ok {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -26,9 +26,17 @@ func (s *server) handleStatus(w http.ResponseWriter, r *http.Request) {
 // handleDanmaku lists (GET) or stores (POST) bullet comments.
 func (s *server) handleDanmaku(w http.ResponseWriter, r *http.Request) {
 	filename := r.PathValue("filename")
+	record, ok := visibleUploadForAPI(w, r, filename)
+	if !ok {
+		return
+	}
 	if r.Method == http.MethodGet {
-		rows, _ := store.ListDanmaku(filename)
-		writeJSON(w, http.StatusOK, rows)
+		rows, err := store.ListDanmaku(filename)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Could not load danmaku."})
+			return
+		}
+		writeJSON(w, http.StatusOK, danmakuDTOs(rows))
 		return
 	}
 	user := sessionUser(r)
@@ -36,49 +44,92 @@ func (s *server) handleDanmaku(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Please log in to send danmaku."})
 		return
 	}
-	var body struct {
-		Content string  `json:"content"`
-		Color   string  `json:"color"`
-		Mode    string  `json:"mode"`
-		Size    string  `json:"size"`
-		Time    float64 `json:"time"`
-	}
-	_ = decodeJSON(r, &body)
-	content := strings.TrimSpace(body.Content)
-	if content == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Danmaku text is empty."})
+	if ct := strings.ToLower(r.Header.Get("Content-Type")); !strings.HasPrefix(ct, "application/json") {
+		writeJSON(w, http.StatusUnsupportedMediaType, map[string]string{"error": "Expected application/json."})
 		return
 	}
-	if runes := []rune(content); len(runes) > 100 {
-		content = string(runes[:100])
+	var body struct {
+		Content string          `json:"content"`
+		Color   string          `json:"color"`
+		Mode    string          `json:"mode"`
+		Size    string          `json:"size"`
+		Time    float64         `json:"time"`
+		Kind    string          `json:"kind"`
+		Effect  json.RawMessage `json:"effect"`
+		Bas     string          `json:"bas"`
 	}
-	color := body.Color
-	if !colorRe.MatchString(color) {
-		color = "#ffffff"
+	r.Body = http.MaxBytesReader(w, r.Body, maxBASSourceBytes+maxAdvancedEffectBytes+(8<<10))
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid danmaku payload."})
+		return
 	}
-	mode := body.Mode
-	if mode != "top" && mode != "bottom" {
-		mode = "scroll"
+	// Plain comments must remain publishable even while the owner previews an
+	// unfinished upload. Visual/BAS effects require a finished video.
+	kind := body.Kind
+	if kind == "" {
+		kind = "normal"
 	}
-	size := body.Size
-	if size != "s" && size != "l" {
-		size = "m"
+	if kind != "normal" && record.Status != "ready" {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "Advanced danmaku are available on ready videos."})
+		return
 	}
 	timePoint := body.Time
 	if timePoint < 0 {
 		timePoint = 0
 	}
 	item := &store.Danmaku{
-		Filename: filename, Username: user, Content: content,
-		Color: color, Mode: mode, Size: size, Time: timePoint, CreatedAt: store.Now(),
+		Filename: filename, Username: user, Color: "#ffffff", Mode: "scroll", Size: "m",
+		Time: timePoint, CreatedAt: store.Now(), Kind: kind,
+	}
+	switch kind {
+	case "normal":
+		content := strings.TrimSpace(body.Content)
+		if content == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Danmaku text is empty."})
+			return
+		}
+		if runes := []rune(content); len(runes) > 100 {
+			content = string(runes[:100])
+		}
+		item.Content = content
+		if colorRe.MatchString(body.Color) {
+			item.Color = body.Color
+		}
+		if body.Mode == "top" || body.Mode == "bottom" {
+			item.Mode = body.Mode
+		}
+		if body.Size == "s" || body.Size == "l" {
+			item.Size = body.Size
+		}
+	case "advanced":
+		effect, canonical, err := parseAdvancedEffect(body.Effect)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		item.Content = effect.Content
+		item.Color = effect.Keyframes[0].Color
+		item.Mode = "advanced"
+		item.Size = "custom"
+		item.Effect = string(canonical)
+	case "bas":
+		source, err := validateBASSource(body.Bas)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		item.Content = "BAS"
+		item.Mode = "bas"
+		item.Bas = source
+	default:
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Unsupported danmaku kind."})
+		return
 	}
 	if err := store.InsertDanmaku(item); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"id": item.ID, "username": user, "content": content,
-		"color": color, "mode": mode, "size": size, "time": timePoint,
-		"created_at": item.CreatedAt,
-	})
+	writeJSON(w, http.StatusOK, danmakuDTOFrom(*item))
 }

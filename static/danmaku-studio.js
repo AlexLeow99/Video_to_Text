@@ -1,0 +1,600 @@
+/* Advanced danmaku studio: normalized keyframes, drag editing and BAS input. */
+(function () {
+    'use strict';
+    var studio = document.getElementById('danmakuStudio');
+    if (!studio) return;
+
+    var $ = function (id) { return document.getElementById(id); };
+    var openBtn = $('openDanmakuStudio');
+    var stage = $('dmStudioStage');
+    var stageItem = $('dmStudioItem');
+    var keyframeList = $('dmKeyframeList');
+    var textInput = $('dmTextInput');
+    var fontSize = $('dmFontSize');
+    var fontSizeValue = $('dmFontSizeValue');
+    var fontFamily = $('dmFontFamily');
+    var durationInput = $('dmDuration');
+    var easing = $('dmEasing');
+    var textColor = $('dmTextColor');
+    var strokeColor = $('dmStrokeColor');
+    var strokeWidth = $('dmStrokeWidth');
+    var strokeWidthValue = $('dmStrokeWidthValue');
+    var bold = $('dmBold');
+    var shadow = $('dmShadow');
+    var keyTime = $('dmKeyTime');
+    var keyColor = $('dmKeyColor');
+    var xInput = $('dmX');
+    var yInput = $('dmY');
+    var zInput = $('dmZ');
+    var zValue = $('dmZValue');
+    var scaleInput = $('dmScale');
+    var scaleValue = $('dmScaleValue');
+    var opacityInput = $('dmOpacity');
+    var opacityValue = $('dmOpacityValue');
+    var rotateX = $('dmRotateX');
+    var rotateXValue = $('dmRotateXValue');
+    var rotateY = $('dmRotateY');
+    var rotateYValue = $('dmRotateYValue');
+    var rotateZ = $('dmRotateZ');
+    var rotateZValue = $('dmRotateZValue');
+    var selectedLabel = $('dmSelectedKeyframeLabel');
+    var addKeyframeBtn = $('dmAddKeyframe');
+    var removeKeyframeBtn = $('dmRemoveKeyframe');
+    var previewBtn = $('dmPreviewBtn');
+    var basInput = $('dmBasInput');
+    var basSampleBtn = $('dmBasSample');
+    var basValidateBtn = $('dmBasValidate');
+    var studioAt = $('dmStudioAt');
+    var statusEl = $('dmStudioStatus');
+    var sendBtn = $('dmStudioSend');
+    var closeBtn = studio.querySelector('.dm-studio-close');
+    var card = studio.querySelector('.dm-studio-card');
+    var tabs = Array.prototype.slice.call(studio.querySelectorAll('[data-dm-tab]'));
+    var visualPanel = $('dmPanelVisual');
+    var basPanel = $('dmPanelBas');
+
+    var keyframes = [];
+    var selected = 0;
+    var duration = 4;
+    var initialized = false;
+    var sending = false;
+    var previewing = false;
+    var previewFrame = 0;
+    var previousFocus = null;
+    var activeTab = 'visual';
+    var dragging = false;
+    var dragPointerId = null;
+    var dragX = 0;
+    var dragY = 0;
+
+    var BAS_SAMPLE = [
+        'def text title {',
+        '    content = "BAS 弹幕"',
+        '    fontSize = 6%',
+        '    x = 20%',
+        '    y = 50%',
+        '    anchorX = 0.5',
+        '    anchorY = 0.5',
+        '    color = 0x80D8FF',
+        '    bold = 1',
+        '}',
+        'set title {',
+        '    x = 80%',
+        '    y = 50%',
+        '    rotateZ = 360',
+        '    scale = 1.4',
+        '    color = 0xFF9100',
+        '} 6s'
+    ].join('\n');
+
+    function T(key) { return window.T ? window.T(key) : key; }
+    function TF(key, params) { return window.TF ? window.TF(key, params) : T(key); }
+    function round(n, digits) { var p = Math.pow(10, digits == null ? 2 : digits); return Math.round(n * p) / p; }
+    function clamp(n, lo, hi) { return Math.max(lo, Math.min(hi, n)); }
+    function fmtTime(sec) {
+        sec = Math.max(0, Number(sec) || 0);
+        var m = Math.floor(sec / 60);
+        var s = (sec - m * 60).toFixed(1);
+        if (s.length < 4) s = '0' + s;
+        return (m < 10 ? '0' : '') + m + ':' + s;
+    }
+    function setStatus(text, kind) {
+        statusEl.textContent = text || '';
+        statusEl.classList.remove('is-success', 'is-error');
+        if (kind === 'success' || kind === 'error') statusEl.classList.add('is-' + kind);
+    }
+    function newKeyframe(t, x, y) {
+        return { t: t, x: x, y: y, z: 0, rx: 0, ry: 0, rz: 0, scale: 1, opacity: 1, color: '#ffffff' };
+    }
+    function initDraft() {
+        if (initialized) return;
+        initialized = true;
+        textInput.value = T('studio.default_text');
+        duration = 4;
+        durationInput.value = String(duration);
+        keyframes = [newKeyframe(0, 0.12, 0.5), newKeyframe(duration, 0.88, 0.5)];
+        selected = 0;
+    }
+
+    function syncBaseLabels() {
+        fontSizeValue.textContent = Number(fontSize.value).toString().replace(/\.0$/, '') + '%';
+        strokeWidthValue.textContent = Number(strokeWidth.value).toFixed(2).replace(/0+$/, '').replace(/\.$/, '') + '%';
+    }
+    function syncKeyframeControls() {
+        var k = keyframes[selected];
+        if (!k) return;
+        selectedLabel.textContent = TF('studio.keyframe_label', { n: selected + 1 });
+        keyTime.value = round(k.t, 2);
+        keyTime.disabled = selected === 0 || selected === keyframes.length - 1;
+        xInput.value = round(k.x, 2);
+        yInput.value = round(k.y, 2);
+        zInput.value = k.z;
+        zValue.textContent = Number(k.z).toFixed(2);
+        scaleInput.value = k.scale;
+        scaleValue.textContent = Number(k.scale).toFixed(2);
+        opacityInput.value = k.opacity;
+        opacityValue.textContent = Number(k.opacity).toFixed(2);
+        rotateX.value = k.rx;
+        rotateXValue.textContent = String(Math.round(k.rx));
+        rotateY.value = k.ry;
+        rotateYValue.textContent = String(Math.round(k.ry));
+        rotateZ.value = k.rz;
+        rotateZValue.textContent = String(Math.round(k.rz));
+        keyColor.value = k.color;
+        textColor.value = k.color;
+    }
+    function renderKeyframeList() {
+        keyframeList.innerHTML = '';
+        keyframes.forEach(function (k, i) {
+            var btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'dm-kf-btn' + (i === selected ? ' active' : '');
+            btn.textContent = TF('studio.keyframe_label', { n: i + 1 }) + ' · ' + round(k.t, 2) + 's';
+            btn.setAttribute('aria-pressed', i === selected ? 'true' : 'false');
+            btn.addEventListener('click', function () {
+                if (previewing) stopPreview();
+                selected = i;
+                renderKeyframeList();
+                syncKeyframeControls();
+                renderStudioPreview();
+            });
+            keyframeList.appendChild(btn);
+        });
+        addKeyframeBtn.disabled = keyframes.length >= 12;
+        removeKeyframeBtn.disabled = keyframes.length <= 2;
+    }
+
+    function buildEffect() {
+        var previewText = textInput.value.trim() || T('studio.default_text');
+        return {
+            template: 'text',
+            content: previewText,
+            font_size: Number(fontSize.value) || 5,
+            font_family: fontFamily.value || 'sans-serif',
+            bold: bold.checked,
+            text_shadow: shadow.checked,
+            stroke_width: Number(strokeWidth.value) || 0,
+            stroke_color: strokeColor.value || '#000000',
+            duration: duration,
+            easing: easing.value || 'linear',
+            z_index: 1,
+            keyframes: keyframes.map(function (k) {
+                return {
+                    t: round(k.t, 4), x: round(k.x, 4), y: round(k.y, 4), z: round(k.z, 4),
+                    rx: round(k.rx, 4), ry: round(k.ry, 4), rz: round(k.rz, 4),
+                    scale: round(k.scale, 4), opacity: round(k.opacity, 4), color: k.color
+                };
+            })
+        };
+    }
+
+    function renderStateAt(elapsed) {
+        if (!window.DanmakuFX || !window.DanmakuRenderer) return;
+        var W = stage.clientWidth, H = stage.clientHeight;
+        if (!W || !H) return;
+        var effect = buildEffect();
+        var state;
+        try { state = DanmakuFX.evaluateAdvanced(effect, elapsed); } catch (err) {
+            setStatus(err.message || T('studio.invalid_value'), 'error');
+            return;
+        }
+        if (state) DanmakuRenderer.applyState(stageItem, state, W, H);
+    }
+    function renderStudioPreview() {
+        if (studio.hidden) return;
+        renderStateAt(keyframes[selected] ? keyframes[selected].t : 0);
+    }
+    function edited() {
+        if (previewing) stopPreview();
+        renderStudioPreview();
+    }
+
+    function stopPreview() {
+        if (!previewing) return;
+        previewing = false;
+        cancelAnimationFrame(previewFrame);
+        previewBtn.textContent = T('studio.preview');
+        previewBtn.setAttribute('aria-pressed', 'false');
+        setStatus('', '');
+        renderStudioPreview();
+    }
+    function startPreview() {
+        if (!window.DanmakuFX || !window.DanmakuRenderer) return;
+        var result = DanmakuFX.validateAdvanced(buildEffect());
+        if (!result.ok) {
+            setStatus(TF('studio.bas_invalid', { error: (result.errors && result.errors[0] && (result.errors[0].message || result.errors[0])) || T('studio.invalid_value') }), 'error');
+            return;
+        }
+        var compiled;
+        try { compiled = DanmakuFX.compileAdvanced(result.value); } catch (err) {
+            setStatus(err.message || T('studio.invalid_value'), 'error');
+            return;
+        }
+        previewing = true;
+        previewBtn.textContent = T('studio.stop_preview');
+        previewBtn.setAttribute('aria-pressed', 'true');
+        setStatus(T('studio.preview_status'), '');
+        var started = performance.now();
+        function tick(now) {
+            if (!previewing) return;
+            var t = ((now - started) / 1000) % duration;
+            var state = null;
+            try { state = compiled.evaluate(t); } catch (err) { state = null; }
+            if (state && stage.clientWidth) DanmakuRenderer.applyState(stageItem, state, stage.clientWidth, stage.clientHeight);
+            previewFrame = requestAnimationFrame(tick);
+        }
+        previewFrame = requestAnimationFrame(tick);
+    }
+
+    function selectKeyframe(i) {
+        selected = clamp(i, 0, keyframes.length - 1);
+        renderKeyframeList();
+        syncKeyframeControls();
+        renderStudioPreview();
+    }
+
+    fontSize.addEventListener('input', function () { syncBaseLabels(); edited(); });
+    fontFamily.addEventListener('change', edited);
+    easing.addEventListener('change', edited);
+    textInput.addEventListener('input', edited);
+    bold.addEventListener('change', edited);
+    shadow.addEventListener('change', edited);
+    strokeColor.addEventListener('input', edited);
+    strokeWidth.addEventListener('input', function () { syncBaseLabels(); edited(); });
+    textColor.addEventListener('input', function () {
+        keyframes.forEach(function (k) { k.color = textColor.value; });
+        keyColor.value = textColor.value;
+        edited();
+    });
+    keyColor.addEventListener('input', function () {
+        keyframes[selected].color = keyColor.value;
+        textColor.value = keyColor.value;
+        edited();
+    });
+
+    function bindRange(input, valueEl, prop, digits) {
+        input.addEventListener('input', function () {
+            var value = parseFloat(input.value);
+            if (!isFinite(value)) return;
+            keyframes[selected][prop] = value;
+            if (valueEl) valueEl.textContent = digits === 0 ? String(Math.round(value)) : Number(value).toFixed(digits);
+            edited();
+        });
+    }
+    bindRange(zInput, zValue, 'z', 2);
+    bindRange(scaleInput, scaleValue, 'scale', 2);
+    bindRange(opacityInput, opacityValue, 'opacity', 2);
+    bindRange(rotateX, rotateXValue, 'rx', 0);
+    bindRange(rotateY, rotateYValue, 'ry', 0);
+    bindRange(rotateZ, rotateZValue, 'rz', 0);
+
+    function bindPosition(input, prop) {
+        input.addEventListener('change', function () {
+            var value = round(parseFloat(input.value), 2);
+            if (!isFinite(value)) { input.value = round(keyframes[selected][prop], 2); return; }
+            value = clamp(value, -1, 2);
+            keyframes[selected][prop] = value;
+            input.value = value;
+            edited();
+        });
+    }
+    bindPosition(xInput, 'x');
+    bindPosition(yInput, 'y');
+    keyTime.addEventListener('change', function () {
+        var value = round(parseFloat(keyTime.value), 2);
+        var ok = isFinite(value) && value >= 0 && value <= duration;
+        if (selected === 0) ok = ok && value === 0;
+        else if (selected === keyframes.length - 1) ok = ok && Math.abs(value - duration) < 0.001;
+        else ok = ok && value > keyframes[selected - 1].t + 0.001 && value < keyframes[selected + 1].t - 0.001;
+        if (!ok) {
+            setStatus(T('studio.invalid_time'), 'error');
+            syncKeyframeControls();
+            return;
+        }
+        keyframes[selected].t = value;
+        renderKeyframeList();
+        edited();
+    });
+    durationInput.addEventListener('change', function () {
+        var next = Number(durationInput.value);
+        if (!isFinite(next) || next < 0.2 || next > 60) {
+            setStatus(T('studio.invalid_value'), 'error');
+            durationInput.value = String(duration);
+            return;
+        }
+        var old = duration;
+        if (old > 0 && next !== old) {
+            keyframes.forEach(function (k, i) {
+                if (i === 0) k.t = 0;
+                else if (i === keyframes.length - 1) k.t = next;
+                else k.t = round(k.t * next / old, 2);
+            });
+        }
+        duration = next;
+        durationInput.value = String(next);
+        renderKeyframeList();
+        syncKeyframeControls();
+        edited();
+    });
+
+    addKeyframeBtn.addEventListener('click', function () {
+        if (previewing) stopPreview();
+        if (keyframes.length >= 12) { setStatus(T('studio.add_max'), 'error'); return; }
+        var bestIndex = 0, bestGap = -1;
+        for (var i = 0; i < keyframes.length - 1; i++) {
+            var gap = keyframes[i + 1].t - keyframes[i].t;
+            if (gap > bestGap) { bestGap = gap; bestIndex = i; }
+        }
+        var mid = (keyframes[bestIndex].t + keyframes[bestIndex + 1].t) / 2;
+        if (bestGap < 0.02) { setStatus(T('studio.invalid_time'), 'error'); return; }
+        var state = DanmakuFX.evaluateAdvanced(buildEffect(), mid);
+        keyframes.splice(bestIndex + 1, 0, {
+            t: round(mid, 2), x: state.x, y: state.y, z: state.z,
+            rx: state.rotateX, ry: state.rotateY, rz: state.rotateZ,
+            scale: state.scale, opacity: state.opacity, color: state.color
+        });
+        selectKeyframe(bestIndex + 1);
+        setStatus('', '');
+    });
+    removeKeyframeBtn.addEventListener('click', function () {
+        if (previewing) stopPreview();
+        if (keyframes.length <= 2) { setStatus(T('studio.remove_min'), 'error'); return; }
+        keyframes.splice(selected, 1);
+        selectKeyframe(Math.min(selected, keyframes.length - 1));
+        setStatus('', '');
+    });
+    previewBtn.addEventListener('click', function () {
+        if (previewing) stopPreview(); else startPreview();
+    });
+
+    /* Drag directly on the stage. Stored values are ratios, never pixels. */
+    function endDrag() {
+        if (!dragging) return;
+        dragging = false;
+        stage.classList.remove('is-dragging');
+        if (dragPointerId !== null && stage.releasePointerCapture) {
+            try { stage.releasePointerCapture(dragPointerId); } catch (err) {}
+        }
+        dragPointerId = null;
+    }
+    stage.addEventListener('pointerdown', function (event) {
+        if (previewing) stopPreview();
+        if (event.pointerType === 'mouse' && event.button !== 0) return;
+        dragging = true;
+        dragPointerId = event.pointerId;
+        dragX = event.clientX;
+        dragY = event.clientY;
+        stage.classList.add('is-dragging');
+        if (stage.setPointerCapture) {
+            try { stage.setPointerCapture(event.pointerId); } catch (err) {}
+        }
+        event.preventDefault();
+    });
+    stage.addEventListener('pointermove', function (event) {
+        if (!dragging || event.pointerId !== dragPointerId) return;
+        var rect = stage.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+        var k = keyframes[selected];
+        k.x = clamp(k.x + (event.clientX - dragX) / rect.width, 0, 1);
+        k.y = clamp(k.y + (event.clientY - dragY) / rect.height, 0, 1);
+        dragX = event.clientX;
+        dragY = event.clientY;
+        xInput.value = round(k.x, 3);
+        yInput.value = round(k.y, 3);
+        renderStudioPreview();
+    });
+    stage.addEventListener('pointerup', endDrag);
+    stage.addEventListener('pointercancel', endDrag);
+    stage.addEventListener('lostpointercapture', function () { dragging = false; stage.classList.remove('is-dragging'); dragPointerId = null; });
+    stage.addEventListener('keydown', function (event) {
+        if (previewing) return;
+        var step = event.shiftKey ? 0.05 : 0.01;
+        var handled = true;
+        var k = keyframes[selected];
+        if (event.key === 'ArrowLeft') k.x = clamp(k.x - step, 0, 1);
+        else if (event.key === 'ArrowRight') k.x = clamp(k.x + step, 0, 1);
+        else if (event.key === 'ArrowUp') k.y = clamp(k.y - step, 0, 1);
+        else if (event.key === 'ArrowDown') k.y = clamp(k.y + step, 0, 1);
+        else handled = false;
+        if (handled) {
+            event.preventDefault();
+            xInput.value = round(k.x, 3);
+            yInput.value = round(k.y, 3);
+            edited();
+        }
+    });
+
+    /* BAS tab */
+    function basWarningsText(warnings) {
+        return (warnings || []).map(function (w) { return typeof w === 'string' ? w : (w.message || w.code || ''); })
+            .filter(Boolean).join('; ');
+    }
+    function validateBas() {
+        var source = basInput.value.trim();
+        if (!source) {
+            setStatus(T('studio.bas_empty'), 'error');
+            basInput.focus();
+            return null;
+        }
+        try {
+            var parsed = DanmakuFX.parseBAS(source);
+            var text = TF('studio.bas_valid', { count: parsed.objects.length });
+            var warnings = basWarningsText(parsed.warnings);
+            if (warnings) text += ' ' + TF('studio.bas_warnings', { text: warnings });
+            setStatus(text, 'success');
+            return parsed;
+        } catch (err) {
+            setStatus(TF('studio.bas_invalid', { error: err.message || String(err) }), 'error');
+            return null;
+        }
+    }
+    basSampleBtn.addEventListener('click', function () {
+        basInput.value = BAS_SAMPLE;
+        setStatus('', '');
+        validateBas();
+    });
+    basValidateBtn.addEventListener('click', validateBas);
+    basInput.addEventListener('input', function () { setStatus('', ''); });
+
+    function activateTab(name, focusTab) {
+        stopPreview();
+        activeTab = name === 'bas' ? 'bas' : 'visual';
+        tabs.forEach(function (tab) {
+            var on = tab.dataset.dmTab === activeTab;
+            tab.classList.toggle('active', on);
+            tab.setAttribute('aria-selected', on ? 'true' : 'false');
+            tab.tabIndex = on ? 0 : -1;
+        });
+        visualPanel.hidden = activeTab !== 'visual';
+        basPanel.hidden = activeTab !== 'bas';
+        if (focusTab) {
+            var active = tabs.filter(function (t) { return t.dataset.dmTab === activeTab; })[0];
+            if (active) active.focus();
+        }
+        if (activeTab === 'visual') renderStudioPreview();
+        setStatus('', '');
+    }
+    tabs.forEach(function (tab) {
+        tab.addEventListener('click', function () { activateTab(tab.dataset.dmTab, false); });
+        tab.addEventListener('keydown', function (event) {
+            if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+            event.preventDefault();
+            activateTab(activeTab === 'visual' ? 'bas' : 'visual', true);
+        });
+    });
+
+    function openStudio() {
+        if (!CURRENT_USER) { alert(T('studio.login_to_studio')); return; }
+        initDraft();
+        previousFocus = document.activeElement;
+        video.pause();
+        studio.hidden = false;
+        document.body.classList.add('dm-studio-open');
+        studioAt.textContent = TF('studio.send_at', { time: fmtTime(video.currentTime) });
+        setStatus('', '');
+        activateTab('visual', false);
+        renderKeyframeList();
+        syncKeyframeControls();
+        syncBaseLabels();
+        renderStudioPreview();
+        if (closeBtn) closeBtn.focus({ preventScroll: true });
+    }
+    function closeStudio(force) {
+        if (studio.hidden || (sending && !force)) return;
+        stopPreview();
+        studio.hidden = true;
+        document.body.classList.remove('dm-studio-open');
+        endDrag();
+        var target = previousFocus;
+        previousFocus = null;
+        if (target && document.contains(target) && target.focus) target.focus({ preventScroll: true });
+    }
+    openBtn.addEventListener('click', openStudio);
+    studio.querySelectorAll('[data-dm-studio-close]').forEach(function (el) {
+        el.addEventListener('click', function () { closeStudio(false); });
+    });
+
+    async function sendStudio() {
+        if (!CURRENT_USER) { alert(T('studio.login_to_studio')); return; }
+        if (sending) return;
+        var payload = { time: Math.max(0, Number(video.currentTime) || 0) };
+        if (activeTab === 'visual') {
+            if (!textInput.value.trim()) {
+                setStatus(T('studio.invalid_text'), 'error');
+                textInput.focus();
+                return;
+            }
+            var effect = buildEffect();
+            var checked = DanmakuFX.validateAdvanced(effect);
+            if (!checked.ok) {
+                var message = checked.errors && checked.errors[0];
+                setStatus(message && (message.message || message) || T('studio.invalid_value'), 'error');
+                return;
+            }
+            payload.kind = 'advanced';
+            // Send our bounded, snake_case model without library-only fields
+            // (such as anchorX) that the server allow-list does not accept.
+            payload.effect = effect;
+        } else {
+            if (!basInput.value.trim()) {
+                setStatus(T('studio.bas_empty'), 'error');
+                basInput.focus();
+                return;
+            }
+            try { DanmakuFX.parseBAS(basInput.value); } catch (err) {
+                setStatus(TF('studio.bas_invalid', { error: err.message || String(err) }), 'error');
+                return;
+            }
+            payload.kind = 'bas';
+            payload.bas = basInput.value.trim();
+        }
+        sending = true;
+        sendBtn.disabled = true;
+        sendBtn.textContent = T('studio.sending');
+        setStatus('', '');
+        try {
+            var res = await fetch('/api/danmaku/' + encodeURIComponent(FILENAME), {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            var data = await res.json().catch(function () { return {}; });
+            if (!res.ok) throw new Error(data.error || T('studio.send_failed'));
+            insertSorted(data);
+            rebuildAt(video.currentTime);
+            sending = false;
+            closeStudio(true);
+        } catch (err) {
+            setStatus(err.message || T('studio.send_failed'), 'error');
+        } finally {
+            sending = false;
+            sendBtn.disabled = false;
+            sendBtn.textContent = T('studio.send');
+        }
+    }
+    sendBtn.addEventListener('click', sendStudio);
+
+    document.addEventListener('keydown', function (event) {
+        if (studio.hidden) return;
+        if (event.key === 'Escape') {
+            event.preventDefault();
+            closeStudio(false);
+            return;
+        }
+        if (event.key !== 'Tab') return;
+        var focusable = Array.prototype.slice.call(
+            studio.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex="0"]')
+        ).filter(function (el) { return el.getClientRects().length > 0; });
+        if (!focusable.length) return;
+        var first = focusable[0], last = focusable[focusable.length - 1];
+        if (event.shiftKey && (document.activeElement === first || !card.contains(document.activeElement))) {
+            event.preventDefault();
+            last.focus();
+        } else if (!event.shiftKey && (document.activeElement === last || !card.contains(document.activeElement))) {
+            event.preventDefault();
+            first.focus();
+        }
+    });
+
+    initDraft();
+})();

@@ -58,19 +58,19 @@ func PublicProfileStatsFor(username string) (PublicStats, error) {
 	var s PublicStats
 	if err := db.QueryRow(
 		`SELECT COUNT(*), COALESCE(SUM(COALESCE(duration, 0)), 0)
-		 FROM uploads WHERE username = ? AND COALESCE(status, 'ready') = 'ready'`,
+		 FROM uploads WHERE username = ? AND COALESCE(status, 'ready') = 'ready' AND COALESCE(published, 1) = 1`,
 		username).Scan(&s.Videos, &s.DurationSeconds); err != nil {
 		return s, fmt.Errorf("public upload stats: %w", err)
 	}
 	if err := db.QueryRow(
 		`SELECT COUNT(*) FROM comments c JOIN uploads u ON u.filename = c.filename
-		 WHERE c.username = ? AND COALESCE(u.status, 'ready') = 'ready'`,
+		 WHERE c.username = ? AND COALESCE(u.status, 'ready') = 'ready' AND COALESCE(u.published, 1) = 1`,
 		username).Scan(&s.Comments); err != nil {
 		return s, fmt.Errorf("public comment stats: %w", err)
 	}
 	if err := db.QueryRow(
 		`SELECT COUNT(*) FROM danmaku d JOIN uploads u ON u.filename = d.filename
-		 WHERE d.username = ? AND COALESCE(u.status, 'ready') = 'ready'`,
+		 WHERE d.username = ? AND COALESCE(u.status, 'ready') = 'ready' AND COALESCE(u.published, 1) = 1`,
 		username).Scan(&s.Danmaku); err != nil {
 		return s, fmt.Errorf("public danmaku stats: %w", err)
 	}
@@ -81,7 +81,7 @@ func PublicProfileStatsFor(username string) (PublicStats, error) {
 func PublicUploadsByUser(username string) ([]Upload, error) {
 	return queryUploads(
 		`SELECT `+uploadCols+` FROM uploads
-		 WHERE username = ? AND COALESCE(status, 'ready') = 'ready'
+		 WHERE username = ? AND COALESCE(status, 'ready') = 'ready' AND COALESCE(published, 1) = 1
 		 ORDER BY id DESC`, username)
 }
 

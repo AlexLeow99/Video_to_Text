@@ -30,6 +30,7 @@
 
         <div class="danmaku-bar">
             <button class="btn ghost small" id="danmakuToggle" type="button">{{T "player.danmaku_on"}}</button>
+            <button class="btn ghost small dm-studio-open" id="openDanmakuStudio" type="button">{{T "player.advanced_button"}}</button>
             <input type="text" id="danmakuInput" maxlength="100"
                    placeholder="{{if .user}}{{T "player.danmaku_placeholder"}}{{else}}{{T "player.danmaku_placeholder_login"}}{{end}}"
                    {{if not .user}}disabled{{end}}>
@@ -55,6 +56,22 @@
         </div>
 
         <h1 class="watch-title">{{.targets.Title}}</h1>
+
+        <div class="watch-engagement">
+            <div class="reaction-group" aria-label="{{T "player.reaction_aria"}}">
+                <button class="reaction-btn{{if eq .reaction.UserReaction 1}} active{{end}}" id="likeBtn" type="button" aria-pressed="{{if eq .reaction.UserReaction 1}}true{{else}}false{{end}}">
+                    <span aria-hidden="true">&#128077;</span><span>{{T "player.like"}}</span><strong id="likeCount">{{.reaction.Likes}}</strong>
+                </button>
+                <button class="reaction-btn dislike{{if eq .reaction.UserReaction -1}} active{{end}}" id="dislikeBtn" type="button" aria-pressed="{{if eq .reaction.UserReaction -1}}true{{else}}false{{end}}">
+                    <span aria-hidden="true">&#128078;</span><span>{{T "player.dislike"}}</span><strong id="dislikeCount">{{.reaction.Dislikes}}</strong>
+                </button>
+                <span class="rating-pill" id="ratingPill"></span>
+            </div>
+            <div class="watch-view-stats">
+                <span class="view-stat"><span aria-hidden="true">&#128065;</span> <strong id="viewCount">{{.targets.Views}}</strong> {{T "player.views"}}</span>
+                {{if not .targets.Published}}<span class="chip yellow">{{T "player.unpublished_badge"}}</span>{{end}}
+            </div>
+        </div>
 
         <div class="uploader-row">
             {{if .targets.Username}}
@@ -162,13 +179,220 @@
         {{end}}
     </aside>
 </div>
+{{if not $processing}}
+<div class="dm-studio" id="danmakuStudio" hidden>
+    <div class="dm-studio-backdrop" data-dm-studio-close></div>
+    <section class="dm-studio-card" role="dialog" aria-modal="true" aria-labelledby="dmStudioTitle" tabindex="-1">
+        <div class="dm-studio-head">
+            <div>
+                <span class="profile-kicker">{{T "studio.kicker"}}</span>
+                <h2 id="dmStudioTitle">{{T "studio.title"}}</h2>
+                <p>{{T "studio.subtitle"}}</p>
+            </div>
+            <button class="dm-studio-close" type="button" data-dm-studio-close aria-label="{{T "studio.close"}}">&times;</button>
+        </div>
+        <div class="dm-studio-tabs" role="tablist" aria-label="{{T "studio.tabs_aria"}}">
+            <button class="dm-studio-tab active" id="dmTabVisual" type="button" role="tab" aria-selected="true" aria-controls="dmPanelVisual" data-dm-tab="visual">{{T "studio.visual_tab"}}</button>
+            <button class="dm-studio-tab" id="dmTabBas" type="button" role="tab" aria-selected="false" aria-controls="dmPanelBas" data-dm-tab="bas">{{T "studio.bas_tab"}}</button>
+        </div>
+        <div class="dm-studio-panel" id="dmPanelVisual" role="tabpanel" aria-labelledby="dmTabVisual">
+            <div class="dm-studio-layout">
+                <div class="dm-studio-preview">
+                    <div class="dm-stage" id="dmStudioStage" tabindex="0" role="application" aria-label="{{T "studio.stage_aria"}}">
+                        <span class="dm-stage-grid" aria-hidden="true"></span>
+                        <span class="dm-stage-item" id="dmStudioItem"></span>
+                    </div>
+                    <p class="dm-stage-tip">{{T "studio.drag_tip"}}</p>
+                    <div class="dm-keyframe-bar">
+                        <span class="dm-field-label">{{T "studio.keyframes"}}</span>
+                        <div class="dm-keyframes" id="dmKeyframeList" role="group" aria-label="{{T "studio.keyframes_aria"}}"></div>
+                        <button class="btn ghost small" id="dmAddKeyframe" type="button">{{T "studio.add_keyframe"}}</button>
+                    </div>
+                </div>
+                <div class="dm-studio-controls">
+                    <div class="dm-control-grid">
+                        <div class="dm-control dm-control-wide">
+                            <label for="dmTextInput">{{T "studio.content"}}</label>
+                            <input type="text" id="dmTextInput" maxlength="200" autocomplete="off">
+                        </div>
+                        <div class="dm-control">
+                            <label for="dmFontSize">{{T "studio.font_size"}} <span class="dm-value" id="dmFontSizeValue">5%</span></label>
+                            <input type="range" id="dmFontSize" min="1" max="30" step="0.5" value="5">
+                        </div>
+                        <div class="dm-control">
+                            <label for="dmFontFamily">{{T "studio.font_family"}}</label>
+                            <select id="dmFontFamily">
+                                <option value="">{{T "studio.font_default"}}</option>
+                                <option value="Segoe UI">Segoe UI</option>
+                                <option value="Microsoft YaHei">Microsoft YaHei</option>
+                                <option value="SimSun">SimSun</option>
+                                <option value="KaiTi">KaiTi</option>
+                                <option value="Georgia">Georgia</option>
+                                <option value="Consolas">Consolas</option>
+                            </select>
+                        </div>
+                        <div class="dm-control">
+                            <label for="dmDuration">{{T "studio.duration"}}</label>
+                            <input type="number" id="dmDuration" min="0.2" max="60" step="0.1" value="4">
+                        </div>
+                        <div class="dm-control">
+                            <label for="dmEasing">{{T "studio.easing"}}</label>
+                            <select id="dmEasing">
+                                <option value="linear">{{T "studio.ease_linear"}}</option>
+                                <option value="easeIn">{{T "studio.ease_in"}}</option>
+                                <option value="easeOut">{{T "studio.ease_out"}}</option>
+                                <option value="easeInOut">{{T "studio.ease_inout"}}</option>
+                            </select>
+                        </div>
+                        <div class="dm-control">
+                            <label for="dmTextColor">{{T "studio.color"}}</label>
+                            <input type="color" id="dmTextColor" value="#ffffff">
+                        </div>
+                        <div class="dm-control">
+                            <label for="dmStrokeColor">{{T "studio.stroke_color"}}</label>
+                            <input type="color" id="dmStrokeColor" value="#000000">
+                        </div>
+                        <div class="dm-control dm-control-wide">
+                            <label for="dmStrokeWidth">{{T "studio.stroke_width"}} <span class="dm-value" id="dmStrokeWidthValue">0%</span></label>
+                            <input type="range" id="dmStrokeWidth" min="0" max="2" step="0.05" value="0">
+                        </div>
+                        <div class="dm-control dm-control-wide dm-toggles">
+                            <label class="dm-check"><input type="checkbox" id="dmBold" checked><span>{{T "studio.bold"}}</span></label>
+                            <label class="dm-check"><input type="checkbox" id="dmShadow" checked><span>{{T "studio.shadow"}}</span></label>
+                        </div>
+                    </div>
+                    <fieldset class="dm-keyframe-fields">
+                        <legend>{{T "studio.keyframe_state"}} <span id="dmSelectedKeyframeLabel"></span></legend>
+                        <div class="dm-control-grid">
+                            <div class="dm-control">
+                                <label for="dmKeyTime">{{T "studio.time"}}</label>
+                                <input type="number" id="dmKeyTime" min="0" step="0.01">
+                            </div>
+                            <div class="dm-control">
+                                <label for="dmKeyColor">{{T "studio.color_keyframe"}}</label>
+                                <input type="color" id="dmKeyColor" value="#ffffff">
+                            </div>
+                            <div class="dm-control">
+                                <label for="dmX">{{T "studio.x"}}</label>
+                                <input type="number" id="dmX" min="-1" max="2" step="0.01">
+                            </div>
+                            <div class="dm-control">
+                                <label for="dmY">{{T "studio.y"}}</label>
+                                <input type="number" id="dmY" min="-1" max="2" step="0.01">
+                            </div>
+                            <div class="dm-control">
+                                <label for="dmZ">{{T "studio.z"}} <span class="dm-value" id="dmZValue">0.00</span></label>
+                                <input type="range" id="dmZ" min="-2" max="2" step="0.05" value="0">
+                            </div>
+                            <div class="dm-control">
+                                <label for="dmScale">{{T "studio.scale"}} <span class="dm-value" id="dmScaleValue">1.00</span></label>
+                                <input type="range" id="dmScale" min="0.05" max="4" step="0.05" value="1">
+                            </div>
+                            <div class="dm-control">
+                                <label for="dmOpacity">{{T "studio.opacity"}} <span class="dm-value" id="dmOpacityValue">1.00</span></label>
+                                <input type="range" id="dmOpacity" min="0" max="1" step="0.01" value="1">
+                            </div>
+                            <div class="dm-control">
+                                <label for="dmRotateX">{{T "studio.rotate_x"}} <span class="dm-value" id="dmRotateXValue">0</span></label>
+                                <input type="range" id="dmRotateX" min="-360" max="360" step="1" value="0">
+                            </div>
+                            <div class="dm-control">
+                                <label for="dmRotateY">{{T "studio.rotate_y"}} <span class="dm-value" id="dmRotateYValue">0</span></label>
+                                <input type="range" id="dmRotateY" min="-360" max="360" step="1" value="0">
+                            </div>
+                            <div class="dm-control">
+                                <label for="dmRotateZ">{{T "studio.rotate_z"}} <span class="dm-value" id="dmRotateZValue">0</span></label>
+                                <input type="range" id="dmRotateZ" min="-360" max="360" step="1" value="0">
+                            </div>
+                            <div class="dm-control dm-control-wide dm-keyframe-actions">
+                                <button class="btn ghost small" id="dmPreviewBtn" type="button" aria-pressed="false">{{T "studio.preview"}}</button>
+                                <button class="link danger" id="dmRemoveKeyframe" type="button">{{T "studio.remove_keyframe"}}</button>
+                            </div>
+                        </div>
+                    </fieldset>
+                </div>
+            </div>
+        </div>
+        <div class="dm-studio-panel" id="dmPanelBas" role="tabpanel" aria-labelledby="dmTabBas" hidden>
+            <p class="dm-bas-hint">{{T "studio.bas_hint"}}</p>
+            <textarea class="dm-bas-input" id="dmBasInput" spellcheck="false" placeholder="{{T "studio.bas_placeholder"}}" aria-label="{{T "studio.bas_tab"}}"></textarea>
+            <div class="dm-bas-actions">
+                <button class="btn ghost small" id="dmBasSample" type="button">{{T "studio.bas_sample"}}</button>
+                <button class="btn ghost small" id="dmBasValidate" type="button">{{T "studio.bas_validate"}}</button>
+            </div>
+        </div>
+        <div class="dm-studio-footer">
+            <p class="dm-studio-at" id="dmStudioAt"></p>
+            <p class="form-status" id="dmStudioStatus" role="status" aria-live="polite"></p>
+            <div class="dm-studio-actions">
+                <button class="btn ghost" type="button" data-dm-studio-close>{{T "common.cancel"}}</button>
+                <button class="btn primary" id="dmStudioSend" type="button">{{T "studio.send"}}</button>
+            </div>
+        </div>
+    </section>
+</div>
+{{end}}
 {{end}}
 {{define "scripts"}}
 {{$processing := ne .targets.Status "ready"}}
 {{if not $processing}}
+<script src="/static/danmaku-fx.js"></script>
 <script>
     const FILENAME = {{js .filename}};
     const CURRENT_USER = {{js .user}};
+
+    /* ---------------- likes / dislikes ---------------- */
+    (function initReactions() {
+        const likeBtn = document.getElementById('likeBtn');
+        const dislikeBtn = document.getElementById('dislikeBtn');
+        const likeCount = document.getElementById('likeCount');
+        const dislikeCount = document.getElementById('dislikeCount');
+        const ratingPill = document.getElementById('ratingPill');
+        let state = {{js .reaction}};
+        let reactionBusy = false;
+
+        function paintReaction() {
+            likeCount.textContent = state.likes || 0;
+            dislikeCount.textContent = state.dislikes || 0;
+            likeBtn.classList.toggle('active', state.user_reaction === 1);
+            dislikeBtn.classList.toggle('active', state.user_reaction === -1);
+            likeBtn.setAttribute('aria-pressed', state.user_reaction === 1 ? 'true' : 'false');
+            dislikeBtn.setAttribute('aria-pressed', state.user_reaction === -1 ? 'true' : 'false');
+            const total = (state.likes || 0) + (state.dislikes || 0);
+            ratingPill.textContent = total ? TF('player.rating_value', { percent: Math.round(state.likes * 100 / total) }) : T('player.rating_none');
+            ratingPill.classList.toggle('is-empty', !total);
+        }
+
+        async function react(kind) {
+            if (!CURRENT_USER) { alert(T('player.login_to_react')); return; }
+            if (reactionBusy) return;
+            const target = kind === 'like' ? (state.user_reaction === 1 ? 'none' : 'like')
+                : (state.user_reaction === -1 ? 'none' : 'dislike');
+            reactionBusy = true;
+            likeBtn.disabled = true;
+            dislikeBtn.disabled = true;
+            try {
+                const res = await fetch('/api/videos/' + encodeURIComponent(FILENAME) + '/reaction', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ reaction: target })
+                });
+                const data = await res.json().catch(function () { return {}; });
+                if (!res.ok) { alert(data.error || T('player.reaction_failed')); return; }
+                state = data;
+                paintReaction();
+            } catch (err) {
+                alert(T('player.network_error'));
+            } finally {
+                reactionBusy = false;
+                likeBtn.disabled = false;
+                dislikeBtn.disabled = false;
+            }
+        }
+        likeBtn.addEventListener('click', function () { react('like'); });
+        dislikeBtn.addEventListener('click', function () { react('dislike'); });
+        paintReaction();
+    })();
 
     /* ---------------- danmaku ---------------- */
     const video = document.getElementById('video');
@@ -254,7 +478,99 @@
         return best;
     }
 
+    /* Advanced text effects: x/y/z, rotation, scale and color are evaluated
+       from normalized values, so every screen size maps to the same layout. */
+    const basCache = new Map();
+
+    function applyDanmakuState(el, state, W, H) {
+        if (!el || !state) return;
+        const ax = Number.isFinite(state.anchorX) ? state.anchorX : 0.5;
+        const ay = Number.isFinite(state.anchorY) ? state.anchorY : 0.5;
+        if (el.textContent !== (state.content || '')) el.textContent = state.content || '';
+        el.style.fontSize = (state.fontSize * W) + 'px';
+        el.style.fontFamily = state.fontFamily || 'sans-serif';
+        el.style.fontWeight = state.bold ? '700' : '400';
+        el.style.color = state.color || '#ffffff';
+        el.style.opacity = String(state.opacity == null ? 1 : state.opacity);
+        el.style.textShadow = state.textShadow ? '1px 1px 2px rgba(0,0,0,.95), 0 0 6px rgba(0,0,0,.65)' : 'none';
+        const strokePx = (state.strokeWidth || 0) * W;
+        el.style.webkitTextStroke = strokePx > 0.15 ? (strokePx + 'px ' + (state.strokeColor || '#000000')) : '0px transparent';
+        el.style.setProperty('paint-order', 'stroke fill');
+        el.style.zIndex = String(state.zIndex || 0);
+        el.style.left = (state.x * W) + 'px';
+        el.style.top = (state.y * H) + 'px';
+        el.style.transformOrigin = (ax * 100) + '% ' + (ay * 100) + '%';
+        const zPx = (state.z || 0) * W;
+        const perspective = Math.max(500, W * 1.1);
+        el.style.transform = 'translate(' + (-ax * 100) + '%, ' + (-ay * 100) + '%) perspective(' + perspective + 'px)'
+            + ' translate3d(' + zPx.toFixed(2) + 'px, 0px, 0px)'
+            + ' rotateX(' + state.rotateX + 'deg) rotateY(' + state.rotateY + 'deg) rotateZ(' + state.rotateZ + 'deg)'
+            + ' scale(' + state.scale + ')';
+        el.style.visibility = 'visible';
+    }
+    window.DanmakuRenderer = { applyState: applyDanmakuState };
+
+    function basObjectsFor(item) {
+        if (basCache.has(item.id)) return basCache.get(item.id);
+        let objects = [];
+        try {
+            if (window.DanmakuFX && item.bas) objects = DanmakuFX.parseBAS(item.bas).objects || [];
+        } catch (err) { objects = []; }
+        basCache.set(item.id, objects);
+        return objects;
+    }
+
+    function spawnAdvanced(item, T) {
+        const key = 'a' + item.id;
+        if (active.has(key) || !item.effect || !window.DanmakuFX) return;
+        const start = Number(item.time) || 0;
+        const duration = Number(item.effect.duration) || 0;
+        if (duration <= 0 || T < start || T > start + duration) return;
+        const el = document.createElement('span');
+        el.className = 'danmaku-item danmaku-pro';
+        layer.appendChild(el);
+        const act = {
+            el: el, mode: 'fx', start: start, end: start + duration,
+            render: function (now) {
+                let state = null;
+                try { state = DanmakuFX.evaluateAdvanced(item.effect, now - start); } catch (err) { return; }
+                if (!state) { el.style.visibility = 'hidden'; return; }
+                applyDanmakuState(el, state, layer.clientWidth, layer.clientHeight);
+            }
+        };
+        active.set(key, act);
+        act.render(T);
+    }
+
+    function spawnBas(item, T) {
+        if (!window.DanmakuFX) return;
+        const base = Number(item.time) || 0;
+        basObjectsFor(item).forEach(function (obj, index) {
+            const key = 'b' + item.id + ':' + index;
+            if (active.has(key)) return;
+            const start = base + (Number(obj.start) || 0);
+            const duration = Number(obj.duration) || 0;
+            if (duration <= 0 || T < start || T > start + duration || typeof obj.evaluate !== 'function') return;
+            const el = document.createElement('span');
+            el.className = 'danmaku-item danmaku-pro';
+            layer.appendChild(el);
+            const act = {
+                el: el, mode: 'fx', start: start, end: start + duration,
+                render: function (now) {
+                    let state = null;
+                    try { state = obj.evaluate(now - start); } catch (err) { return; }
+                    if (!state) { el.style.visibility = 'hidden'; return; }
+                    applyDanmakuState(el, state, layer.clientWidth, layer.clientHeight);
+                }
+            };
+            active.set(key, act);
+            act.render(T);
+        });
+    }
+
     function spawn(item, T) {
+        if (item.kind === 'advanced') { spawnAdvanced(item, T); return; }
+        if (item.kind === 'bas') { spawnBas(item, T); return; }
         if (active.has(item.id)) return;       // idempotent: duplicates are impossible
         const W = layer.clientWidth;
         if (W <= 0) return;
@@ -292,6 +608,11 @@
     function updateActive(T) {
         const W = layer.clientWidth;
         active.forEach(function (act, id) {
+            if (act.mode === 'fx') {
+                if (T >= act.end) { removeActive(id); return; }
+                if (T >= act.start) act.render(T);
+                return;
+            }
             if (act.mode === 'scroll') {
                 const x = W - (T - act.start) * act.speed;
                 if (x + act.width < -30) { removeActive(id); return; }
@@ -311,7 +632,17 @@
         clearActive();
         const W = layer.clientWidth;
         if (W <= 0) { lastRenderT = T; lastUpdateT = -1; return; }
-        const lookback = (W + 800) / scrollSpeed(W) + 2;   // bullets still mid-flight
+        let longest = FIXED_HOLD;
+        danmakuList.forEach(function (item) {
+            if (item.kind === 'advanced' && item.effect) {
+                longest = Math.max(longest, Number(item.effect.duration) || 0);
+            } else if (item.kind === 'bas') {
+                basObjectsFor(item).forEach(function (obj) {
+                    longest = Math.max(longest, Number(obj.duration) || 0);
+                });
+            }
+        });
+        const lookback = Math.max((W + 800) / scrollSpeed(W) + 2, longest + 0.5);   // bullets still in flight
         for (let i = lowerBound(T - lookback); i < danmakuList.length && danmakuList[i].time <= T; i++) {
             spawn(danmakuList[i], T);
         }
@@ -340,10 +671,20 @@
         .then(function (r) { return r.json(); })
         .then(function (list) {
             danmakuList = list;
+            basCache.clear();
             rebuildAt(video.currentTime);
         })
         .catch(function () {});
     requestAnimationFrame(engineTick);
+    if (window.ResizeObserver) {
+        let resizeFrame = 0;
+        new ResizeObserver(function () {
+            cancelAnimationFrame(resizeFrame);
+            resizeFrame = requestAnimationFrame(function () {
+                if (layer.clientWidth > 0) rebuildAt(video.currentTime);
+            });
+        }).observe(layer);
+    }
 
     dmToggle.addEventListener('click', function () {
         danmakuOn = !danmakuOn;
@@ -581,6 +922,7 @@
         commentTitle.textContent = TF('comments.title_count', { count: count });
     }
 </script>
+<script src="/static/danmaku-studio.js"></script>
 {{else}}
 <script>
     const FILENAME = {{js .filename}};

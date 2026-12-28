@@ -16,6 +16,7 @@ YouTube downloads.
 | transcription (cloud API vs local whisper) | `internal/transcribe/transcribe.go` |
 | background job stages, progress numbers | `internal/pipeline/pipeline.go` |
 | profile center, avatars, public profiles | `internal/web/profile.go`, `internal/web/avatar.go`, `internal/web/public_profile.go`, `internal/store/profile.go`, `templates/profile.html`, `templates/publicProfile.html`, `static/profile.js`, `static/app.js` |
+| likes / views / publishing, advanced danmaku | `internal/store/engagement.go`, `internal/web/engagement.go`, `internal/web/danmaku.go`, `static/danmaku-fx.js`, `static/danmaku-studio.js`, `tests/danmaku-fx.test.cjs` |
 | UI texts (English / 简体中文)          | `internal/i18n/i18n.go`      |
 | routes, pages, sessions, JSON APIs     | `internal/web/` (`server.go` = route table) |
 | page markup / JS                       | `templates/` (Go html/template, `layout.html` is the shell) |
@@ -37,6 +38,8 @@ YouTube downloads.
 - **Theme & language settings**: light/dark mode toggle, custom accent color picker, and UI language switch (English / 简体中文).
 - **Profile center**: drag-and-drop or click-to-upload avatar with an offline Canvas cropper (drag/zoom, keyboard + touch), editable display name, private email and bio, password change, video/comment/danmaku activity stats, recent uploads, and quick actions. Avatar handling is fully self-hosted with no CDN dependency.
 - **Public profiles for guests**: author avatars and names on cards, player uploader rows, comments and recommendations open a small accessible profile preview first. Only the preview's "View full profile" button navigates to `/u/<username>`, which shows public bio, ready uploads and public activity totals. Email and draft/failed uploads are never exposed.
+- **Likes, dislikes, views and publishing**: signed-in viewers can like/dislike (toggle, switch, cancel), the player shows counts and a positive-rating percentage, views increment on player loads, and owners can publish/unpublish finished videos from Manage Videos. Unpublished or unfinished records are hidden from guests, search, related videos and public profiles.
+- **Advanced danmaku studio + BAS**: a responsive, self-hosted visual editor with draggable text, multiple keyframes, X/Y/Z motion, X/Y/Z rotation, scale, opacity, color interpolation, font/outline/shadow and easing. A safe zero-dependency BAS text-script parser supports `def text`, `set` / `then set`, parallel sets and multi-object text animations; see [docs/advanced-danmaku.md](docs/advanced-danmaku.md) for the supported subset and official references.
 - **YouTube import** via yt-dlp, video management, subtitle editing/translation.
 
 ## Build & Run (Windows)

@@ -1,0 +1,49 @@
+# 视频互动、发布与高级弹幕
+
+## 数据与行为
+
+- **点赞 / 点踩**：登录用户每个视频最多一个评价，可以点赞、取消、改成点踩或再次取消；游客可看到统计但不能投票。`video_reactions` 以 `(filename, username)` 为主键，`POST /api/videos/{filename}/reaction` 接收 `{"reaction":"like"|"dislike"|"none"}`，返回最新 `likes`、`dislikes`、`user_reaction`。页面显示好评率 `likes / (likes + dislikes)`；没有评价时显示“暂无评分”。
+- **播放量**：`uploads.views` 在播放页实际打开时原子递增，播放页显示播放次数。
+- **发布 / 下架**：上传记录新增 `published`（旧记录和新记录默认公开）。作者在管理页对已完成视频点“下架/发布”，游客索引、搜索、相关推荐、公开主页与视频接口只接受 `status='ready' AND published=1`。作者本人仍可打开自己的未发布/未完成视频预览。删除视频同时清理评价。
+
+## 高级弹幕（可视化）
+
+播放页登录用户点击“高级弹幕…”打开工作室：
+
+- 在 16:9 舞台里直接**拖动文字**；坐标以舞台宽高比例（0..1）保存，拖动值越小越靠左/上。
+- 多个关键帧（2–12 个，默认起止两帧）组成时间轴；每一帧可单独设置 `X / Y`、`Z 深度（×舞台宽度）`、`rotateX / rotateY / rotateZ`、`scale`、`opacity`、`color`。
+- 全局设置：弹幕文字、字号（舞台宽度的百分比）、字体、粗体、阴影、描边宽度/颜色、持续时间（0.2–60s）、缓动（linear / easeIn / easeOut / easeInOut）。
+- 预览按钮循环播放整个关键帧动画；发送时把动画插入当前播放时间，并立即在播放器里出现（弹幕写入后重新构建当前时刻的活动弹幕）。保存结构包含在 `danmaku.effect`（白名单校验后的 JSON 字符串）。
+- **响应式是核心约束**：所有位置只存归一化比例，不存像素。渲染时用当前弹幕层宽高换算 `left/top/fontSize/strokeWidth`，Z 平移 = `z × 当前宽度`；旋转/缩放以归一化锚点为中心。`ResizeObserver` 监听弹幕层，窗口缩放、横竖屏切换、全屏或不同设备宽度变化时按同一时间点重建，所以元素不会因为分辨率改变而丢失或偏到另一个相对位置。
+
+## BAS 文本弹幕
+
+实现了零依赖、不执行代码的 BAS 文本对象子集，参考官方资料：
+
+- [bilibili/bas 官方仓库](https://github.com/bilibili/bas) · [官方指南](https://bilibili.github.io/bas/#/guide) · [官方文档](https://bilibili.github.io/bas/#/docs)
+- [BAS 弹幕基础教学（Bilibili 专栏）](https://www.bilibili.com/read/cv8276701/)
+
+`parseBAS` 支持：
+
+- `def text NAME { content = "..." fontSize = 6% x = 10% y = 50% anchorX = .5 anchorY = .5 color = 0x80D8FF bold = 1 ... }`
+- `set NAME { x = 90% rotateZ = 360 ... } 6s`、`then set ...` 串联、连续顶层 `set` 并行、用 `{ set ... set ... }` 表示并行组。
+- 可动画属性：`x y alpha color scale rotateX rotateY rotateZ`；`content` / `fontSize` 可在 `set` 中切换（在段结束时生效）；`duration` 覆盖生命周期。
+- 时间 `500ms`、`1.5s`、`1m30s`、`20.5s500ms`；颜色 `0xRRGGBB`；常见 easing 别名（`ease-in`、`easeOut` 等）。
+- **归一化**：百分比坐标/字号本来就跟舞台比例；官方允许的绝对数字（例如 `x=640`、`fontSize=25`）按 1280×720 设计基准转换成比例，再随容器缩放。BAS 没有 Z 位移轴时 `z=0`，需要 Z 轴移动请用可视化关键帧。
+- 该子集**不执行** `path`、`button`、`parent` 嵌套、`let` 模板；遇到这些/不安全字体/未知语法会给出可读错误。未知 easing 回退为 linear 并给警告；在管理端明确提示支持的是 BAS **文本**对象。
+- 安全性：自写词法/语法解析器、纯数据、无 `eval`/`Function`/`innerHTML`/CSS 字符串拼接；`textContent` 写入内容，字体名白名单，严格对象名/长度/数值/嵌套/时长限制。参考官方历史 XSS/CSS 注入问题，不信任脚本里的任何“样式字符串”。
+
+脚本以原文存入 `danmaku.bas`，`POST /api/danmaku/{filename}` 现在接受三种 `kind`：
+
+| kind | 字段 | 说明 |
+| --- | --- | --- |
+| `normal`（或省略） | `content color mode size time` | 原普通弹幕，兼容旧客户端 |
+| `advanced` | `effect`（完整关键帧 JSON）、`time` | 可视化工作室产生的归一化动画 |
+| `bas` | `bas`（原文）、`time` | 服务端先做结构/长度/文本对象校验，浏览器端再解析渲染 |
+
+## 代码结构与验证
+
+- 纯计算：`static/danmaku-fx.js`（浏览器 `window.DanmakuFX`，Node `require`），单测 `tests/danmaku-fx.test.cjs`。
+- 编辑器：`static/danmaku-studio.js`；播放器集成与响应式渲染：`templates/player.html`（内联引擎 + `DanmakuRenderer.applyState`）。
+- 服务端：`internal/web/danmaku.go`（白名单校验/DTO）、`internal/web/engagement.go`、`internal/store/engagement.go`、`internal/store/store.go`、`internal/i18n/i18n.go`。
+- 测试：`go test ./...`、`go vet ./...`、`node --test tests/danmaku-fx.test.cjs`（11 个内核测试组），以及隔离沙箱的浏览器端到端测试（赞踩/播放量/发布、拖拽关键帧、XYZ 旋转、BAS 发送/回放、320–1440px 多宽度位置保持验证）。

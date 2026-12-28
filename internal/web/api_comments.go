@@ -17,6 +17,9 @@ import (
 // image/GIF attachment (multipart field "image").
 func (s *server) handleComments(w http.ResponseWriter, r *http.Request) {
 	filename := r.PathValue("filename")
+	if _, ok := visibleUploadForAPI(w, r, filename); !ok {
+		return
+	}
 	if r.Method == http.MethodGet {
 		rows, _ := store.ListComments(filename)
 		writeJSON(w, http.StatusOK, rows)
@@ -112,6 +115,9 @@ func (s *server) handleCommentDelete(w http.ResponseWriter, r *http.Request) {
 
 // handleAsk answers a question about a video using its subtitle transcript.
 func (s *server) handleAsk(w http.ResponseWriter, r *http.Request) {
+	if _, ok := visibleUploadForAPI(w, r, r.PathValue("filename")); !ok {
+		return
+	}
 	filename := r.PathValue("filename")
 	var body struct {
 		Question string `json:"question"`

@@ -89,8 +89,12 @@ func (s *server) handleManage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	targets, _ := store.UploadsByUser(user)
+	totalViews := 0
+	for _, target := range targets {
+		totalViews += target.Views
+	}
 	renderPage(w, r, "manageVideo", T(r, "manage.title"),
-		data{"targets": targets})
+		data{"targets": targets, "manageCount": len(targets), "manageViews": totalViews})
 }
 
 func renderVideoInfoPage(w http.ResponseWriter, r *http.Request, record *store.Upload, subtitle string, pending [][2]string) {

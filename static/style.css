@@ -2054,26 +2054,201 @@ a.tag-chip:hover { border-color: var(--accent-ink); color: var(--accent-ink); te
 .side-meta { color: var(--muted); font-size: 12px; margin-top: 4px; }
 
 /* ------------------------------------------------ manage page */
-.manage-row {
+.manage-shell { max-width: 1120px; margin: 0 auto; }
+.manage-head {
     display: flex;
-    align-items: center;
+    align-items: flex-end;
+    justify-content: space-between;
+    flex-wrap: wrap;
     gap: 16px;
-    padding: 14px 0;
-    border-bottom: 1px solid var(--border);
+    margin: 0 0 22px;
+}
+.manage-head-copy { min-width: 0; }
+.manage-head h1 {
+    margin: 0 0 5px;
+    font-size: clamp(26px, 2.6vw, 32px);
+    line-height: 1.15;
+    letter-spacing: -0.02em;
+}
+.manage-sub { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.55; }
+.manage-upload-link { flex: 0 0 auto; min-height: 36px; padding: 7px 15px; font-size: 13px; }
+.manage-list { display: flex; flex-direction: column; gap: 14px; }
+.manage-row {
+    position: relative;
+    display: flex;
+    align-items: stretch;
+    gap: 18px;
+    padding: 14px;
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    background: var(--panel);
+    cursor: pointer;
+    transition: border-color 0.2s var(--ease-out), background 0.2s ease, transform 0.22s var(--ease-out), box-shadow 0.22s ease;
+}
+.manage-row:hover {
+    border-color: color-mix(in srgb, var(--accent) 42%, var(--border));
+    background: color-mix(in srgb, var(--accent) 3.5%, var(--panel));
+    transform: translateY(-2px);
+    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.2);
 }
 .manage-thumb {
-    flex: 0 0 180px;
+    position: relative;
+    flex: 0 0 240px;
     aspect-ratio: 16 / 9;
-    border-radius: 8px;
+    display: block;
     overflow: hidden;
+    border-radius: 12px;
     background: var(--panel-2);
+    isolation: isolate;
 }
-.manage-thumb img { width: 100%; height: 100%; object-fit: cover; }
-.manage-info { flex: 1; min-width: 0; }
-.manage-info .title { font-weight: 600; }
-.manage-actions { display: flex; flex-direction: column; gap: 6px; }
+.manage-thumb::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    background: linear-gradient(to top, rgba(0, 0, 0, 0.36), rgba(0, 0, 0, 0) 46%);
+    pointer-events: none;
+}
+.manage-thumb img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    transition: transform 0.45s var(--ease-out);
+}
+.manage-row:hover .manage-thumb img { transform: scale(1.035); }
+.manage-watch-tag {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 6px 11px 6px 9px;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    border-radius: 999px;
+    background: rgba(10, 13, 20, 0.64);
+    color: #fff;
+    font-size: 11.5px;
+    font-weight: 700;
+    line-height: 1.2;
+    white-space: nowrap;
+    backdrop-filter: blur(8px);
+    pointer-events: none;
+    transform: translate(-50%, -50%);
+    transition: transform 0.2s var(--ease-pop), background 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+}
+.manage-watch-tag svg { display: block; width: 13px; height: 13px; }
+.manage-row:hover .manage-watch-tag {
+    border-color: transparent;
+    background: var(--accent);
+    color: var(--on-accent);
+    transform: translate(-50%, -50%) scale(1.06);
+}
+.manage-thumb:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.manage-body {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 6px;
+    padding: 2px 4px 2px 0;
+}
+.manage-title-row { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 7px 10px; min-width: 0; }
+.manage-title {
+    color: var(--text);
+    font-size: 17px;
+    font-weight: 700;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+    border-radius: 4px;
+    transition: color 0.15s ease;
+}
+.manage-row:hover .manage-title, .manage-title:hover { color: var(--accent-ink); }
+.manage-title:hover {
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, var(--accent) 55%, transparent);
+    text-underline-offset: 3px;
+}
+.manage-title:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.manage-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex: 0 0 auto;
+    padding: 2px 9px 2px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.5;
+    white-space: nowrap;
+}
+.manage-status::before {
+    content: "";
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: currentColor;
+    box-shadow: 0 0 0 2px color-mix(in srgb, currentColor 22%, transparent);
+}
+.manage-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; color: var(--muted); font-size: 12.5px; line-height: 1.45; }
+.manage-meta-item { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.manage-meta-icon { display: block; flex: 0 0 auto; width: 14px; height: 14px; opacity: 0.85; }
+.manage-filename { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; opacity: 0.78; }
+.manage-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 7px; cursor: default; }
 .manage-actions form { margin: 0; }
-.manage-actions .btn { width: 110px; }
+.manage-actions .btn { width: auto; min-height: 32px; padding: 5px 12px; border-radius: 999px; font-size: 12.5px; }
+.manage-actions .btn .btn-icon { width: 14px; height: 14px; }
+.manage-actions .delete-form { margin-left: auto; }
+.manage-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    padding: 56px 24px;
+    border-style: dashed;
+    border-color: color-mix(in srgb, var(--border) 85%, var(--accent));
+    border-radius: 18px;
+    background:
+        radial-gradient(circle at 50% 0%, color-mix(in srgb, var(--accent) 8%, transparent), transparent 58%),
+        var(--panel);
+}
+.manage-empty-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 54px;
+    height: 54px;
+    border: 1px solid var(--accent-border);
+    border-radius: 50%;
+    background: var(--accent-soft);
+    color: var(--accent-ink);
+}
+.manage-empty-icon svg { width: 26px; height: 26px; }
+.manage-empty p { margin: 0; color: var(--muted); }
+.manage-empty .btn { margin-top: 6px; }
+@media (max-width: 900px) {
+    .manage-row { gap: 14px; }
+    .manage-thumb { flex-basis: 200px; }
+}
+@media (max-width: 620px) {
+    .manage-head { align-items: flex-start; margin-bottom: 16px; }
+    .manage-upload-link { min-height: 34px; padding: 6px 12px; font-size: 12.5px; }
+    .manage-list { gap: 12px; }
+    .manage-row { flex-direction: column; gap: 12px; padding: 12px; border-radius: 14px; }
+    .manage-row:hover { transform: none; }
+    .manage-thumb { flex-basis: auto; width: 100%; border-radius: 11px; }
+    .manage-body { padding: 0 2px 2px; }
+    .manage-title { font-size: 15.5px; }
+    .manage-actions { gap: 7px; margin-top: 6px; }
+    .manage-actions form, .manage-actions .delete-form { flex: 1 1 calc(50% - 4px); display: flex; margin-left: 0; }
+    .manage-actions form:only-child { flex-basis: 100%; }
+    .manage-actions .btn { flex: 1; width: 100%; min-height: 34px; justify-content: center; }
+    .manage-filename { max-width: 100%; }
+    .manage-empty { padding: 44px 18px; }
+}
 /* ------------------------------------------------ edit pages (videoInfo / addSubtitle) */
 .edit-layout {
     display: grid;
@@ -2177,12 +2352,6 @@ a.tag-chip:hover { border-color: var(--accent-ink); color: var(--accent-ink); te
     border-radius: 14px;
     font-size: 12px;
     color: var(--green);
-}
-
-@media (max-width: 700px) {
-    .manage-row { flex-wrap: wrap; }
-    .manage-thumb { flex-basis: 140px; }
-    .manage-actions { flex-direction: row; }
 }
 
 /* ------------------------------------------------ header settings controls */
@@ -3176,9 +3345,12 @@ a.tag-chip:hover { border-color: var(--accent-ink); color: var(--accent-ink); te
     .dm-side-confirm-btn, .dm-side-tab, .dm-studio-tab, .dm-tab-ink, .dm-menu-item,
     .vctl-menu-item, .comment-menu-item, .reaction-btn, .comment-act,
     .comment-settings-btn, .login-dialog-close, .dm-settings-close, .toast,
-    .video-controls, .danmaku-item,
+    .video-controls, .danmaku-item, .manage-row, .manage-thumb img,
+    .manage-watch-tag, .manage-title,
     .account-popover .account-segment-btn, .account-popover .account-accent-dot,
     .account-popover .account-link, .account-popover .account-logout {
         transition-duration: 0.01ms !important;
     }
+    .manage-row:hover, .manage-row:hover .manage-thumb img { transform: none; }
+    .manage-row:hover .manage-watch-tag { transform: translate(-50%, -50%); }
 }

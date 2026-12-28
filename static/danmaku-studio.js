@@ -307,11 +307,7 @@
             btn.textContent = TF('studio.keyframe_label', { n: i + 1 }) + ' · ' + round(k.t, 2) + 's';
             btn.setAttribute('aria-pressed', i === selected ? 'true' : 'false');
             btn.addEventListener('click', function () {
-                if (previewing) stopPreview();
-                selected = i;
-                renderKeyframeList();
-                syncKeyframeControls();
-                renderStudioPreview();
+                selectKeyframe(i);
             });
             keyframeList.appendChild(btn);
         });
@@ -520,6 +516,7 @@
     }
 
     function selectKeyframe(i) {
+        if (previewing) stopPreview();
         selected = clamp(i, 0, keyframes.length - 1);
         editPreviewSuppressed = false;
         renderKeyframeList();
@@ -636,7 +633,14 @@
         setStatus('', '');
     });
     previewBtn.addEventListener('click', function () {
-        if (previewing) stopPreview(); else startPreview();
+        if (previewing) {
+            stopPreview();
+            // Manual stop returns to editing (auto-finish keeps the stage hidden).
+            editPreviewSuppressed = false;
+            renderStudioPreview();
+        } else {
+            startPreview();
+        }
     });
     if (sendTimeInput) {
         sendTimeInput.addEventListener('input', function () { sendTimeInput.removeAttribute('aria-invalid'); });

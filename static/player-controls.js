@@ -1,0 +1,782 @@
+(function () {
+    'use strict';
+
+    var $ = function (id) { return document.getElementById(id); };
+    var clamp = function (value, min, max) { return Math.min(Math.max(value, min), max); };
+
+    var dmSelectMenus = [];
+    var vctlMenus = [];
+    var closeColorPicker = function () {};
+
+    function closeDmSelects(except) {
+        dmSelectMenus.forEach(function (menu) {
+            if (menu !== except && menu.isOpen()) menu.close(false);
+        });
+    }
+    function closeVctlMenus(except) {
+        vctlMenus.forEach(function (menu) {
+            if (menu !== except && menu.isOpen()) menu.close(false);
+        });
+    }
+
+    /* ---------------- custom danmaku mode / size dropdowns ---------------- */
+    function initDmSelect(selectId, triggerId, menuId) {
+        var select = $(selectId), trigger = $(triggerId), menu = $(menuId);
+        if (!select || !trigger || !menu) return;
+        var wrap = trigger.closest('.dm-icon-select');
+        if (!wrap) return;
+        var open = false;
+
+        function items() { return Array.prototype.slice.call(menu.querySelectorAll('.dm-menu-item')); }
+        function syncSelection() {
+            items().forEach(function (item) {
+                var selected = item.dataset.value === select.value;
+                item.classList.toggle('is-selected', selected);
+                item.setAttribute('aria-selected', selected ? 'true' : 'false');
+            });
+            var label = wrap.dataset.tooltip || select.getAttribute('aria-label') || '';
+            trigger.setAttribute('aria-label', label);
+        }
+        Array.prototype.forEach.call(select.options, function (option) {
+            var item = document.createElement('button');
+            item.type = 'button';
+            item.className = 'dm-menu-item';
+            item.setAttribute('role', 'option');
+            item.dataset.value = option.value;
+            item.textContent = option.textContent.trim();
+            item.addEventListener('click', function () {
+                if (select.value !== option.value) {
+                    select.value = option.value;
+                    select.dispatchEvent(new Event('change', { bubbles: true }));
+                }
+                close(true);
+            });
+            menu.appendChild(item);
+        });
+        function focusItem(delta) {
+            var list = items();
+            if (!list.length) return;
+            var index = list.indexOf(document.activeElement);
+            index = index < 0 ? 0 : (index + delta + list.length) % list.length;
+            list[index].focus({ preventScroll: true });
+        }
+        function close(returnFocus) {
+            if (!open) return;
+            open = false;
+            menu.hidden = true;
+            trigger.setAttribute('aria-expanded', 'false');
+            wrap.classList.remove('is-open');
+            if (returnFocus) trigger.focus({ preventScroll: true });
+        }
+        function show() {
+            if (open) return;
+            closeDmSelects(instance);
+            closeVctlMenus();
+            closeColorPicker(false);
+            open = true;
+            menu.hidden = false;
+            trigger.setAttribute('aria-expanded', 'true');
+            wrap.classList.add('is-open');
+            syncSelection();
+            var selected = menu.querySelector('.dm-menu-item.is-selected') || items()[0];
+            if (selected) selected.focus({ preventScroll: true });
+        }
+        trigger.addEventListener('click', function () { if (open) close(true); else show(); });
+        trigger.addEventListener('keydown', function (event) {
+            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                event.preventDefault();
+                if (!open) show(); else focusItem(event.key === 'ArrowDown' ? 1 : -1);
+            }
+        });
+        menu.addEventListener('keydown', function (event) {
+            if (event.key === 'ArrowDown') { event.preventDefault(); focusItem(1); }
+            else if (event.key === 'ArrowUp') { event.preventDefault(); focusItem(-1); }
+            else if (event.key === 'Home') { event.preventDefault(); var list = items(); if (list[0]) list[0].focus(); }
+            else if (event.key === 'End') { event.preventDefault(); var last = items(); if (last.length) last[last.length - 1].focus(); }
+            else if (event.key === 'Tab') close(false);
+        });
+        select.addEventListener('change', syncSelection);
+        var instance = { wrap: wrap, close: close, isOpen: function () { return open; } };
+        dmSelectMenus.push(instance);
+        syncSelection();
+    }
+    initDmSelect('danmakuMode', 'dmModeBtn', 'dmModeMenu');
+    initDmSelect('danmakuSize', 'dmSizeBtn', 'dmSizeMenu');
+
+    document.addEventListener('click', function (event) {
+        var target = event.target;
+        dmSelectMenus.forEach(function (menu) {
+            if (menu.isOpen() && !menu.wrap.contains(target)) menu.close(false);
+        });
+    });
+    document.addEventListener('keydown', function (event) {
+        if (event.key !== 'Escape') return;
+        var closed = false;
+        dmSelectMenus.forEach(function (menu) {
+            if (menu.isOpen()) { menu.close(true); closed = true; }
+        });
+        if (closed) event.preventDefault();
+    });
+
+    /* ---------------- custom color picker ---------------- */
+    function normalizeHex(value) {
+        var text = String(value || '').trim();
+        if (text.charAt(0) !== '#') text = '#' + text;
+        if (/^#[0-9a-f]{3}$/i.test(text)) {
+            text = '#' + text.charAt(1) + text.charAt(1) + text.charAt(2) + text.charAt(2) + text.charAt(3) + text.charAt(3);
+        }
+        if (!/^#[0-9a-f]{6}$/i.test(text)) return null;
+        return text.toLowerCase();
+    }
+    function hexToRgb(hex) {
+        var value = normalizeHex(hex);
+        if (!value) return [255, 255, 255];
+        return [parseInt(value.slice(1, 3), 16), parseInt(value.slice(3, 5), 16), parseInt(value.slice(5, 7), 16)];
+    }
+    function rgbToHsv(r, g, b) {
+        r /= 255; g /= 255; b /= 255;
+        var max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+        var h = 0;
+        if (d) {
+            if (max === r) h = 60 * (((g - b) / d) % 6);
+            else if (max === g) h = 60 * ((b - r) / d + 2);
+            else h = 60 * ((r - g) / d + 4);
+        }
+        if (h < 0) h += 360;
+        return { h: h, s: max ? (d / max) * 100 : 0, v: max * 100 };
+    }
+    function hsvToHex(h, s, v) {
+        h = ((h % 360) + 360) % 360;
+        s = clamp(s, 0, 100) / 100;
+        v = clamp(v, 0, 100) / 100;
+        var c = v * s;
+        var x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+        var m = v - c;
+        var rgb = [0, 0, 0];
+        if (h < 60) rgb = [c, x, 0];
+        else if (h < 120) rgb = [x, c, 0];
+        else if (h < 180) rgb = [0, c, x];
+        else if (h < 240) rgb = [0, x, c];
+        else if (h < 300) rgb = [x, 0, c];
+        else rgb = [c, 0, x];
+        return '#' + rgb.map(function (channel) {
+            return ('0' + Math.round((channel + m) * 255).toString(16)).slice(-2);
+        }).join('');
+    }
+
+    var colorControl = $('dmCustomColorControl');
+    var colorBtn = $('dmCustomColorBtn');
+    var colorPicker = $('dmColorPicker');
+    var colorArea = $('dmColorArea');
+    var colorMarker = $('dmColorMarker');
+    var colorHue = $('dmColorHue');
+    var colorPreview = $('dmColorPreview');
+    var colorHex = $('dmColorHex');
+    var colorDone = $('dmColorDone');
+    var colorInput = $('danmakuCustomColor');
+    var colorPresets = $('dmColorPresets');
+    var colorOpen = false;
+    var colorDragging = false;
+    var pickerState = { h: 0, s: 100, v: 100 };
+
+    function setCustomColorValue(hex, silent) {
+        if (!colorControl) return;
+        colorControl.style.setProperty('--dm-custom-color', hex);
+        if (!colorInput) return;
+        if (colorInput.value !== hex) colorInput.value = hex;
+        if (!silent) colorInput.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    function paintPicker(hex) {
+        if (colorArea) colorArea.style.setProperty('--dm-hue', pickerState.h);
+        if (colorMarker) {
+            colorMarker.style.left = pickerState.s + '%';
+            colorMarker.style.top = (100 - pickerState.v) + '%';
+        }
+        if (colorHue) colorHue.value = String(Math.round(pickerState.h));
+        if (colorPreview) colorPreview.style.setProperty('--dm-picked', hex);
+    }
+    function commitPickerHsv() {
+        var hex = hsvToHex(pickerState.h, pickerState.s, pickerState.v);
+        paintPicker(hex);
+        if (colorHex) { colorHex.value = hex.toUpperCase(); colorHex.classList.remove('is-invalid'); }
+        setCustomColorValue(hex, false);
+    }
+    function applyPickerHex(hex, fromInput, silent) {
+        var value = normalizeHex(hex);
+        if (!value) return false;
+        var rgb = hexToRgb(value);
+        pickerState = rgbToHsv(rgb[0], rgb[1], rgb[2]);
+        paintPicker(value);
+        if (colorHex && !fromInput) { colorHex.value = value.toUpperCase(); colorHex.classList.remove('is-invalid'); }
+        setCustomColorValue(value, silent === true);
+        return true;
+    }
+    function positionColorPicker() {
+        if (!colorPicker || !colorBtn || colorPicker.hidden) return;
+        var margin = 12, gap = 10;
+        var rect = colorBtn.getBoundingClientRect();
+        var width = colorPicker.offsetWidth;
+        var height = colorPicker.offsetHeight;
+        var left = clamp(rect.left + rect.width / 2 - width / 2, margin, Math.max(margin, window.innerWidth - width - margin));
+        var top = rect.top - gap - height;
+        if (top < margin) {
+            var below = rect.bottom + gap;
+            top = below + height <= window.innerHeight - margin ? below : Math.max(margin, window.innerHeight - margin - height);
+        }
+        colorPicker.style.left = Math.round(left) + 'px';
+        colorPicker.style.top = Math.round(top) + 'px';
+    }
+    function hideColorPicker(restoreFocus) {
+        if (!colorPicker || !colorOpen) return;
+        colorOpen = false;
+        colorPicker.hidden = true;
+        colorControl.classList.remove('is-open');
+        colorBtn.setAttribute('aria-expanded', 'false');
+        if (restoreFocus) colorBtn.focus({ preventScroll: true });
+    }
+    closeColorPicker = hideColorPicker;
+    function showColorPicker() {
+        if (!colorPicker || !colorBtn || !colorInput) return;
+        closeDmSelects();
+        closeVctlMenus();
+        var initial = normalizeHex(colorInput.value) || '#ffffff';
+        applyPickerHex(initial, false, true);
+        colorOpen = true;
+        colorPicker.hidden = false;
+        colorControl.classList.add('is-open');
+        colorBtn.setAttribute('aria-expanded', 'true');
+        positionColorPicker();
+        if (colorArea) colorArea.focus({ preventScroll: true });
+    }
+    if (colorControl && colorBtn && colorPicker && colorInput) {
+        if (colorPresets) {
+            Array.prototype.forEach.call(document.querySelectorAll('.danmaku-colors .danmaku-color'), function (swatch) {
+                var value = normalizeHex(swatch.dataset.color);
+                if (!value) return;
+                var preset = document.createElement('button');
+                preset.type = 'button';
+                preset.className = 'dm-color-preset';
+                preset.style.setProperty('--preset', value);
+                preset.title = value;
+                preset.setAttribute('aria-label', T('player.color') + ' ' + value);
+                preset.addEventListener('click', function () { applyPickerHex(value, false, false); });
+                colorPresets.appendChild(preset);
+            });
+        }
+        var colorsHost = $('danmakuColors');
+        if (colorsHost) {
+            colorsHost.addEventListener('click', function (event) {
+                var swatch = event.target.closest ? event.target.closest('.danmaku-color') : null;
+                if (!swatch) return;
+                var value = normalizeHex(swatch.dataset.color);
+                if (!value) return;
+                colorControl.style.setProperty('--dm-custom-color', value);
+                if (colorOpen) applyPickerHex(value, false, true);
+            });
+        }
+        colorBtn.addEventListener('click', function () {
+            if (colorOpen) hideColorPicker(true); else showColorPicker();
+        });
+        if (colorArea) {
+            colorArea.addEventListener('pointerdown', function (event) {
+                colorDragging = true;
+                colorArea.focus({ preventScroll: true });
+                try { colorArea.setPointerCapture(event.pointerId); } catch (err) {}
+                updateColorFromPointer(event);
+                event.preventDefault();
+            });
+            colorArea.addEventListener('pointermove', function (event) {
+                if (colorDragging) updateColorFromPointer(event);
+            });
+            var endColorDrag = function (event) {
+                if (!colorDragging) return;
+                colorDragging = false;
+                try { colorArea.releasePointerCapture(event.pointerId); } catch (err) {}
+            };
+            colorArea.addEventListener('pointerup', endColorDrag);
+            colorArea.addEventListener('pointercancel', endColorDrag);
+            colorArea.addEventListener('keydown', function (event) {
+                var step = event.shiftKey ? 10 : 5;
+                if (event.key === 'ArrowLeft') { event.preventDefault(); pickerState.s = clamp(pickerState.s - step, 0, 100); commitPickerHsv(); }
+                else if (event.key === 'ArrowRight') { event.preventDefault(); pickerState.s = clamp(pickerState.s + step, 0, 100); commitPickerHsv(); }
+                else if (event.key === 'ArrowUp') { event.preventDefault(); pickerState.v = clamp(pickerState.v + step, 0, 100); commitPickerHsv(); }
+                else if (event.key === 'ArrowDown') { event.preventDefault(); pickerState.v = clamp(pickerState.v - step, 0, 100); commitPickerHsv(); }
+            });
+        }
+        function updateColorFromPointer(event) {
+            if (!colorArea) return;
+            var rect = colorArea.getBoundingClientRect();
+            if (!rect.width || !rect.height) return;
+            pickerState.s = clamp(((event.clientX - rect.left) / rect.width) * 100, 0, 100);
+            pickerState.v = clamp(100 - ((event.clientY - rect.top) / rect.height) * 100, 0, 100);
+            commitPickerHsv();
+        }
+        if (colorHue) {
+            colorHue.addEventListener('input', function () {
+                pickerState.h = Number(colorHue.value) || 0;
+                commitPickerHsv();
+            });
+        }
+        if (colorHex) {
+            colorHex.addEventListener('input', function () {
+                var raw = colorHex.value.trim();
+                if (/^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.test(raw)) {
+                    applyPickerHex(normalizeHex(raw), true, false);
+                } else {
+                    colorHex.classList.toggle('is-invalid', raw.length > 0);
+                }
+            });
+            colorHex.addEventListener('change', function () {
+                var value = normalizeHex(colorHex.value);
+                if (value) applyPickerHex(value, false, false);
+                else applyPickerHex(colorInput.value || '#ffffff', false, true);
+            });
+            colorHex.addEventListener('keydown', function (event) {
+                if (event.key !== 'Enter') return;
+                event.preventDefault();
+                var value = normalizeHex(colorHex.value);
+                if (value) applyPickerHex(value, false, false);
+                colorHex.blur();
+            });
+        }
+        if (colorDone) colorDone.addEventListener('click', function () { hideColorPicker(true); });
+        document.addEventListener('click', function (event) {
+            if (colorOpen && !colorControl.contains(event.target)) hideColorPicker(false);
+        });
+        document.addEventListener('keydown', function (event) {
+            if (event.key === 'Escape' && colorOpen) {
+                event.preventDefault();
+                hideColorPicker(true);
+            }
+        });
+        window.addEventListener('scroll', function () { if (colorOpen) hideColorPicker(false); }, true);
+        window.addEventListener('resize', function () { if (colorOpen) hideColorPicker(false); });
+        applyPickerHex(normalizeHex(colorInput.value) || '#ffffff', false, true);
+        colorControl.style.setProperty('--dm-custom-color', normalizeHex(colorInput.value) || '#ffffff');
+        var activeSwatch = document.querySelector('.danmaku-color.active');
+        if (activeSwatch && normalizeHex(activeSwatch.dataset.color)) {
+            colorControl.style.setProperty('--dm-custom-color', normalizeHex(activeSwatch.dataset.color));
+        }
+    }
+
+    /* ---------------- custom video controls ---------------- */
+    var video = $('video');
+    var playerWrap = document.querySelector('.player-wrap');
+    var videoControls = $('videoControls');
+    if (!video || !playerWrap || !videoControls) return;
+
+    var playBtn = $('videoPlayBtn');
+    var seek = $('videoSeek');
+    var seekWrap = $('videoSeekWrap');
+    var seekPreview = $('videoSeekPreview');
+    var currentLabel = $('videoCurrent');
+    var durationLabel = $('videoDuration');
+    var speedBtn = $('videoSpeedBtn');
+    var speedLabel = $('videoSpeedLabel');
+    var speedMenu = $('videoSpeedMenu');
+    var speedWrap = $('videoSpeedWrap');
+    var subtitleBtn = $('videoSubtitleBtn');
+    var subtitleMenu = $('videoSubtitleMenu');
+    var subtitleWrap = $('videoSubtitleWrap');
+    var muteBtn = $('videoMuteBtn');
+    var volumeInput = $('videoVolume');
+    var pipBtn = $('videoPipBtn');
+    var fullscreenBtn = $('videoFullscreenBtn');
+
+    function formatTime(seconds) {
+        var total = Math.max(0, Math.floor(Number(seconds) || 0));
+        var hours = Math.floor(total / 3600);
+        var minutes = Math.floor((total % 3600) / 60);
+        var secs = total % 60;
+        if (hours > 0) return hours + ':' + ('0' + minutes).slice(-2) + ':' + ('0' + secs).slice(-2);
+        return minutes + ':' + ('0' + secs).slice(-2);
+    }
+    function formatRate(rate) { return String(Number(rate)) + 'x'; }
+    function menuIsOpen(menu) { return menu && !menu.hidden; }
+    function anyVctlMenuOpen() { return vctlMenus.some(function (menu) { return menu.isOpen(); }); }
+    var hoverControls = false;
+    var idleTimer = 0;
+    function hasKeyboardFocusInControls() {
+        var activeElement = document.activeElement;
+        return !!(activeElement && videoControls.contains(activeElement) && activeElement.matches && activeElement.matches(':focus-visible'));
+    }
+    function scheduleIdle() {
+        clearTimeout(idleTimer);
+        if (video.paused || video.ended || hoverControls || anyVctlMenuOpen() || hasKeyboardFocusInControls()) return;
+        idleTimer = window.setTimeout(function () {
+            if (!video.paused && !video.ended && !hoverControls && !anyVctlMenuOpen() && !hasKeyboardFocusInControls()) {
+                playerWrap.classList.add('controls-idle');
+            }
+        }, 2600);
+    }
+    function showControls(restartTimer) {
+        playerWrap.classList.remove('controls-idle');
+        clearTimeout(idleTimer);
+        if (restartTimer !== false) scheduleIdle();
+    }
+    function syncPlayState() {
+        var playing = !video.paused && !video.ended;
+        videoControls.classList.toggle('is-playing', playing);
+        var label = playing ? T('player.video_pause') : T('player.video_play');
+        if (playBtn) {
+            playBtn.setAttribute('aria-label', label);
+            playBtn.dataset.tooltip = label;
+        }
+    }
+    function togglePlay() {
+        if (video.paused || video.ended) {
+            var promise = video.play();
+            if (promise && promise.catch) promise.catch(function () {});
+        } else {
+            video.pause();
+        }
+    }
+
+    var draggingSeek = false;
+    function syncProgress() {
+        if (!seek) return;
+        var duration = Number(video.duration);
+        if (!isFinite(duration) || duration < 0) duration = 0;
+        var current = Number(video.currentTime) || 0;
+        var ratio = draggingSeek ? (Number(seek.value) / 1000) : (duration > 0 ? clamp(current / duration, 0, 1) : 0);
+        var playedPct = ratio * 100;
+        var bufferedPct = 0;
+        try {
+            if (video.buffered && video.buffered.length) {
+                bufferedPct = duration > 0 ? clamp(video.buffered.end(video.buffered.length - 1) / duration * 100, 0, 100) : 0;
+            }
+        } catch (err) {}
+        if (bufferedPct < playedPct) bufferedPct = playedPct;
+        if (!draggingSeek) seek.value = String(Math.round(ratio * 1000));
+        seek.style.setProperty('--played', playedPct.toFixed(2) + '%');
+        seek.style.setProperty('--buffered', bufferedPct.toFixed(2) + '%');
+        seek.disabled = !(duration > 0);
+        var timeText = formatTime(draggingSeek ? ratio * duration : current) + ' / ' + formatTime(duration);
+        if (seek.getAttribute('aria-valuetext') !== timeText) seek.setAttribute('aria-valuetext', timeText);
+        if (currentLabel) currentLabel.textContent = formatTime(draggingSeek ? ratio * duration : current);
+        if (durationLabel) durationLabel.textContent = formatTime(duration);
+    }
+    function seekPreviewAt(event) {
+        if (!seekPreview || !seek || !seekWrap || seek.disabled) return;
+        if (event.pointerType === 'touch') return;
+        var duration = Number(video.duration);
+        if (!isFinite(duration) || duration <= 0) return;
+        var rect = seekWrap.getBoundingClientRect();
+        var ratio = clamp((event.clientX - rect.left) / Math.max(1, rect.width), 0, 1);
+        var left = clamp(event.clientX - rect.left, 28, Math.max(28, rect.width - 28));
+        seekPreview.hidden = false;
+        seekPreview.textContent = formatTime(ratio * duration);
+        seekPreview.style.left = Math.round(left) + 'px';
+    }
+    if (playBtn) playBtn.addEventListener('click', togglePlay);
+    if (video) {
+        video.addEventListener('click', function (event) { if (event.target === video) togglePlay(); });
+        video.addEventListener('play', function () { syncPlayState(); showControls(true); });
+        video.addEventListener('pause', function () { syncPlayState(); showControls(false); });
+        video.addEventListener('ended', function () { syncPlayState(); showControls(false); });
+    }
+    playerWrap.addEventListener('pointermove', function () { showControls(true); });
+    playerWrap.addEventListener('pointerdown', function () { showControls(true); });
+    videoControls.addEventListener('pointerenter', function () { hoverControls = true; showControls(true); });
+    videoControls.addEventListener('pointerleave', function () { hoverControls = false; scheduleIdle(); });
+    videoControls.addEventListener('focusin', function () { showControls(false); });
+    videoControls.addEventListener('keydown', function () { showControls(true); });
+    videoControls.addEventListener('focusout', function () { window.setTimeout(function () { if (!videoControls.contains(document.activeElement)) showControls(true); }, 0); });
+    if (seek) {
+        seek.addEventListener('pointerdown', function () { draggingSeek = true; if (seekPreview) seekPreview.hidden = true; });
+        seek.addEventListener('input', function () {
+            var duration = Number(video.duration);
+            if (isFinite(duration) && duration > 0) video.currentTime = (Number(seek.value) / 1000) * duration;
+        });
+        var endSeek = function () {
+            if (!draggingSeek) return;
+            draggingSeek = false;
+            if (seekPreview) seekPreview.hidden = true;
+            showControls(true);
+        };
+        seek.addEventListener('change', endSeek);
+        seek.addEventListener('pointerup', endSeek);
+        seek.addEventListener('pointercancel', endSeek);
+        seek.addEventListener('blur', function () { draggingSeek = false; if (seekPreview) seekPreview.hidden = true; });
+        seek.addEventListener('keydown', function (event) {
+            var duration = Number(video.duration);
+            if (!isFinite(duration) || duration <= 0) return;
+            var target = null;
+            if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+                target = video.currentTime + (event.shiftKey ? 10 : 5) * (event.key === 'ArrowRight' ? 1 : -1);
+            } else if (event.key === 'Home') target = 0;
+            else if (event.key === 'End') target = duration;
+            else if (event.key === 'PageUp') target = video.currentTime + 10;
+            else if (event.key === 'PageDown') target = video.currentTime - 10;
+            if (target === null) return;
+            event.preventDefault();
+            video.currentTime = clamp(target, 0, duration);
+            showControls(true);
+        });
+        if (seekWrap) {
+            seekWrap.addEventListener('pointermove', seekPreviewAt);
+            seekWrap.addEventListener('pointerleave', function () { if (seekPreview) seekPreview.hidden = true; });
+            seekWrap.addEventListener('pointerdown', function () { if (seekPreview) seekPreview.hidden = true; });
+        }
+    }
+
+    /* speed menu */
+    var rates = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
+    function syncSpeed() {
+        var rate = Number(video.playbackRate) || 1;
+        if (speedLabel) speedLabel.textContent = formatRate(rate);
+        if (speedMenu) {
+            Array.prototype.forEach.call(speedMenu.querySelectorAll('.vctl-menu-item'), function (item) {
+                var selected = Math.abs(Number(item.dataset.rate) - rate) < 0.001;
+                item.classList.toggle('is-selected', selected);
+                item.setAttribute('aria-selected', selected ? 'true' : 'false');
+            });
+        }
+    }
+    if (speedMenu) {
+        rates.forEach(function (rate) {
+            var item = document.createElement('button');
+            item.type = 'button';
+            item.className = 'vctl-menu-item';
+            item.setAttribute('role', 'option');
+            item.dataset.rate = String(rate);
+            item.textContent = formatRate(rate);
+            item.addEventListener('click', function () {
+                video.playbackRate = rate;
+                syncSpeed();
+                closeVctlMenu(speedMenuInstance, true);
+            });
+            speedMenu.appendChild(item);
+        });
+    }
+    video.addEventListener('ratechange', syncSpeed);
+    syncSpeed();
+
+    /* subtitle menu */
+    var tracks = Array.prototype.slice.call(video.querySelectorAll('track'));
+    var subtitleIndex = -1;
+    tracks.forEach(function (track, index) {
+        if (track.hasAttribute('default')) subtitleIndex = index;
+    });
+    function applySubtitleModes() {
+        tracks.forEach(function (track, index) {
+            try { track.track.mode = index === subtitleIndex ? 'showing' : 'disabled'; } catch (err) {}
+        });
+        if (subtitleBtn) {
+            var hasSubs = subtitleIndex >= 0;
+            subtitleBtn.classList.toggle('is-active', hasSubs);
+            subtitleBtn.setAttribute('aria-pressed', hasSubs ? 'true' : 'false');
+        }
+        if (subtitleMenu) {
+            Array.prototype.forEach.call(subtitleMenu.querySelectorAll('.vctl-menu-item'), function (item) {
+                var selected = Number(item.dataset.track) === subtitleIndex;
+                item.classList.toggle('is-selected', selected);
+                item.setAttribute('aria-selected', selected ? 'true' : 'false');
+            });
+        }
+    }
+    if (subtitleMenu) {
+        var offItem = document.createElement('button');
+        offItem.type = 'button';
+        offItem.className = 'vctl-menu-item';
+        offItem.setAttribute('role', 'option');
+        offItem.dataset.track = '-1';
+        offItem.textContent = T('player.subtitles_off');
+        offItem.addEventListener('click', function () { subtitleIndex = -1; applySubtitleModes(); closeVctlMenu(subtitleMenuInstance, true); });
+        subtitleMenu.appendChild(offItem);
+        tracks.forEach(function (track, index) {
+            var item = document.createElement('button');
+            item.type = 'button';
+            item.className = 'vctl-menu-item';
+            item.setAttribute('role', 'option');
+            item.dataset.track = String(index);
+            item.textContent = track.getAttribute('label') || T('player.subtitle_default');
+            item.addEventListener('click', function () { subtitleIndex = index; applySubtitleModes(); closeVctlMenu(subtitleMenuInstance, true); });
+            subtitleMenu.appendChild(item);
+        });
+    }
+    applySubtitleModes();
+
+    /* volume */
+    function syncVolume() {
+        var muted = video.muted || video.volume === 0;
+        videoControls.classList.toggle('is-muted', muted);
+        var pct = Math.round((muted ? 0 : video.volume) * 100);
+        if (volumeInput) {
+            volumeInput.value = String(pct);
+            volumeInput.style.setProperty('--vol', pct + '%');
+        }
+        if (muteBtn) {
+            var label = muted ? T('player.video_unmute') : T('player.video_mute');
+            muteBtn.setAttribute('aria-label', label);
+            muteBtn.dataset.tooltip = label;
+        }
+    }
+    if (muteBtn) {
+        muteBtn.addEventListener('click', function () {
+            if (video.muted || video.volume === 0) {
+                if (video.volume === 0) video.volume = 0.7;
+                video.muted = false;
+            } else {
+                video.muted = true;
+            }
+            syncVolume();
+        });
+    }
+    if (volumeInput) {
+        volumeInput.addEventListener('input', function () {
+            var value = clamp(Number(volumeInput.value) / 100, 0, 1);
+            video.volume = value;
+            video.muted = value === 0;
+            syncVolume();
+        });
+    }
+    video.addEventListener('volumechange', syncVolume);
+    syncVolume();
+
+    /* fullscreen */
+    function fullscreenElement() { return document.fullscreenElement || document.webkitFullscreenElement || null; }
+    function syncFullscreen() {
+        var active = fullscreenElement() === playerWrap;
+        videoControls.classList.toggle('is-fullscreen', active);
+        if (fullscreenBtn) {
+            var label = active ? T('player.video_exit_fullscreen') : T('player.video_fullscreen');
+            fullscreenBtn.setAttribute('aria-label', label);
+            fullscreenBtn.dataset.tooltip = label;
+        }
+    }
+    if (fullscreenBtn) {
+        fullscreenBtn.addEventListener('click', function () {
+            if (fullscreenElement()) {
+                var exit = document.exitFullscreen || document.webkitExitFullscreen;
+                if (exit) { var result = exit.call(document); if (result && result.catch) result.catch(function () {}); }
+            } else {
+                var enter = playerWrap.requestFullscreen || playerWrap.webkitRequestFullscreen;
+                if (enter) { var promise = enter.call(playerWrap); if (promise && promise.catch) promise.catch(function () {}); }
+            }
+        });
+    }
+    document.addEventListener('fullscreenchange', syncFullscreen);
+    document.addEventListener('webkitfullscreenchange', syncFullscreen);
+    syncFullscreen();
+
+    /* picture in picture (only when supported) */
+    if (pipBtn) {
+        if (document.pictureInPictureEnabled && video.requestPictureInPicture) {
+            pipBtn.hidden = false;
+            pipBtn.addEventListener('click', function () {
+                var action = document.pictureInPictureElement ? document.exitPictureInPicture() : video.requestPictureInPicture();
+                if (action && action.catch) action.catch(function () {});
+            });
+            var syncPip = function () {
+                var active = document.pictureInPictureElement === video;
+                var label = active ? T('player.video_exit_pip') : T('player.video_pip');
+                pipBtn.setAttribute('aria-label', label);
+                pipBtn.dataset.tooltip = label;
+            };
+            video.addEventListener('enterpictureinpicture', syncPip);
+            video.addEventListener('leavepictureinpicture', syncPip);
+            syncPip();
+        } else {
+            pipBtn.hidden = true;
+        }
+    }
+
+    /* shared fixed-position popup menus inside the video controls */
+    var speedMenuInstance = null;
+    var subtitleMenuInstance = null;
+    function positionVctlMenu(menu, trigger) {
+        if (!menu || !trigger || menu.hidden) return;
+        var margin = 8, gap = 8;
+        var rect = trigger.getBoundingClientRect();
+        menu.style.maxHeight = Math.max(120, Math.min(260, window.innerHeight - 16)) + 'px';
+        var width = menu.offsetWidth;
+        var height = menu.offsetHeight;
+        var left = clamp(rect.right - width, margin, Math.max(margin, window.innerWidth - width - margin));
+        var top = rect.top - gap - height;
+        if (top < margin) {
+            var below = rect.bottom + gap;
+            top = below + height <= window.innerHeight - margin ? below : Math.max(margin, window.innerHeight - margin - height);
+        }
+        menu.style.left = Math.round(left) + 'px';
+        menu.style.top = Math.round(top) + 'px';
+    }
+    function closeVctlMenu(instance, returnFocus) {
+        if (!instance || !instance.isOpen()) return;
+        instance.close(returnFocus);
+    }
+    function initVctlMenu(wrap, trigger, menu, onOpen) {
+        if (!wrap || !trigger || !menu) return null;
+        var open = false;
+        function close(returnFocus) {
+            if (!open) return;
+            open = false;
+            menu.hidden = true;
+            trigger.setAttribute('aria-expanded', 'false');
+            if (returnFocus) trigger.focus({ preventScroll: true });
+            if (!anyVctlMenuOpen()) showControls(true);
+        }
+        function show() {
+            if (open) return;
+            closeDmSelects();
+            closeColorPicker(false);
+            vctlMenus.forEach(function (other) { if (other !== instance && other.isOpen()) other.close(false); });
+            open = true;
+            menu.hidden = false;
+            trigger.setAttribute('aria-expanded', 'true');
+            if (onOpen) onOpen();
+            showControls(false);
+            positionVctlMenu(menu, trigger);
+            var selected = menu.querySelector('.vctl-menu-item.is-selected') || menu.querySelector('.vctl-menu-item');
+            if (selected) selected.focus({ preventScroll: true });
+        }
+        function focusItem(delta) {
+            var list = Array.prototype.slice.call(menu.querySelectorAll('.vctl-menu-item'));
+            if (!list.length) return;
+            var index = list.indexOf(document.activeElement);
+            index = index < 0 ? 0 : (index + delta + list.length) % list.length;
+            list[index].focus({ preventScroll: true });
+        }
+        trigger.addEventListener('click', function () { if (open) close(true); else show(); });
+        trigger.addEventListener('keydown', function (event) {
+            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                event.preventDefault();
+                if (!open) show(); else focusItem(event.key === 'ArrowDown' ? 1 : -1);
+            }
+        });
+        menu.addEventListener('keydown', function (event) {
+            if (event.key === 'ArrowDown') { event.preventDefault(); focusItem(1); }
+            else if (event.key === 'ArrowUp') { event.preventDefault(); focusItem(-1); }
+            else if (event.key === 'Home') { event.preventDefault(); var list = menu.querySelectorAll('.vctl-menu-item'); if (list[0]) list[0].focus(); }
+            else if (event.key === 'End') { event.preventDefault(); var all = menu.querySelectorAll('.vctl-menu-item'); if (all.length) all[all.length - 1].focus(); }
+            else if (event.key === 'Tab') close(false);
+        });
+        var instance = { wrap: wrap, trigger: trigger, close: close, isOpen: function () { return open; } };
+        vctlMenus.push(instance);
+        return instance;
+    }
+    speedMenuInstance = initVctlMenu(speedWrap, speedBtn, speedMenu);
+    subtitleMenuInstance = initVctlMenu(subtitleWrap, subtitleBtn, subtitleMenu);
+    document.addEventListener('click', function (event) {
+        vctlMenus.forEach(function (menu) {
+            if (menu.isOpen() && !menu.wrap.contains(event.target)) menu.close(false);
+        });
+    });
+    document.addEventListener('keydown', function (event) {
+        if (event.key !== 'Escape') return;
+        var closed = false;
+        vctlMenus.forEach(function (menu) {
+            if (menu.isOpen()) { menu.close(true); closed = true; }
+        });
+        if (closed) event.preventDefault();
+    });
+    window.addEventListener('scroll', function () { closeVctlMenus(); });
+    window.addEventListener('resize', function () { closeVctlMenus(); });
+
+    requestAnimationFrame(function tick() {
+        syncProgress();
+        requestAnimationFrame(tick);
+    });
+    syncPlayState();
+    syncProgress();
+})();

@@ -275,6 +275,38 @@
     <symbol id="i-size-s" viewBox="0 0 24 24"><text x="12" y="18" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="9.5" font-weight="800" fill="currentColor">A</text></symbol>
     <symbol id="i-size-m" viewBox="0 0 24 24"><text x="12" y="18" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="800" fill="currentColor">A</text></symbol>
     <symbol id="i-size-l" viewBox="0 0 24 24"><text x="12" y="19" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="800" fill="currentColor">A</text></symbol>
+    <symbol id="i-chevron" viewBox="0 0 12 8">
+        <path d="m1.5 1.7 4.5 4.6 4.5-4.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="i-play" viewBox="0 0 24 24">
+        <path d="M8 5.2v13.6a1 1 0 0 0 1.53.85l10.6-6.8a1 1 0 0 0 0-1.7L9.53 4.35A1 1 0 0 0 8 5.2Z" fill="currentColor"/>
+    </symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24">
+        <rect x="6" y="4.5" width="4.2" height="15" rx="1.2" fill="currentColor"/>
+        <rect x="13.8" y="4.5" width="4.2" height="15" rx="1.2" fill="currentColor"/>
+    </symbol>
+    <symbol id="i-volume" viewBox="0 0 24 24">
+        <path d="M4 9.5h3.2L11.5 6v12l-4.3-3.5H4a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1Z" fill="currentColor"/>
+        <path d="M15 8.5a5 5 0 0 1 0 7M17.7 6a8.6 8.6 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="i-volume-mute" viewBox="0 0 24 24">
+        <path d="M4 9.5h3.2L11.5 6v12l-4.3-3.5H4a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1Z" fill="currentColor"/>
+        <path d="m15.2 9.2 5.2 5.2m0-5.2-5.2 5.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="i-subtitles" viewBox="0 0 24 24">
+        <rect x="2.8" y="5" width="18.4" height="14" rx="2.4" fill="none" stroke="currentColor" stroke-width="1.8"/>
+        <path d="M6.5 11.2h4.2M6.5 14.4h7.4M13.8 11.2h3.7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="i-fullscreen" viewBox="0 0 24 24">
+        <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="i-fullscreen-exit" viewBox="0 0 24 24">
+        <path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="i-pip" viewBox="0 0 24 24">
+        <rect x="2.8" y="4.5" width="18.4" height="15" rx="2.4" fill="none" stroke="currentColor" stroke-width="1.8"/>
+        <rect x="11.5" y="11" width="7.8" height="5.6" rx="1.2" fill="currentColor"/>
+    </symbol>
 </svg>
 {{end}}
 <div class="watch-layout">
@@ -292,10 +324,10 @@
         </div>
         {{else}}
         <div class="player-wrap">
-            <video id="video" controls playsinline preload="metadata"
+            <video id="video" playsinline preload="metadata"
                    poster="/static/images/{{.filename}}.png">
                 <source src="/static/videos/{{.filename}}.mp4" type="video/mp4">
-                <track label="Default" kind="subtitles" srclang="def" default
+                <track label="{{T "player.subtitle_default"}}" kind="subtitles" srclang="def" default
                        src="/static/subtitles/{{.filename}}.vtt">
                 {{range .languageList}}
                 <track label="{{.}}" kind="subtitles" srclang="{{.}}"
@@ -308,6 +340,52 @@
                 <span class="dm-stage-grid" aria-hidden="true"></span>
                 <span class="dm-stage-badge" aria-hidden="true">{{T "studio.video_preview_badge"}}</span>
                 <span class="dm-stage-item" id="dmStudioItem"></span>
+            </div>
+            <div class="video-controls" id="videoControls" role="group" aria-label="{{T "player.video_controls"}}">
+                <div class="vctl-seek-wrap" id="videoSeekWrap">
+                    <input type="range" class="vctl-seek" id="videoSeek" min="0" max="1000" step="1" value="0"
+                           aria-label="{{T "player.video_seek"}}" aria-valuetext="0:00 / 0:00" disabled>
+                    <span class="vctl-seek-preview" id="videoSeekPreview" hidden>0:00</span>
+                </div>
+                <div class="vctl-row">
+                    <button class="vctl-btn vctl-play" id="videoPlayBtn" type="button"
+                            aria-label="{{T "player.video_play"}}" data-tooltip="{{T "player.video_play"}}">
+                        <svg class="ui-icon vctl-play-icon" aria-hidden="true"><use href="#i-play"></use></svg>
+                        <svg class="ui-icon vctl-pause-icon" aria-hidden="true"><use href="#i-pause"></use></svg>
+                    </button>
+                    <span class="vctl-time"><span id="videoCurrent">0:00</span><span class="vctl-time-sep">/</span><span id="videoDuration">0:00</span></span>
+                    <span class="vctl-spacer"></span>
+                    <div class="vctl-menu-wrap" id="videoSpeedWrap">
+                        <button class="vctl-btn vctl-text" id="videoSpeedBtn" type="button"
+                                aria-haspopup="listbox" aria-expanded="false" aria-controls="videoSpeedMenu"
+                                aria-label="{{T "player.video_speed"}}" data-tooltip="{{T "player.video_speed"}}"><span id="videoSpeedLabel">1x</span></button>
+                        <div class="vctl-menu" id="videoSpeedMenu" role="listbox" aria-label="{{T "player.video_speed"}}" hidden></div>
+                    </div>
+                    <div class="vctl-menu-wrap" id="videoSubtitleWrap">
+                        <button class="vctl-btn vctl-subtitle-btn" id="videoSubtitleBtn" type="button"
+                                aria-haspopup="listbox" aria-expanded="false" aria-controls="videoSubtitleMenu"
+                                aria-label="{{T "player.video_subtitles"}}" data-tooltip="{{T "player.video_subtitles"}}">
+                            <svg class="ui-icon" aria-hidden="true"><use href="#i-subtitles"></use></svg>
+                        </button>
+                        <div class="vctl-menu" id="videoSubtitleMenu" role="listbox" aria-label="{{T "player.video_subtitles"}}" hidden></div>
+                    </div>
+                    <button class="vctl-btn" id="videoMuteBtn" type="button"
+                            aria-label="{{T "player.video_mute"}}" data-tooltip="{{T "player.video_mute"}}">
+                        <svg class="ui-icon vctl-volume-on" aria-hidden="true"><use href="#i-volume"></use></svg>
+                        <svg class="ui-icon vctl-volume-off" aria-hidden="true"><use href="#i-volume-mute"></use></svg>
+                    </button>
+                    <input type="range" class="vctl-volume" id="videoVolume" min="0" max="100" step="1" value="100"
+                           aria-label="{{T "player.video_volume"}}">
+                    <button class="vctl-btn vctl-pip" id="videoPipBtn" type="button" hidden
+                            aria-label="{{T "player.video_pip"}}" data-tooltip="{{T "player.video_pip"}}">
+                        <svg class="ui-icon" aria-hidden="true"><use href="#i-pip"></use></svg>
+                    </button>
+                    <button class="vctl-btn" id="videoFullscreenBtn" type="button"
+                            aria-label="{{T "player.video_fullscreen"}}" data-tooltip="{{T "player.video_fullscreen"}}">
+                        <svg class="ui-icon vctl-fs-enter" aria-hidden="true"><use href="#i-fullscreen"></use></svg>
+                        <svg class="ui-icon vctl-fs-exit" aria-hidden="true"><use href="#i-fullscreen-exit"></use></svg>
+                    </button>
+                </div>
             </div>
         </div>
 
@@ -387,29 +465,53 @@
                 </button>
                 {{end}}
             </div>
-            <label class="dm-custom-color" data-tooltip="{{T "player.custom_color"}}">
-                <svg class="ui-icon" aria-hidden="true"><use href="#i-palette"></use></svg>
-                <input type="color" id="danmakuCustomColor" value="#ffffff" aria-label="{{T "player.custom_color"}}">
-            </label>
-            <span class="dm-icon-select" id="dmModeControl" data-value="scroll" data-tooltip="{{T "player.mode_tooltip" "mode" (T "player.mode_scroll")}}">
-                <svg class="ui-icon mode-glyph mode-scroll" aria-hidden="true"><use href="#i-mode-scroll"></use></svg>
-                <svg class="ui-icon mode-glyph mode-top" aria-hidden="true"><use href="#i-mode-top"></use></svg>
-                <svg class="ui-icon mode-glyph mode-bottom" aria-hidden="true"><use href="#i-mode-bottom"></use></svg>
-                <select id="danmakuMode" aria-label="{{T "player.mode_tooltip" "mode" (T "player.mode_scroll")}}">
+            <div class="dm-custom-color" id="dmCustomColorControl" data-tooltip="{{T "player.custom_color"}}">
+                <button class="dm-custom-color-btn" id="dmCustomColorBtn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="dmColorPicker" aria-label="{{T "player.custom_color"}}">
+                    <svg class="ui-icon" aria-hidden="true"><use href="#i-palette"></use></svg>
+                    <span class="dm-color-chip" id="dmCustomColorChip" aria-hidden="true"></span>
+                </button>
+                <input type="color" id="danmakuCustomColor" value="#ffffff" tabindex="-1" aria-hidden="true">
+                <div class="dm-color-popover" id="dmColorPicker" role="dialog" aria-label="{{T "player.custom_color_title"}}" hidden>
+                    <div class="dm-color-head"><strong>{{T "player.custom_color_title"}}</strong></div>
+                    <div class="dm-color-area" id="dmColorArea" tabindex="0" role="group" aria-label="{{T "player.color_area"}}">
+                        <span class="dm-color-marker" id="dmColorMarker" aria-hidden="true"></span>
+                    </div>
+                    <input type="range" class="dm-color-hue" id="dmColorHue" min="0" max="360" step="1" value="0" aria-label="{{T "player.color_hue"}}">
+                    <div class="dm-color-row">
+                        <span class="dm-color-preview" id="dmColorPreview" aria-hidden="true"></span>
+                        <input type="text" class="dm-color-hex" id="dmColorHex" maxlength="7" spellcheck="false" autocomplete="off" aria-label="{{T "player.color_hex"}}">
+                        <button class="btn primary small dm-color-done" id="dmColorDone" type="button">{{T "player.color_done"}}</button>
+                    </div>
+                    <div class="dm-color-presets" id="dmColorPresets" role="group" aria-label="{{T "player.color_presets"}}"></div>
+                </div>
+            </div>
+            <span class="dm-icon-select dm-select" id="dmModeControl" data-value="scroll" data-tooltip="{{T "player.mode_tooltip" "mode" (T "player.mode_scroll")}}">
+                <button class="dm-select-btn" id="dmModeBtn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="dmModeMenu" aria-label="{{T "player.mode_tooltip" "mode" (T "player.mode_scroll")}}">
+                    <svg class="ui-icon mode-glyph mode-scroll" aria-hidden="true"><use href="#i-mode-scroll"></use></svg>
+                    <svg class="ui-icon mode-glyph mode-top" aria-hidden="true"><use href="#i-mode-top"></use></svg>
+                    <svg class="ui-icon mode-glyph mode-bottom" aria-hidden="true"><use href="#i-mode-bottom"></use></svg>
+                    <svg class="dm-caret" viewBox="0 0 12 8" aria-hidden="true"><use href="#i-chevron"></use></svg>
+                </button>
+                <select id="danmakuMode" class="dm-state-select" tabindex="-1" aria-hidden="true" aria-label="{{T "player.mode_tooltip" "mode" (T "player.mode_scroll")}}">
                     <option value="scroll">{{T "player.mode_scroll"}}</option>
                     <option value="top">{{T "player.mode_top"}}</option>
                     <option value="bottom">{{T "player.mode_bottom"}}</option>
                 </select>
+                <div class="dm-select-menu" id="dmModeMenu" role="listbox" aria-label="{{T "player.mode_tooltip" "mode" (T "player.mode_scroll")}}" hidden></div>
             </span>
-            <span class="dm-icon-select" id="dmSizeControl" data-value="m" data-tooltip="{{T "player.size_tooltip" "size" (T "player.size_m")}}">
-                <svg class="ui-icon size-glyph size-s" aria-hidden="true"><use href="#i-size-s"></use></svg>
-                <svg class="ui-icon size-glyph size-m" aria-hidden="true"><use href="#i-size-m"></use></svg>
-                <svg class="ui-icon size-glyph size-l" aria-hidden="true"><use href="#i-size-l"></use></svg>
-                <select id="danmakuSize" aria-label="{{T "player.size_tooltip" "size" (T "player.size_m")}}">
+            <span class="dm-icon-select dm-select" id="dmSizeControl" data-value="m" data-tooltip="{{T "player.size_tooltip" "size" (T "player.size_m")}}">
+                <button class="dm-select-btn" id="dmSizeBtn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="dmSizeMenu" aria-label="{{T "player.size_tooltip" "size" (T "player.size_m")}}">
+                    <svg class="ui-icon size-glyph size-s" aria-hidden="true"><use href="#i-size-s"></use></svg>
+                    <svg class="ui-icon size-glyph size-m" aria-hidden="true"><use href="#i-size-m"></use></svg>
+                    <svg class="ui-icon size-glyph size-l" aria-hidden="true"><use href="#i-size-l"></use></svg>
+                    <svg class="dm-caret" viewBox="0 0 12 8" aria-hidden="true"><use href="#i-chevron"></use></svg>
+                </button>
+                <select id="danmakuSize" class="dm-state-select" tabindex="-1" aria-hidden="true" aria-label="{{T "player.size_tooltip" "size" (T "player.size_m")}}">
                     <option value="s">{{T "player.size_s"}}</option>
                     <option value="m" selected>{{T "player.size_m"}}</option>
                     <option value="l">{{T "player.size_l"}}</option>
                 </select>
+                <div class="dm-select-menu" id="dmSizeMenu" role="listbox" aria-label="{{T "player.size_tooltip" "size" (T "player.size_m")}}" hidden></div>
             </span>
             <button class="dm-icon-btn primary" id="danmakuSend" type="button" aria-label="{{T "player.send"}}" data-tooltip="{{T "player.send"}}"
                     {{if not .user}}disabled{{end}}>
@@ -1533,6 +1635,7 @@
     });
 </script>
 <script src="/static/danmaku-studio.js"></script>
+<script src="/static/player-controls.js"></script>
 {{else}}
 <script>
     const FILENAME = {{js .filename}};

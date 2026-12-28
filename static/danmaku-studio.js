@@ -61,6 +61,8 @@
     var tabs = Array.prototype.slice.call(studio.querySelectorAll('[data-dm-tab]'));
     var visualPanel = $('dmPanelVisual');
     var basPanel = $('dmPanelBas');
+    var playerWrap = document.querySelector('.player-wrap');
+    var previewLayer = $('dmPreviewLayer');
 
     var keyframes = [];
     var selected = 0;
@@ -69,6 +71,7 @@
     var sending = false;
     var previewing = false;
     var previewFrame = 0;
+    var videoPreviewEl = null;
     var previousFocus = null;
     var activeTab = 'visual';
     var dragging = false;
@@ -181,6 +184,15 @@
         var sideBody = sidePanel ? sidePanel.querySelector('.danmaku-side-body') : null;
         if (sideBody) sideBody.scrollTop = 0;
     }
+    function syncDanmakuSideHeight() {
+        if (!sidePanel || !playerWrap) return;
+        if (window.matchMedia && window.matchMedia('(max-width: 1000px)').matches) {
+            sidePanel.style.height = '';
+            return;
+        }
+        var h = Math.round(playerWrap.getBoundingClientRect().height);
+        sidePanel.style.height = h > 0 ? h + 'px' : '';
+    }
     function setStatus(text, kind) {
         statusEl.textContent = text || '';
         statusEl.classList.remove('is-success', 'is-error');
@@ -292,10 +304,18 @@
         renderStudioPreview();
     }
 
+    function removeVideoPreview() {
+        if (videoPreviewEl && videoPreviewEl.parentNode) videoPreviewEl.parentNode.removeChild(videoPreviewEl);
+        videoPreviewEl = null;
+        if (previewLayer) previewLayer.hidden = true;
+        var liveLayer = document.getElementById('danmakuLayer');
+        if (liveLayer) liveLayer.classList.remove('is-previewing');
+    }
     function stopPreview() {
+        cancelAnimationFrame(previewFrame);
+        removeVideoPreview();
         if (!previewing) return;
         previewing = false;
-        cancelAnimationFrame(previewFrame);
         previewBtn.textContent = T('studio.preview');
         previewBtn.setAttribute('aria-pressed', 'false');
         setStatus('', '');
@@ -313,6 +333,17 @@
             setStatus(err.message || T('studio.invalid_value'), 'error');
             return;
         }
+        removeVideoPreview();
+        if (previewLayer) {
+            videoPreviewEl = document.createElement('span');
+            videoPreviewEl.className = 'danmaku-item danmaku-pro dm-preview-live';
+            videoPreviewEl.id = 'dmVideoPreview';
+            videoPreviewEl.setAttribute('aria-hidden', 'true');
+            previewLayer.appendChild(videoPreviewEl);
+            previewLayer.hidden = false;
+            var liveLayer = document.getElementById('danmakuLayer');
+            if (liveLayer) liveLayer.classList.add('is-previewing');
+        }
         previewing = true;
         previewBtn.textContent = T('studio.stop_preview');
         previewBtn.setAttribute('aria-pressed', 'true');
@@ -324,6 +355,9 @@
             var state = null;
             try { state = compiled.evaluate(t); } catch (err) { state = null; }
             if (state && stage.clientWidth) DanmakuRenderer.applyState(stageItem, state, stage.clientWidth, stage.clientHeight);
+            if (state && videoPreviewEl && previewLayer && previewLayer.clientWidth) {
+                DanmakuRenderer.applyState(videoPreviewEl, state, previewLayer.clientWidth, previewLayer.clientHeight);
+            }
             previewFrame = requestAnimationFrame(tick);
         }
         previewFrame = requestAnimationFrame(tick);
@@ -696,4 +730,9 @@
     initDraft();
     updateSideTabState('list');
     renderDanmakuList();
+    syncDanmakuSideHeight();
+    if (playerWrap && typeof ResizeObserver !== 'undefined') {
+        new ResizeObserver(syncDanmakuSideHeight).observe(playerWrap);
+    }
+    window.addEventListener('resize', syncDanmakuSideHeight);
 })();

@@ -30,3 +30,7 @@ models/
 benchmarks/run/
 
 *.exe~
+
+# automatic database snapshots
+backups/
+

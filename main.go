@@ -25,6 +25,7 @@ import (
 
 func main() {
 	config.Load()
+	store.BackupDatabase(config.DBPath) // snapshot before opening (safety net)
 	if err := store.Init(config.DBPath); err != nil {
 		log.Fatalf("database init failed: %v", err)
 	}

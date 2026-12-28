@@ -77,6 +77,7 @@ YouTube downloads.
 - To skip local models entirely, set `TRANSCRIBE_API_KEY` + `TRANSCRIBE_BASE_URL` + `TRANSCRIBE_MODEL` (see `.env.example`) and transcription runs through the cloud API instead.
 - Processing happens on background goroutines; if you stop the server mid-job, that record may stay "Processing" - delete and re-upload it.
 - Data folders are created automatically under `static/` (`videos`, `audios`, `subtitles`, `images`, `user`, `uploads/comments`).
+- **Your data is preserved across updates**: `database.db` and the `static/` runtime folders are gitignored, so `git pull` / rebuilding the exe never touches them. On every start the app also snapshots `database.db` into `backups/` (newest 10 kept). To restore: stop the app, copy `backups/database-YYYYMMDD-HHMMSS.db` back to `database.db` (copy its `-wal`/`-shm` files too if present), then start again.
 - A legacy g4f-era `database` file (python-repr rows) is migrated automatically into `database.db` on first run (best effort).
 - Environment variables: see `.env.example` (`DEEPSEEK_API_KEY`, `TRANSCRIBE_API_KEY`, `SECRET_KEY`, `WHISPER_DEVICE`, `PORT`, ...).
 - UI language and theme (dark/light + accent color) are stored in the browser (cookie / localStorage).

@@ -5,7 +5,7 @@
         <label class="drop-container" id="dropContainer" for="file">
             <span class="drop-title" id="dropTitle">{{T "upload.drop_title"}}</span>
             <span>{{T "upload.drop_sub"}}</span>
-            <input type="file" id="file" name="video" accept="video/*" required>
+            <input type="file" id="file" name="video" accept="video/*,.mkv,.ts,.flv,.wmv,.avi,.mpg,.mpeg,.3gp" required>
         </label>
 
         <div class="form-grid">
@@ -68,11 +68,23 @@
     dropContainer.addEventListener('dragover', function (e) { e.preventDefault(); });
     dropContainer.addEventListener('dragenter', function () { dropContainer.classList.add('drag-active'); });
     dropContainer.addEventListener('dragleave', function () { dropContainer.classList.remove('drag-active'); });
+    /* match the server: validate by extension, not MIME type (Windows
+       reports empty type for .mkv / .ts / .flv / .wmv on many systems) */
+    const ALLOWED_VIDEO_EXTS = ['.mp4', '.mov', '.mkv', '.avi', '.webm', '.m4v',
+                                '.flv', '.wmv', '.ts', '.mpg', '.mpeg', '.3gp'];
+    function isAllowedVideo(file) {
+        const name = (file.name || '').toLowerCase();
+        for (let i = 0; i < ALLOWED_VIDEO_EXTS.length; i++) {
+            if (name.endsWith(ALLOWED_VIDEO_EXTS[i])) return true;
+        }
+        return false;
+    }
+
     dropContainer.addEventListener('drop', function (e) {
         e.preventDefault();
         dropContainer.classList.remove('drag-active');
         if (e.dataTransfer.files.length !== 1) { alert(T('upload.drop_one')); return; }
-        if (!e.dataTransfer.files[0].type.startsWith('video/')) { alert(T('upload.drop_video')); return; }
+        if (!isAllowedVideo(e.dataTransfer.files[0])) { alert(T('upload.drop_video')); return; }
         fileInput.files = e.dataTransfer.files;
         showFileName();
     });

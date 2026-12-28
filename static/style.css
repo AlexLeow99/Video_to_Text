@@ -1512,12 +1512,11 @@ body.profile-modal-open { overflow: hidden; }
     cursor: pointer;
     transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
 }
-/* Keep the select/color wrappers free of transforms: a transformed ancestor
-   would form a stacking context and push their open popup behind the video bar. */
-.dm-icon-btn { transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease, transform 0.14s var(--ease-out); }
-.dm-icon-btn:active { transform: scale(0.93); }
-.dm-select-btn svg, .dm-custom-color-btn svg { transition: transform 0.14s var(--ease-out); }
-.dm-select-btn:active svg, .dm-custom-color-btn:active svg { transform: scale(0.86); }
+/* Never transform a button/wrapper that owns a tooltip or popup: a transform
+   forms a stacking context and pushes the tooltip/popup behind the video bar.
+   Press feedback scales only the glyph inside the button instead. */
+.dm-icon-btn svg, .dm-select-btn svg, .dm-custom-color-btn svg { transition: transform 0.14s var(--ease-out); }
+.dm-icon-btn:active:not(:disabled) svg, .dm-select-btn:active svg, .dm-custom-color-btn:active svg { transform: scale(0.86); }
 .dm-icon-btn:hover,
 .dm-icon-select:hover,
 .dm-custom-color:hover {
@@ -1552,6 +1551,9 @@ body.profile-modal-open { overflow: hidden; }
 }
 .dm-icon-select.is-open[data-tooltip]::after,
 .dm-custom-color.is-open[data-tooltip]::after { opacity: 0 !important; visibility: hidden !important; transition: none !important; }
+/* An expanded button already shows its panel/menu, so its hover tooltip would
+   only duplicate the title on top of the UI (and can sit at the video edge). */
+[data-tooltip][aria-expanded="true"]::after { opacity: 0 !important; visibility: hidden !important; transition: none !important; }
 .dm-icon-btn:focus-visible { outline-offset: 2px; }
 .dm-icon-btn .dm-off-icon { display: none; }
 .dm-icon-btn.is-off .dm-on-icon { display: none; }
@@ -3321,8 +3323,9 @@ a.tag-chip:hover { border-color: var(--accent-ink); color: var(--accent-ink); te
 .dm-side-confirm-btn:active:not(:disabled) { transform: scale(0.95); }
 .dm-menu-item, .vctl-menu-item, .comment-menu-item { transition: background 0.12s ease, color 0.12s ease; }
 .dm-menu-item:active, .vctl-menu-item:active, .comment-menu-item:active { transform: scale(0.985); }
-.reaction-btn { transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease, transform 0.14s var(--ease-out); }
-.reaction-btn:active:not(:disabled) { transform: scale(0.95); }
+.reaction-btn { transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease; }
+.reaction-btn:active:not(:disabled) { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.reaction-btn.dislike:active:not(:disabled) { background: color-mix(in srgb, var(--red) 10%, transparent); }
 .comment-act { transition: color 0.12s ease, background 0.12s ease, transform 0.12s var(--ease-out); }
 .comment-act:active { transform: scale(0.94); }
 .comment-settings-btn { transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease, transform 0.13s var(--ease-out); }
@@ -3346,11 +3349,14 @@ a.tag-chip:hover { border-color: var(--accent-ink); color: var(--accent-ink); te
     .vctl-menu-item, .comment-menu-item, .reaction-btn, .comment-act,
     .comment-settings-btn, .login-dialog-close, .dm-settings-close, .toast,
     .video-controls, .danmaku-item, .manage-row, .manage-thumb img,
-    .manage-watch-tag, .manage-title,
+    .manage-watch-tag, .manage-title, .dm-icon-btn svg, .dm-select-btn svg,
+    .dm-custom-color-btn svg,
     .account-popover .account-segment-btn, .account-popover .account-accent-dot,
     .account-popover .account-link, .account-popover .account-logout {
         transition-duration: 0.01ms !important;
     }
     .manage-row:hover, .manage-row:hover .manage-thumb img { transform: none; }
     .manage-row:hover .manage-watch-tag { transform: translate(-50%, -50%); }
+    .dm-icon-btn:active:not(:disabled) svg, .dm-select-btn:active svg,
+    .dm-custom-color-btn:active svg { transform: none; }
 }

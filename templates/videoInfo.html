@@ -27,11 +27,6 @@
                 </div>
                 <textarea id="subtitle" name="subtitle" class="subtitle-area" spellcheck="false"
                           placeholder="{{T "edit.vtt_placeholder"}}">{{.subtitle}}</textarea>
-                <details class="vtt-help"{{if not .hasTranscript}} open{{end}}>
-                    <summary>{{T "edit.vtt_template_title"}}</summary>
-                    <p>{{T "edit.vtt_help"}}</p>
-                    <pre id="vttTemplateText">{{T "edit.vtt_placeholder"}}</pre>
-                </details>
             </div>
 
             <div class="field">
@@ -66,7 +61,7 @@
                 <div class="tag-list tag-editor" id="tagList">
                     {{range .targets.Tags}}
                     <span class="tag-chip editable" data-tag-chip>
-                        <span>#{{.}}</span>
+                        <span>{{.}}</span>
                         <input type="hidden" name="tags" value="{{.}}">
                         <button class="tag-remove" type="button" data-tag-remove aria-label="{{T "edit.remove_tag" "tag" .}}">&times;</button>
                     </span>
@@ -115,7 +110,7 @@
             chip.className = 'tag-chip editable';
             chip.setAttribute('data-tag-chip', '');
             const label = document.createElement('span');
-            label.textContent = '#' + tag;
+            label.textContent = tag;
             const input = document.createElement('input');
             input.type = 'hidden';
             input.name = 'tags';
@@ -168,10 +163,9 @@
 
     const insertVttTemplate = document.getElementById('insertVttTemplate');
     const subtitleArea = document.getElementById('subtitle');
-    const vttTemplateText = document.getElementById('vttTemplateText');
-    if (insertVttTemplate && subtitleArea && vttTemplateText) {
+    if (insertVttTemplate && subtitleArea) {
         insertVttTemplate.addEventListener('click', function () {
-            subtitleArea.value = vttTemplateText.textContent.trim();
+            subtitleArea.value = (subtitleArea.placeholder || '').trim();
             subtitleArea.focus();
             subtitleArea.setSelectionRange(subtitleArea.value.length, subtitleArea.value.length);
         });

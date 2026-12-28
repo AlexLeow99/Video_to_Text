@@ -36,13 +36,11 @@
             </div>
 
             <div class="field">
-                <label for="subtitle">{{T "edit.subtitle_label"}}</label>
+                <div class="field-label-row">
+                    <label for="subtitle">{{T "edit.subtitle_label"}}</label>
+                    {{if not .hasTranscript}}<button class="link" type="button" id="insertVttTemplate">{{T "edit.vtt_insert"}}</button>{{end}}
+                </div>
                 <textarea id="subtitle" name="subtitle" class="subtitle-area" spellcheck="false" placeholder="{{T "edit.vtt_placeholder"}}">{{.subtitle}}</textarea>
-                <details class="vtt-help"{{if not .hasTranscript}} open{{end}}>
-                    <summary>{{T "edit.vtt_template_title"}}</summary>
-                    <p>{{T "edit.vtt_help"}}</p>
-                    <pre>{{T "edit.vtt_placeholder"}}</pre>
-                </details>
             </div>
 
             <div class="btn-row">
@@ -63,6 +61,15 @@
 {{define "scripts"}}
 <script>
     const overlay = document.getElementById('loadingOverlay');
+    const insertVttTemplate = document.getElementById('insertVttTemplate');
+    const subtitleArea = document.getElementById('subtitle');
+    if (insertVttTemplate && subtitleArea) {
+        insertVttTemplate.addEventListener('click', function () {
+            subtitleArea.value = (subtitleArea.placeholder || '').trim();
+            subtitleArea.focus();
+            subtitleArea.setSelectionRange(subtitleArea.value.length, subtitleArea.value.length);
+        });
+    }
     document.querySelectorAll('button[formaction]').forEach(function (btn) {
         btn.addEventListener('click', function () {
             if (btn.getAttribute('formaction').indexOf('refreshSubtitle') !== -1) {

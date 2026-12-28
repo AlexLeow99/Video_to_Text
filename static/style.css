@@ -245,29 +245,36 @@ img { max-width: 100%; }
 
 /* ------------------------------------------------ toasts + lightbox */
 .toasts {
-    position: fixed;
-    top: 70px;
-    right: 20px;
-    z-index: 90; /* below the sticky header so transient toasts never cover its menus */
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    pointer-events: none;
-}
+  position: fixed;
+  top: 16px;
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+  z-index: 150; /* above the sticky header: top-center notices must never be hidden behind it */
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  pointer-events: none;
+  }
 
-.toast {
-    max-width: 360px;
-    padding: 10px 16px;
-    border-radius: 10px;
-    background: #23304a;
-    border: 1px solid #33507a;
-    color: #dbe9ff;
-    font-size: 14px;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
-    transition: opacity 0.4s ease, transform 0.4s ease;
-}
-.toast.error { background: #3a2226; border-color: #7a3a44; color: #ffd6d6; }
-.toast.hide { opacity: 0; transform: translateX(20px); }
+  .toast {
+  max-width: min(520px, calc(100vw - 24px));
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: #23304a;
+  border: 1px solid #33507a;
+  color: #dbe9ff;
+  font-size: 14px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  transition: opacity 0.4s ease, transform 0.4s ease;
+  text-align: center;
+  overflow-wrap: anywhere;
+  }
+  .toast.error { background: #3a2226; border-color: #7a3a44; color: #ffd6d6; }
+  .toast.hide { opacity: 0; transform: translateY(-8px); }
 
 .lightbox {
     position: fixed;
@@ -1327,20 +1334,6 @@ a.tag-chip:hover { border-color: var(--accent); color: var(--accent); text-decor
 }
 .field-label-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 4px; }
 .field-label-row label { margin: 0; }
-.vtt-help { margin-top: 7px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); font-size: 12px; }
-.vtt-help summary { cursor: pointer; color: var(--accent); font-weight: 600; }
-.vtt-help p { margin: 6px 0; color: var(--muted); line-height: 1.55; }
-.vtt-help pre {
-    margin: 0;
-    padding: 8px 10px;
-    border-radius: 8px;
-    background: var(--panel-2);
-    white-space: pre;
-    overflow: auto;
-    font-family: Consolas, "Courier New", monospace;
-    font-size: 11.5px;
-    line-height: 1.5;
-}
 .edit-note { margin: 0; padding: 9px 11px; border: 1px dashed var(--border); border-radius: 9px; font-size: 12.5px; line-height: 1.55; background: var(--panel); }
 .tags-module { margin-top: 16px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); }
 .tags-module .field-label-row { margin-bottom: 4px; }

@@ -1189,94 +1189,129 @@ body.profile-modal-open { overflow: hidden; }
 .user-name-trigger b { font-weight: 600; }
 .user-name-trigger:hover { color: var(--accent); }
 
-body.user-preview-open { overflow: hidden; }
-.user-preview { position: fixed; inset: 0; z-index: 700; display: flex; align-items: center; justify-content: center; padding: 20px; }
-.user-preview-backdrop { position: absolute; inset: 0; background: rgba(4, 6, 11, 0.74); backdrop-filter: blur(5px); }
+/* public profile preview: a compact bubble anchored beside the avatar */
+.user-preview { position: fixed; inset: 0; z-index: 700; pointer-events: none; }
+.user-preview-arrow {
+    position: absolute;
+    z-index: 0;
+    width: 12px;
+    height: 12px;
+    background: var(--panel);
+    clip-path: polygon(0 50%, 100% 0, 100% 100%);
+    pointer-events: none;
+    filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.9)) drop-shadow(0 0 4px rgba(0, 0, 0, 0.35));
+}
+.user-preview-arrow.placement-right { clip-path: polygon(0 50%, 100% 0, 100% 100%); }
+.user-preview-arrow.placement-left { clip-path: polygon(100% 50%, 0 0, 0 100%); }
+.user-preview-arrow.placement-below { clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.user-preview-arrow.placement-above { clip-path: polygon(50% 100%, 0 0, 100% 0); }
 .user-preview-card {
-    position: relative;
+    position: absolute;
+    top: 0;
+    left: 0;
     z-index: 1;
-    width: min(390px, 100%);
-    padding: 24px 24px 22px;
-    overflow: hidden;
+    width: min(292px, calc(100vw - 88px));
+    max-height: calc(100vh - 16px);
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 14px 15px;
     border: 1px solid var(--border);
-    border-radius: 20px;
+    border-radius: 16px;
     background:
-        radial-gradient(circle at 50% -25%, color-mix(in srgb, var(--accent) 27%, transparent), transparent 55%),
+        radial-gradient(circle at 85% 0%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 48%),
         var(--panel);
-    box-shadow: 0 26px 90px rgba(0, 0, 0, 0.56);
-    text-align: center;
-    animation: user-preview-in 0.16s ease-out;
+    box-shadow: 0 16px 48px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.35);
+    text-align: left;
+    pointer-events: auto;
+    animation: user-preview-in 0.14s ease-out;
 }
 .user-preview-card:focus { outline: none; }
 @keyframes user-preview-in {
-    from { opacity: 0; transform: translateY(8px) scale(0.98); }
-    to { opacity: 1; transform: translateY(0) scale(1); }
+    from { opacity: 0; transform: scale(0.97); }
+    to { opacity: 1; transform: scale(1); }
 }
 .user-preview-close {
     position: absolute;
     z-index: 2;
-    top: 12px;
-    right: 12px;
+    top: 7px;
+    right: 7px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 34px;
-    height: 34px;
+    width: 28px;
+    height: 28px;
     padding: 0;
     border: 0;
     border-radius: 50%;
     background: transparent;
     color: var(--muted);
-    font-size: 26px;
+    font-size: 21px;
     line-height: 1;
     cursor: pointer;
 }
 .user-preview-close:hover { background: var(--panel-2); color: var(--text); }
 .user-preview-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.user-preview-loading { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; min-height: 280px; color: var(--muted); font-size: 13px; }
-.user-preview-spinner { width: 34px; height: 34px; border-width: 3px; }
-.user-preview-error { margin: 0; padding: 96px 8px; color: var(--red); font-size: 14px; line-height: 1.6; }
-.user-preview-body { display: flex; flex-direction: column; align-items: center; }
+.user-preview-loading { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 90px; color: var(--muted); font-size: 12.5px; }
+.user-preview-spinner { width: 24px; height: 24px; border-width: 2px; }
+.user-preview-error { margin: 0; padding: 24px 6px; color: var(--red); font-size: 13px; line-height: 1.5; }
+.user-preview-body { display: grid; grid-template-columns: 52px minmax(0, 1fr); column-gap: 10px; align-items: start; }
 .user-preview-avatar {
-    width: 96px;
-    height: 96px;
-    border: 3px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+    grid-column: 1;
+    grid-row: 1 / span 3;
+    align-self: start;
+    width: 52px;
+    height: 52px;
+    border: 2px solid color-mix(in srgb, var(--accent) 45%, var(--border));
     border-radius: 50%;
     background: var(--panel-2);
     object-fit: cover;
-    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.22);
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.22);
 }
-.user-preview-body h2 { max-width: 100%; margin: 13px 0 2px; font-size: 22px; line-height: 1.25; overflow-wrap: anywhere; }
-.user-preview-handle { max-width: 100%; margin: 0 0 12px; color: var(--muted); font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.user-preview-body h2 {
+    grid-column: 2;
+    grid-row: 1;
+    max-width: 100%;
+    margin: 0;
+    padding-right: 22px;
+    font-size: 17px;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+}
+.user-preview-handle { grid-column: 2; grid-row: 2; max-width: 100%; margin: 2px 0 0; color: var(--muted); font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
+.user-preview-joined { grid-column: 2; grid-row: 3; margin: 3px 0 0; color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+.user-preview-joined:empty { display: none; }
 .user-preview-bio {
+    grid-column: 1 / -1;
+    grid-row: 4;
     display: -webkit-box;
     max-width: 100%;
-    margin: 0 0 8px;
+    margin: 9px 0 0;
     overflow: hidden;
     -webkit-box-orient: vertical;
-    -webkit-line-clamp: 3;
-    font-size: 13.5px;
-    line-height: 1.55;
+    -webkit-line-clamp: 2;
+    font-size: 12.5px;
+    line-height: 1.5;
     white-space: pre-line;
     overflow-wrap: anywhere;
 }
 .user-preview-bio.is-empty { color: var(--muted); font-style: italic; }
-.user-preview-joined { margin: 0 0 14px; color: var(--muted); font-size: 12px; }
-.user-preview-joined:empty { display: none; }
 .user-preview-stats {
+    grid-column: 1 / -1;
+    grid-row: 5;
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
     width: 100%;
-    margin: 2px 0 18px;
-    padding: 12px 0;
+    margin: 10px 0;
+    padding: 8px 0;
     border-top: 1px solid var(--border);
     border-bottom: 1px solid var(--border);
 }
-.user-preview-stats > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 0 5px; }
+.user-preview-stats > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 0 4px; }
 .user-preview-stats > div + div { border-left: 1px solid color-mix(in srgb, var(--border) 75%, transparent); }
-.user-preview-stats strong { color: var(--text); font-size: 16px; line-height: 1.25; overflow-wrap: anywhere; }
-.user-preview-stats span { color: var(--muted); font-size: 10.5px; line-height: 1.3; }
-.user-preview-link { display: flex; width: 100%; }
+.user-preview-stats strong { color: var(--text); font-size: 14px; line-height: 1.25; overflow-wrap: anywhere; }
+.user-preview-stats span { color: var(--muted); font-size: 9.5px; line-height: 1.3; }
+.user-preview-link { grid-column: 1 / -1; grid-row: 6; display: flex; width: 100%; min-height: 32px; padding: 5px 10px; font-size: 12.5px; }
 
 .public-profile-shell { max-width: 1160px; margin: 0 auto; }
 .profile-back-link { display: inline-flex; align-items: center; gap: 6px; margin: 2px 0 14px; color: var(--muted); font-size: 13px; }
@@ -1289,10 +1324,11 @@ body.user-preview-open { overflow: hidden; }
 .public-video-grid .card-meta { justify-content: flex-end; }
 
 @media (max-width: 420px) {
-    .user-preview { padding: 14px; }
-    .user-preview-card { padding: 22px 18px 18px; }
-    .user-preview-stats strong { font-size: 15px; }
-    .user-preview-stats span { font-size: 10px; }
+    .user-preview-card { padding: 12px 12px 11px; border-radius: 14px; }
+    .user-preview-body { grid-template-columns: 46px minmax(0, 1fr); column-gap: 8px; }
+    .user-preview-avatar { width: 46px; height: 46px; }
+    .user-preview-body h2 { font-size: 16px; }
+    .user-preview-stats span { font-size: 9px; }
 }
 @media (prefers-reduced-motion: reduce) {
     .user-preview-card { animation: none; }

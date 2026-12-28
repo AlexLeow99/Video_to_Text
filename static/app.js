@@ -96,10 +96,11 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     });
 
-    /* public profile preview: avatars/names open a small card first */
+    /* public profile preview: avatars/names open a compact bubble beside the avatar */
     var userPreview = document.getElementById('userPreview');
     if (userPreview) {
         var previewCard = userPreview.querySelector('.user-preview-card');
+        var previewArrow = document.getElementById('userPreviewArrow');
         var previewLoading = document.getElementById('userPreviewLoading');
         var previewError = document.getElementById('userPreviewError');
         var previewBody = document.getElementById('userPreviewBody');
@@ -116,20 +117,42 @@ document.addEventListener('DOMContentLoaded', function () {
         var previewSeq = 0;
         var previewRequest = null;
         var previewReturnFocus = null;
+        var previewTrigger = null;
+        var previewAnchor = null;
+        var previewPositionFrame = 0;
 
-        function closeUserPreview() {
+        function resolvePreviewAnchor(trigger) {
+            if (!trigger) return null;
+            if (trigger.classList && trigger.classList.contains('user-name-trigger')) {
+                var scope = trigger.closest ? trigger.closest('.comment') : null;
+                var avatarLink = scope && scope.querySelector('.avatar-link');
+                if (avatarLink) return avatarLink.querySelector('img.avatar') || avatarLink;
+            }
+            var inner = trigger.querySelector ? trigger.querySelector('img.avatar') : null;
+            return inner || trigger;
+        }
+
+        function closeUserPreview(restoreFocus) {
             if (userPreview.hidden) return;
             previewSeq += 1;
             if (previewRequest && previewRequest.abort) previewRequest.abort();
             previewRequest = null;
             userPreview.hidden = true;
-            document.body.classList.remove('user-preview-open');
+            previewCard.style.left = '';
+            previewCard.style.top = '';
+            previewCard.removeAttribute('data-placement');
+            previewArrow.className = 'user-preview-arrow';
+            previewArrow.style.left = '';
+            previewArrow.style.top = '';
+            if (previewTrigger) previewTrigger.setAttribute('aria-expanded', 'false');
+            previewTrigger = null;
+            previewAnchor = null;
             previewLoading.hidden = true;
             previewBody.hidden = true;
             previewError.hidden = true;
             var target = previewReturnFocus;
             previewReturnFocus = null;
-            if (target && document.contains(target) && target.focus) target.focus({ preventScroll: true });
+            if (restoreFocus !== false && target && document.contains(target) && target.focus) target.focus({ preventScroll: true });
         }
 
         function renderUserPreview(data) {
@@ -151,6 +174,64 @@ document.addEventListener('DOMContentLoaded', function () {
             previewCard.setAttribute('aria-label', name || T('user_preview.dialog_label'));
         }
 
+        function positionUserPreview() {
+            if (userPreview.hidden || !previewAnchor) return;
+            var rect = previewAnchor.getBoundingClientRect();
+            var vw = document.documentElement.clientWidth || window.innerWidth;
+            var vh = document.documentElement.clientHeight || window.innerHeight;
+            var margin = vw <= 420 ? 8 : 12;
+            var gap = 12;
+            var cardW = previewCard.offsetWidth;
+            var cardH = previewCard.offsetHeight;
+            if (!cardW || !cardH) return;
+            var anchorCX = rect.left + rect.width / 2;
+            var anchorCY = rect.top + rect.height / 2;
+            var spaceRight = vw - margin - (rect.right + gap);
+            var spaceLeft = rect.left - gap - margin;
+            var place, x, y, arrowLeft, arrowTop;
+            if (spaceRight >= cardW) {
+                place = 'right';
+            } else if (spaceLeft >= cardW) {
+                place = 'left';
+            } else {
+                var below = vh - margin - (rect.bottom + gap);
+                var above = rect.top - gap - margin;
+                place = (below >= Math.min(cardH, 200) || below >= above) ? 'below' : 'above';
+            }
+            if (place === 'right' || place === 'left') {
+                x = place === 'right' ? rect.right + gap : rect.left - gap - cardW;
+                y = anchorCY - cardH / 2;
+                y = Math.min(Math.max(y, margin), Math.max(margin, vh - margin - cardH));
+                var padY = Math.min(18, Math.max(8, cardH / 2));
+                var arrowY = Math.min(Math.max(anchorCY - y, padY), Math.max(padY, cardH - padY));
+                arrowLeft = place === 'right' ? x - 12 : x + cardW;
+                arrowTop = y + arrowY - 6;
+            } else {
+                x = anchorCX - cardW / 2;
+                x = Math.min(Math.max(x, margin), Math.max(margin, vw - margin - cardW));
+                y = place === 'below' ? rect.bottom + gap : rect.top - gap - cardH;
+                y = Math.min(Math.max(y, margin), Math.max(margin, vh - margin - cardH));
+                var padX = Math.min(18, Math.max(8, cardW / 2));
+                var arrowX = Math.min(Math.max(anchorCX - x, padX), Math.max(padX, cardW - padX));
+                arrowLeft = x + arrowX - 6;
+                arrowTop = place === 'below' ? y - 12 : y + cardH;
+            }
+            previewCard.style.left = Math.round(x) + 'px';
+            previewCard.style.top = Math.round(y) + 'px';
+            previewCard.setAttribute('data-placement', place);
+            previewArrow.className = 'user-preview-arrow placement-' + place;
+            previewArrow.style.left = Math.round(arrowLeft) + 'px';
+            previewArrow.style.top = Math.round(arrowTop) + 'px';
+        }
+
+        function schedulePreviewPosition() {
+            if (userPreview.hidden || previewPositionFrame) return;
+            previewPositionFrame = requestAnimationFrame(function () {
+                previewPositionFrame = 0;
+                positionUserPreview();
+            });
+        }
+
         function openUserPreview(username, trigger) {
             if (!username) return;
             previewSeq += 1;
@@ -158,14 +239,21 @@ document.addEventListener('DOMContentLoaded', function () {
             if (previewRequest && previewRequest.abort) previewRequest.abort();
             previewRequest = typeof AbortController !== 'undefined' ? new AbortController() : null;
             previewReturnFocus = trigger || document.activeElement;
+            if (previewTrigger && previewTrigger !== trigger) previewTrigger.setAttribute('aria-expanded', 'false');
+            previewTrigger = trigger || null;
+            if (previewTrigger) {
+                previewTrigger.setAttribute('aria-expanded', 'true');
+                previewTrigger.setAttribute('aria-controls', 'userPreview');
+            }
+            previewAnchor = resolvePreviewAnchor(trigger);
             userPreview.hidden = false;
-            document.body.classList.add('user-preview-open');
             previewCard.setAttribute('aria-busy', 'true');
             previewCard.setAttribute('aria-label', T('user_preview.dialog_label'));
             previewLoading.hidden = false;
             previewBody.hidden = true;
             previewError.hidden = true;
             previewError.textContent = '';
+            positionUserPreview();
             var closeButton = userPreview.querySelector('.user-preview-close');
             if (closeButton) closeButton.focus({ preventScroll: true });
 
@@ -184,6 +272,8 @@ document.addEventListener('DOMContentLoaded', function () {
                     previewCard.setAttribute('aria-busy', 'false');
                     previewLoading.hidden = true;
                     previewBody.hidden = false;
+                    positionUserPreview();
+                    schedulePreviewPosition();
                 })
                 .catch(function (err) {
                     if (seq !== previewSeq || (err && err.name === 'AbortError')) return;
@@ -193,40 +283,58 @@ document.addEventListener('DOMContentLoaded', function () {
                     previewError.textContent = (err && err.name !== 'TypeError' && err.message)
                         ? err.message : T('user_preview.load_failed');
                     previewError.hidden = false;
+                    positionUserPreview();
+                    schedulePreviewPosition();
                 });
         }
 
         document.addEventListener('click', function (event) {
             var trigger = event.target && event.target.closest ? event.target.closest('[data-user-preview]') : null;
-            if (!trigger || !trigger.getAttribute('data-user-preview')) return;
-            event.preventDefault();
-            openUserPreview(trigger.getAttribute('data-user-preview'), trigger);
+            if (trigger && trigger.getAttribute('data-user-preview')) {
+                event.preventDefault();
+                openUserPreview(trigger.getAttribute('data-user-preview'), trigger);
+                return;
+            }
+            if (!userPreview.hidden && !previewCard.contains(event.target)) closeUserPreview(false);
         });
-        userPreview.querySelectorAll('[data-user-preview-close]').forEach(function (el) {
-            el.addEventListener('click', closeUserPreview);
+        userPreview.querySelector('.user-preview-close').addEventListener('click', function () { closeUserPreview(true); });
+        previewLink.addEventListener('click', function () { closeUserPreview(true); });
+        document.addEventListener('focusin', function (event) {
+            if (userPreview.hidden) return;
+            if (previewCard.contains(event.target)) return;
+            if (previewTrigger && previewTrigger.contains(event.target)) return;
+            closeUserPreview(false);
         });
-        previewLink.addEventListener('click', closeUserPreview);
         document.addEventListener('keydown', function (event) {
             if (userPreview.hidden) return;
             if (event.key === 'Escape') {
                 event.preventDefault();
-                closeUserPreview();
+                closeUserPreview(true);
                 return;
             }
-            if (event.key !== 'Tab') return;
-            var focusable = Array.prototype.slice.call(
-                userPreview.querySelectorAll('button:not([disabled]), a[href]')
-            ).filter(function (el) { return el.getClientRects().length > 0; });
-            if (!focusable.length) return;
-            var first = focusable[0];
-            var last = focusable[focusable.length - 1];
-            if (event.shiftKey && (document.activeElement === first || !previewCard.contains(document.activeElement))) {
-                event.preventDefault();
-                last.focus();
-            } else if (!event.shiftKey && (document.activeElement === last || !previewCard.contains(document.activeElement))) {
-                event.preventDefault();
-                first.focus();
+            if (event.key === 'Tab') {
+                var focusable = Array.prototype.slice.call(
+                    previewCard.querySelectorAll('button:not([disabled]), a[href]')
+                ).filter(function (el) { return el.getClientRects().length > 0; });
+                if (focusable.length && (
+                    (!event.shiftKey && document.activeElement === focusable[focusable.length - 1]) ||
+                    (event.shiftKey && document.activeElement === focusable[0])
+                )) {
+                    // Let the browser move focus naturally to the page, but dismiss the bubble.
+                    closeUserPreview(false);
+                }
             }
+        });
+        window.addEventListener('scroll', schedulePreviewPosition, true);
+        window.addEventListener('resize', schedulePreviewPosition);
+        if (typeof ResizeObserver !== 'undefined') {
+            new ResizeObserver(function () {
+                if (!userPreview.hidden) schedulePreviewPosition();
+            }).observe(previewCard);
+        }
+        document.querySelectorAll('[data-user-preview]').forEach(function (el) {
+            el.setAttribute('aria-expanded', 'false');
+            el.setAttribute('aria-controls', 'userPreview');
         });
     }
 

@@ -762,7 +762,17 @@
     });
 
     function enterAdvanced(trigger) {
-        if (!CURRENT_USER) { alert(T('studio.login_to_studio')); return; }
+        if (!CURRENT_USER) {
+            if (window.openLoginModal) {
+                window.openLoginModal({
+                    message: T('studio.login_to_studio'),
+                    onSuccess: function () { enterAdvanced(trigger); }
+                });
+            } else {
+                alert(T('studio.login_to_studio'));
+            }
+            return;
+        }
         initDraft();
         previousFocus = trigger || document.activeElement;
         if (video) video.pause();
@@ -806,7 +816,17 @@
     document.addEventListener('danmaku:updated', renderDanmakuList);
 
     async function sendStudio() {
-        if (!CURRENT_USER) { alert(T('studio.login_to_studio')); return; }
+        if (!CURRENT_USER) {
+            if (window.openLoginModal) {
+                window.openLoginModal({
+                    message: T('studio.login_to_studio'),
+                    onSuccess: function () { sendStudio(); }
+                });
+            } else {
+                alert(T('studio.login_to_studio'));
+            }
+            return;
+        }
         if (sending) return;
         if (sendTimeInput) {
             var checkedTime = readTimeInput();

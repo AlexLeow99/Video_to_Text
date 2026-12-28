@@ -50,26 +50,27 @@
             </div>
         </div>
         <button class="icon-btn" id="themeToggle" type="button" title="{{T "settings.theme"}}">&#127769;</button>
-        {{if .user}}
-        <a class="btn primary small" href="/upload">&#65291; {{T "nav.upload"}}</a>
-        <div class="user-menu account-menu">
-            <button class="avatar-trigger" type="button" aria-label="{{T "nav.account_menu"}} — {{.user}}" aria-controls="accountDropdown" aria-expanded="false">
-                <img class="avatar" src="/avatar/{{.user}}" alt="">
-            </button>
-            <div class="dropdown" id="accountDropdown">
-                <a href="/profile">{{T "nav.profile"}}</a>
-                <a href="/upload">{{T "nav.upload_video"}}</a>
-                <a href="/youtube">{{T "nav.upload_youtube"}}</a>
-                <a href="/manageVideo">{{T "nav.manage"}}</a>
-                <form action="/logout" method="post">
-                    <button type="submit" class="danger">{{T "nav.logout"}}</button>
-                </form>
+        <div class="nav-auth" id="navGuest"{{if .user}} hidden{{end}}>
+            <a class="btn ghost small" href="/login" data-login-open>{{T "nav.login"}}</a>
+            <a class="btn primary small" href="/register">{{T "nav.signup"}}</a>
+        </div>
+        <div class="nav-auth" id="navUser"{{if not .user}} hidden{{end}}>
+            <a class="btn primary small" href="/upload">&#65291; {{T "nav.upload"}}</a>
+            <div class="user-menu account-menu">
+                <button class="avatar-trigger" type="button" aria-label="{{T "nav.account_menu"}}{{if .user}} — {{.user}}{{end}}" aria-controls="accountDropdown" aria-expanded="false">
+                    <img class="avatar" alt="" data-auth-avatar{{if .user}} src="/avatar/{{.user}}"{{end}}>
+                </button>
+                <div class="dropdown" id="accountDropdown">
+                    <a href="/profile">{{T "nav.profile"}}</a>
+                    <a href="/upload">{{T "nav.upload_video"}}</a>
+                    <a href="/youtube">{{T "nav.upload_youtube"}}</a>
+                    <a href="/manageVideo">{{T "nav.manage"}}</a>
+                    <form action="/logout" method="post">
+                        <button type="submit" class="danger">{{T "nav.logout"}}</button>
+                    </form>
+                </div>
             </div>
         </div>
-        {{else}}
-        <a class="btn ghost small" href="/login">{{T "nav.login"}}</a>
-        <a class="btn primary small" href="/register">{{T "nav.signup"}}</a>
-        {{end}}
     </nav>
 </header>
 {{if .flashes}}
@@ -85,6 +86,32 @@
     <a href="https://github.com/AlexLeow99/Video_to_Text">github.com/AlexLeow99/Video_to_Text</a>
 </footer>
 <div id="lightbox" class="lightbox" hidden><img alt="preview"></div>
+<div class="login-modal" id="loginModal" hidden>
+    <div class="login-modal-backdrop" data-login-close></div>
+    <section class="login-dialog" role="dialog" aria-modal="true" aria-labelledby="loginModalTitle" tabindex="-1">
+        <div class="login-dialog-head">
+            <div>
+                <h2 id="loginModalTitle">{{T "auth.modal_title"}}</h2>
+                <p class="login-dialog-context" id="loginModalContext" hidden></p>
+            </div>
+            <button class="login-dialog-close" type="button" data-login-close aria-label="{{T "auth.modal_close"}}">&times;</button>
+        </div>
+        <p class="login-dialog-hint" id="loginModalHint">{{T "auth.modal_hint"}}</p>
+        <form id="loginModalForm" autocomplete="on" novalidate>
+            <div class="field">
+                <label for="loginModalUsername">{{T "auth.username"}}</label>
+                <input type="text" id="loginModalUsername" name="username" autocomplete="username" maxlength="64" required aria-describedby="loginModalHint">
+            </div>
+            <div class="field">
+                <label for="loginModalPassword">{{T "auth.password"}}</label>
+                <input type="password" id="loginModalPassword" name="password" autocomplete="current-password" required aria-describedby="loginModalHint">
+            </div>
+            <p class="form-status is-error" id="loginModalError" role="alert" hidden></p>
+            <button class="btn primary login-dialog-submit" id="loginModalSubmit" type="submit">{{T "auth.sign_in"}}</button>
+        </form>
+        <p class="login-dialog-switch">{{T "auth.no_account"}} <a class="link" href="/register">{{T "auth.register_link"}}</a></p>
+    </section>
+</div>
 <div class="user-preview" id="userPreview" hidden>
     <div class="user-preview-arrow" id="userPreviewArrow" aria-hidden="true"></div>
     <section class="user-preview-card" role="dialog" aria-modal="false" aria-label="{{T "user_preview.dialog_label"}}" tabindex="-1" aria-busy="true">
@@ -111,6 +138,7 @@
     </section>
 </div>
 <script>window.I18N = {{.i18nJSON}};</script>
+<script>window.CURRENT_USER = {{js .user}};</script>
 <script src="/static/app.js"></script>
 <script>
     var langSelect = document.getElementById('langSelect');

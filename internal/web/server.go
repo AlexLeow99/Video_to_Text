@@ -63,6 +63,7 @@ func New() http.Handler {
 	mux.HandleFunc("DELETE /api/profile/avatar", s.handleAvatarRemove)
 	mux.HandleFunc("POST /api/profile/password", s.handleProfilePassword)
 	mux.HandleFunc("GET /api/users/{username}/preview", s.handlePublicProfilePreview)
+	mux.HandleFunc("GET /api/videos/{filename}/reaction", s.handleReaction)
 	mux.HandleFunc("POST /api/videos/{filename}/reaction", s.handleReaction)
 
 	return logRequests(mux)

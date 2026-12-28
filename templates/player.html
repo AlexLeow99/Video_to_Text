@@ -238,7 +238,7 @@
             </button>
             <input type="text" id="danmakuInput" maxlength="100"
                    placeholder="{{if .user}}{{T "player.danmaku_placeholder"}}{{else}}{{T "player.danmaku_placeholder_login"}}{{end}}"
-                   {{if not .user}}disabled{{end}}>
+                   {{if not .user}}readonly aria-disabled="true"{{end}}>
             <div class="danmaku-colors" id="danmakuColors" role="group" aria-label="{{T "player.color"}}">
                 {{range $i, $c := .danmakuColors}}
                 <button type="button" class="danmaku-color{{if eq $i 0}} active{{end}}"
@@ -335,8 +335,8 @@
         </section>
                 <section class="panel">
             <h3 id="commentTitle">{{T "comments.title_count" "count" (len .comments)}}</h3>
-            {{if .user}}
-            <form class="comment-form" id="commentForm">
+            <p class="muted comment-login-hint" id="commentLoginHint"{{if .user}} hidden{{end}}>{{T "comments.login_hint"}} <button class="link" type="button" data-login-open data-login-focus="commentText">{{T "nav.login"}}</button></p>
+            <form class="comment-form" id="commentForm"{{if not .user}} hidden{{end}}>
                 <textarea id="commentText" maxlength="500" placeholder="{{T "comments.placeholder"}}"></textarea>
                 <div class="comment-tools">
                     <label class="btn ghost small" for="commentImage">{{T "comments.add_image"}}</label>
@@ -346,9 +346,6 @@
                     <button class="btn primary small" type="submit" style="margin-left:auto;">{{T "comments.post"}}</button>
                 </div>
             </form>
-            {{else}}
-            <p class="muted">{{T "comments.login_hint"}}</p>
-            {{end}}
             <ul class="comment-list" id="commentList">
                 {{range .comments}}
                 <li class="comment" data-id="{{.ID}}">
@@ -435,7 +432,6 @@
 <script src="/static/danmaku-fx.js"></script>
 <script>
     const FILENAME = {{js .filename}};
-    const CURRENT_USER = {{js .user}};
 
     /* ---------------- likes / dislikes ---------------- */
     (function initReactions() {
@@ -459,8 +455,42 @@
             ratingPill.classList.toggle('is-empty', !total);
         }
 
+        async function refreshReactionState() {
+            try {
+                const res = await fetch('/api/videos/' + encodeURIComponent(FILENAME) + '/reaction', {
+                    headers: { 'Accept': 'application/json' }
+                });
+                if (!res.ok) return false;
+                const data = await res.json().catch(function () { return {}; });
+                state = {
+                    likes: data.likes || 0,
+                    dislikes: data.dislikes || 0,
+                    user_reaction: Number(data.user_reaction) || 0
+                };
+                paintReaction();
+                return true;
+            } catch (err) { return false; }
+        }
+        window.refreshReactionState = refreshReactionState;
+
         async function react(kind) {
-            if (!CURRENT_USER) { alert(T('player.login_to_react')); return; }
+            if (!CURRENT_USER) {
+                if (window.openLoginModal) {
+                    window.openLoginModal({
+                        message: T('player.login_to_react'),
+                        onSuccess: async function () {
+                            if (window.playerAuthRefresh) await window.playerAuthRefresh;
+                            if (reactionBusy) return;
+                            if ((kind === 'like' && state.user_reaction === 1)
+                                || (kind === 'dislike' && state.user_reaction === -1)) return;
+                            react(kind);
+                        }
+                    });
+                } else {
+                    alert(T('player.login_to_react'));
+                }
+                return;
+            }
             if (reactionBusy) return;
             const target = kind === 'like' ? (state.user_reaction === 1 ? 'none' : 'like')
                 : (state.user_reaction === -1 ? 'none' : 'dislike');
@@ -880,6 +910,24 @@
     dmInput.addEventListener('keydown', function (e) {
         if (e.key === 'Enter') { e.preventDefault(); sendDanmaku(); }
     });
+    dmInput.addEventListener('click', function () {
+        if (CURRENT_USER) return;
+        dmInput.blur();
+        if (window.openLoginModal) {
+            window.openLoginModal({
+                message: T('player.danmaku_placeholder_login'),
+                onSuccess: function () { if (CURRENT_USER) dmInput.focus(); }
+            });
+        }
+    });
+    document.addEventListener('auth:login', function (event) {
+        if (!event.detail || !event.detail.user) return;
+        dmInput.readOnly = false;
+        dmInput.removeAttribute('aria-disabled');
+        dmInput.placeholder = T('player.danmaku_placeholder');
+        dmSend.disabled = false;
+        window.playerAuthRefresh = window.refreshReactionState ? window.refreshReactionState() : Promise.resolve(false);
+    });
 </script>
 <script>
     /* ---------------- AI summary ---------------- */
@@ -950,6 +998,7 @@
     const commentForm = document.getElementById('commentForm');
     const commentList = document.getElementById('commentList');
     const commentTitle = document.getElementById('commentTitle');
+    const commentLoginHint = document.getElementById('commentLoginHint');
     if (commentForm) {
         const imageInput = document.getElementById('commentImage');
         const preview = document.getElementById('commentPreview');
@@ -1069,6 +1118,26 @@
         const count = Math.max(0, (match ? parseInt(match[0], 10) : 0) + delta);
         commentTitle.textContent = TF('comments.title_count', { count: count });
     }
+
+    async function refreshComments() {
+        try {
+            const res = await fetch('/api/comments/' + encodeURIComponent(FILENAME), {
+                headers: { 'Accept': 'application/json' }
+            });
+            if (!res.ok) return;
+            const rows = await res.json();
+            if (!Array.isArray(rows)) return;
+            commentList.textContent = '';
+            rows.forEach(function (c) { commentList.appendChild(buildComment(c)); });
+            commentTitle.textContent = TF('comments.title_count', { count: rows.length });
+        } catch (err) { /* keep the existing list if refresh fails */ }
+    }
+    document.addEventListener('auth:login', function (event) {
+        if (!event.detail || !event.detail.user) return;
+        if (commentForm) commentForm.hidden = false;
+        if (commentLoginHint) commentLoginHint.hidden = true;
+        refreshComments();
+    });
 </script>
 <script src="/static/danmaku-studio.js"></script>
 {{else}}

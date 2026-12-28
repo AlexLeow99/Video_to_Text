@@ -49,6 +49,18 @@ func (s *server) handleReaction(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if r.Method == http.MethodGet {
+		summary, err := store.ReactionSummaryFor(filename, user)
+		if err != nil {
+			log.Printf("reaction summary %s: %v", filename, err)
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": T(r, "player.reaction_failed")})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"likes": summary.Likes, "dislikes": summary.Dislikes, "user_reaction": summary.UserReaction,
+		})
+		return
+	}
 	if record.Status != "ready" {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": T(r, "player.reactions_not_ready")})
 		return

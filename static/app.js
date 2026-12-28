@@ -371,4 +371,192 @@ document.addEventListener('DOMContentLoaded', function () {
     if (colorInput) {
         colorInput.addEventListener('input', function () { applyAccent(colorInput.value); });
     }
+
+    /* in-place login modal: no page reload and no media pause */
+    (function initLoginModal() {
+        var modal = document.getElementById('loginModal');
+        if (!modal) return;
+        var dialog = modal.querySelector('.login-dialog');
+        var form = document.getElementById('loginModalForm');
+        var usernameInput = document.getElementById('loginModalUsername');
+        var passwordInput = document.getElementById('loginModalPassword');
+        var errorEl = document.getElementById('loginModalError');
+        var contextEl = document.getElementById('loginModalContext');
+        var submitBtn = document.getElementById('loginModalSubmit');
+        var submitLabel = submitBtn ? submitBtn.textContent : T('auth.sign_in');
+        var open = false;
+        var busy = false;
+        var returnFocus = null;
+        var pendingSuccess = null;
+
+        function showError(message) {
+            if (!errorEl) return;
+            errorEl.textContent = message || '';
+            errorEl.hidden = !message;
+        }
+        function showToast(message) {
+            var host = document.querySelector('.toasts');
+            if (!host) {
+                host = document.createElement('div');
+                host.className = 'toasts';
+                document.body.appendChild(host);
+            }
+            var toast = document.createElement('div');
+            toast.className = 'toast';
+            toast.textContent = message;
+            host.appendChild(toast);
+            window.setTimeout(function () { toast.classList.add('hide'); }, 4500);
+            window.setTimeout(function () { if (toast.parentNode) toast.parentNode.removeChild(toast); }, 5200);
+        }
+        function closeModal(restore) {
+            if (!open || busy) return;
+            open = false;
+            modal.hidden = true;
+            pendingSuccess = null;
+            showError('');
+            var target = returnFocus;
+            returnFocus = null;
+            if (restore !== false) {
+                if (target && document.contains(target) && target.getClientRects().length) {
+                    target.focus({ preventScroll: true });
+                } else {
+                    var avatar = document.querySelector('#navUser:not([hidden]) .avatar-trigger');
+                    if (avatar) avatar.focus({ preventScroll: true });
+                }
+            }
+        }
+        function openModal(options) {
+            options = options || {};
+            if (open) return;
+            returnFocus = options.trigger || document.activeElement || null;
+            pendingSuccess = typeof options.onSuccess === 'function' ? options.onSuccess : null;
+            contextEl.textContent = options.message || '';
+            contextEl.hidden = !options.message;
+            showError('');
+            if (passwordInput) passwordInput.value = '';
+            modal.hidden = false;
+            open = true;
+            window.setTimeout(function () {
+                if (!open) return;
+                if (usernameInput && !usernameInput.value.trim()) usernameInput.focus();
+                else if (passwordInput) { passwordInput.focus(); passwordInput.select(); }
+                else if (dialog) dialog.focus();
+            }, 0);
+        }
+        function applyLoggedIn(user, avatarUrl) {
+            window.CURRENT_USER = user;
+            var guestNav = document.getElementById('navGuest');
+            var userNav = document.getElementById('navUser');
+            if (guestNav) guestNav.hidden = true;
+            if (userNav) {
+                userNav.hidden = false;
+                var img = userNav.querySelector('[data-auth-avatar]');
+                if (img && avatarUrl) img.src = avatarUrl;
+                var trigger = userNav.querySelector('.avatar-trigger');
+                if (trigger) trigger.setAttribute('aria-label', T('nav.account_menu') + ' — ' + user);
+            }
+            document.dispatchEvent(new CustomEvent('auth:login', { detail: { user: user, avatarUrl: avatarUrl } }));
+            showToast(TF('flash.welcome', { name: user }));
+        }
+        window.openLoginModal = openModal;
+        window.closeLoginModal = function () { closeModal(true); };
+
+        modal.querySelectorAll('[data-login-close]').forEach(function (el) {
+            el.addEventListener('click', function () { closeModal(true); });
+        });
+        modal.addEventListener('keydown', function (event) {
+            if (!open) return;
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                event.stopPropagation();
+                closeModal(true);
+                return;
+            }
+            if (event.key !== 'Tab') return;
+            var focusable = Array.prototype.slice.call(
+                dialog.querySelectorAll('button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')
+            ).filter(function (el) { return el.getClientRects().length > 0; });
+            if (!focusable.length) { event.preventDefault(); return; }
+            var first = focusable[0];
+            var last = focusable[focusable.length - 1];
+            if (event.shiftKey && (document.activeElement === first || !dialog.contains(document.activeElement))) {
+                event.preventDefault();
+                last.focus();
+            } else if (!event.shiftKey && (document.activeElement === last || !dialog.contains(document.activeElement))) {
+                event.preventDefault();
+                first.focus();
+            }
+        });
+        form.addEventListener('submit', async function (event) {
+            event.preventDefault();
+            if (busy) return;
+            var username = usernameInput.value.trim();
+            var password = passwordInput.value;
+            if (!username || !password) {
+                showError(T('auth.modal_required'));
+                (username ? passwordInput : usernameInput).focus();
+                return;
+            }
+            busy = true;
+            submitBtn.disabled = true;
+            submitBtn.textContent = T('auth.modal_submitting');
+            showError('');
+            try {
+                var body = new URLSearchParams();
+                body.set('username', username);
+                body.set('password', password);
+                var res = await fetch('/login', {
+                    method: 'POST',
+                    headers: { 'Accept': 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' },
+                    body: body.toString()
+                });
+                var data = await res.json().catch(function () { return {}; });
+                if (!res.ok) {
+                    busy = false;
+                    submitBtn.disabled = false;
+                    submitBtn.textContent = submitLabel;
+                    showError(data.error || T('flash.invalid_login'));
+                    passwordInput.focus();
+                    passwordInput.select();
+                    return;
+                }
+                var loggedInUser = data.user || username;
+                var avatarUrl = data.avatar_url || ('/avatar/' + encodeURIComponent(loggedInUser));
+                busy = false;
+                submitBtn.disabled = false;
+                submitBtn.textContent = submitLabel;
+                var callback = pendingSuccess;
+                pendingSuccess = null;
+                applyLoggedIn(loggedInUser, avatarUrl);
+                closeModal(true);
+                if (callback) {
+                    try { callback(loggedInUser); } catch (err) { console.error(err); }
+                }
+                if (location.pathname === '/login' || location.pathname === '/register') {
+                    location.assign('/');
+                }
+            } catch (err) {
+                busy = false;
+                submitBtn.disabled = false;
+                submitBtn.textContent = submitLabel;
+                showError(T('auth.modal_network_error'));
+            }
+        });
+        document.addEventListener('click', function (event) {
+            var trigger = event.target && event.target.closest ? event.target.closest('[data-login-open]') : null;
+            if (!trigger) return;
+            if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+            if (trigger.tagName === 'A' && trigger.target === '_blank') return;
+            event.preventDefault();
+            var focusId = trigger.getAttribute('data-login-focus');
+            openModal({
+                trigger: trigger,
+                message: trigger.getAttribute('data-login-message') || '',
+                onSuccess: focusId ? function () {
+                    var el = document.getElementById(focusId);
+                    if (el) el.focus({ preventScroll: true });
+                } : null
+            });
+        });
+    })();
 });

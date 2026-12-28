@@ -156,13 +156,24 @@ func (s *server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	username := strings.TrimSpace(r.FormValue("username"))
 	password := r.FormValue("password")
+	ajax := strings.Contains(strings.ToLower(r.Header.Get("Accept")), "application/json")
 	user, err := store.UserByUsername(username)
 	if err != nil || user == nil || !store.CheckPassword(user.Password, password) {
+		if ajax {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": T(r, "flash.invalid_login")})
+			return
+		}
 		addFlash(w, r, "error", T(r, "flash.invalid_login"))
 		renderPage(w, r, "login", T(r, "auth.login_title"), data{"username": username})
 		return
 	}
 	setSession(w, username)
+	if ajax {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok": true, "user": username, "avatar_url": freshAvatarURL(username),
+		})
+		return
+	}
 	addFlash(w, r, "message", T(r, "flash.welcome", "name", username))
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }

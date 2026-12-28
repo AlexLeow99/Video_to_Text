@@ -9,12 +9,57 @@
     <link rel="stylesheet" href="/static/style.css">
     <script>
         (function () {
+            function accentRgb(hex) {
+                return [1, 3, 5].map(function (start) { return parseInt(hex.slice(start, start + 2), 16); });
+            }
+            function mixRgb(a, b, weight) {
+                return [0, 1, 2].map(function (i) { return Math.round(a[i] * weight + b[i] * (1 - weight)); });
+            }
+            function rgbHex(rgb) {
+                return '#' + rgb.map(function (value) { return ('0' + value.toString(16)).slice(-2); }).join('');
+            }
+            function luminance(rgb) {
+                var channels = rgb.map(function (value) {
+                    var v = value / 255;
+                    return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+                });
+                return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+            }
+            function contrastRatio(a, b) {
+                var la = luminance(a), lb = luminance(b);
+                return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+            }
+            function applyAccentTokens(hex) {
+                if (!/^#[0-9a-fA-F]{6}$/.test(hex)) return;
+                var root = document.documentElement;
+                var accent = accentRgb(hex);
+                var light = root.dataset.theme === 'light';
+                var text = light ? [23, 28, 38] : [230, 233, 239];
+                var panel = light ? [233, 237, 242] : [30, 34, 43];
+                var border = light ? [213, 219, 227] : [42, 47, 58];
+                var onAccent = contrastRatio([255, 255, 255], accent) < 2.5 ? [17, 24, 39] : [255, 255, 255];
+                var strong = onAccent[0] === 17 ? mixRgb(accent, [255, 255, 255], 0.86) : mixRgb(accent, [0, 0, 0], 0.8);
+                var steps = light ? [0.4, 0.34, 0.28, 0.22, 0.16, 0.1, 0.04, 0] : [0.74, 0.64, 0.54, 0.44, 0.34, 0.24, 0.14, 0.04, 0];
+                var ink = text;
+                for (var i = 0; i < steps.length; i++) {
+                    var candidate = mixRgb(accent, text, steps[i]);
+                    if (contrastRatio(candidate, mixRgb(candidate, panel, 0.16)) >= 4.6) { ink = candidate; break; }
+                }
+                root.style.setProperty('--on-accent', rgbHex(onAccent));
+                root.style.setProperty('--accent-strong', rgbHex(strong));
+                root.style.setProperty('--accent-ink', rgbHex(ink));
+                root.style.setProperty('--accent-soft', rgbHex(mixRgb(ink, panel, 0.16)));
+                root.style.setProperty('--accent-soft-hover', rgbHex(mixRgb(ink, panel, 0.26)));
+                root.style.setProperty('--accent-border', rgbHex(mixRgb(ink, border, 0.55)));
+            }
+            window.applyAccentTokens = applyAccentTokens;
             try {
                 var theme = localStorage.getItem('theme');
                 if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
                 var accent = localStorage.getItem('accent');
                 if (accent && /^#[0-9a-fA-F]{6}$/.test(accent)) {
                     document.documentElement.style.setProperty('--accent', accent);
+                    applyAccentTokens(accent);
                 }
             } catch (e) {}
         })();
@@ -28,16 +73,26 @@
     </a>
     <form class="search" action="/" method="get" role="search">
         <input type="text" name="searchBox" value="{{.search}}" placeholder="{{T "nav.search_placeholder"}}">
-        <button type="submit" aria-label="Search">&#9906;</button>
+        <button type="submit" aria-label="Search">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="m15.8 15.8 4.9 4.9" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
+        </button>
     </form>
     <nav class="nav-right">
-        <select class="lang-select" id="langSelect" title="{{T "settings.language"}}">
-            {{range .languages}}
-            <option value="{{index . 0}}"{{if eq (index . 0) $.lang}} selected{{end}}>{{index . 1}}</option>
-            {{end}}
-        </select>
+        <span class="lang-picker">
+            <select class="lang-select" id="langSelect" title="{{T "settings.language"}}" aria-label="{{T "settings.language"}}">
+                {{range .languages}}
+                <option value="{{index . 0}}"{{if eq (index . 0) $.lang}} selected{{end}}>{{index . 1}}</option>
+                {{end}}
+            </select>
+            <svg class="lang-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </span>
         <div class="user-menu accent-menu">
-            <button class="icon-btn" type="button" title="{{T "settings.accent"}}">&#127912;</button>
+            <button class="icon-btn" type="button" title="{{T "settings.accent"}}" aria-label="{{T "settings.accent"}}">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M12 2.8a9.2 9.2 0 1 0 0 18.4h1.5a2.1 2.1 0 0 0 1.6-3.4 2 2 0 0 1 1.6-3.2H18a3.2 3.2 0 0 0 3.2-3.2c0-4.9-4.1-8.6-9.2-8.6Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+                    <circle cx="7.6" cy="10.2" r="1.15" fill="currentColor"/><circle cx="10.2" cy="6.8" r="1.15" fill="currentColor"/><circle cx="14.6" cy="6.7" r="1.15" fill="currentColor"/><circle cx="17.4" cy="10.1" r="1.15" fill="currentColor"/>
+                </svg>
+            </button>
             <div class="dropdown accent-dropdown">
                 <div class="accent-grid">
                     {{range .accentPresets}}
@@ -49,13 +104,24 @@
                 </label>
             </div>
         </div>
-        <button class="icon-btn" id="themeToggle" type="button" title="{{T "settings.theme"}}">&#127769;</button>
+        <button class="icon-btn" id="themeToggle" type="button" title="{{T "settings.theme"}}" aria-label="{{T "settings.theme"}}" aria-pressed="false">
+            <svg class="theme-icon theme-icon-sun" viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.8"/>
+                <path d="M12 2.5v2.4M12 19.1v2.4M2.5 12h2.4M19.1 12h2.4M5.3 5.3l1.7 1.7M17 17l1.7 1.7M18.7 5.3 17 7M7 17l-1.7 1.7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+            </svg>
+            <svg class="theme-icon theme-icon-moon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M20.2 15.3A8.6 8.6 0 0 1 8.7 3.8a8.6 8.6 0 1 0 11.5 11.5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+            </svg>
+        </button>
         <div class="nav-auth" id="navGuest"{{if .user}} hidden{{end}}>
             <a class="btn ghost small" href="/login" data-login-open>{{T "nav.login"}}</a>
             <a class="btn primary small" href="/register">{{T "nav.signup"}}</a>
         </div>
         <div class="nav-auth" id="navUser"{{if not .user}} hidden{{end}}>
-            <a class="btn primary small" href="/upload">&#65291; {{T "nav.upload"}}</a>
+            <a class="btn primary small nav-upload-btn" href="/upload">
+                <svg class="btn-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+                {{T "nav.upload"}}
+            </a>
             <div class="user-menu account-menu">
                 <button class="avatar-trigger" type="button" aria-label="{{T "nav.account_menu"}}{{if .user}} — {{.user}}{{end}}" aria-controls="accountDropdown" aria-expanded="false">
                     <img class="avatar" alt="" data-auth-avatar{{if .user}} src="/avatar/{{.user}}"{{end}}>

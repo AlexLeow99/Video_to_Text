@@ -373,7 +373,13 @@ document.addEventListener('DOMContentLoaded', function () {
     var themeBtn = document.getElementById('themeToggle');
     function isLight() { return document.documentElement.dataset.theme === 'light'; }
     function syncThemeIcon() {
-        if (themeBtn) themeBtn.textContent = isLight() ? '\uD83C\uDF19' : '\u2600\uFE0F';
+        if (themeBtn) themeBtn.setAttribute('aria-pressed', isLight() ? 'true' : 'false');
+    }
+    function reapplyStoredAccent() {
+        try {
+            var accent = localStorage.getItem('accent');
+            if (accent && window.applyAccentTokens) window.applyAccentTokens(accent);
+        } catch (e) {}
     }
     syncThemeIcon();
     if (themeBtn) {
@@ -381,6 +387,7 @@ document.addEventListener('DOMContentLoaded', function () {
             document.documentElement.dataset.theme = isLight() ? 'dark' : 'light';
             try { localStorage.setItem('theme', document.documentElement.dataset.theme); } catch (e) {}
             syncThemeIcon();
+            reapplyStoredAccent();
         });
     }
 
@@ -389,6 +396,7 @@ document.addEventListener('DOMContentLoaded', function () {
     function applyAccent(color) {
         if (!/^#[0-9a-fA-F]{6}$/.test(color)) return;
         document.documentElement.style.setProperty('--accent', color);
+        if (window.applyAccentTokens) window.applyAccentTokens(color);
         try { localStorage.setItem('accent', color); } catch (e) {}
         if (colorInput) colorInput.value = color;
     }

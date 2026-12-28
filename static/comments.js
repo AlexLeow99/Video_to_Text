@@ -270,8 +270,17 @@
             setCommentSettingsOpen(false, true);
         }
     });
-    window.addEventListener('scroll', function () { if (commentMenuOpen) closeCommentMenu(false); }, true);
-    window.addEventListener('resize', function () { if (commentMenuOpen) closeCommentMenu(false); });
+    function keepCommentMenuPosition() {
+        if (!commentMenuOpen || !commentMenuAnchor) return;
+        var rect = commentMenuAnchor.getBoundingClientRect();
+        if (rect.bottom < 0 || rect.top > window.innerHeight) {
+            closeCommentMenu(false);
+            return;
+        }
+        positionCommentMenu(commentMenuAnchor);
+    }
+    window.addEventListener('scroll', keepCommentMenuPosition, true);
+    window.addEventListener('resize', keepCommentMenuPosition);
 
     /* ---------------- comment rendering ---------------- */
     function buildCommentActions(c) {

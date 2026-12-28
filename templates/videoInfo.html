@@ -49,7 +49,7 @@
 
             <div class="btn-row">
                 <button class="btn primary" type="submit" formaction="/videoInfo">{{T "edit.save"}}</button>
-                <button class="btn blue" type="submit" formaction="/resummarize">{{T "edit.regenerate"}}</button>
+                <button class="btn soft" type="submit" formaction="/resummarize">{{T "edit.regenerate"}}</button>
             </div>
 
             <div class="tags-module" id="tagsField">
@@ -70,7 +70,7 @@
                 <div class="tag-add-row">
                     <input type="text" id="tagInput" maxlength="32" placeholder="{{T "edit.tag_placeholder"}}" aria-label="{{T "edit.tag_placeholder"}}">
                     <button class="btn ghost small" id="tagAddBtn" type="button">{{T "edit.add_tag"}}</button>
-                    <button class="btn blue small" id="generateTagsBtn" type="submit" formaction="/regenerateTags" data-loading-tip="{{T "edit.loading_tags_tip"}}">{{T "edit.generate_tags"}}</button>
+                    <button class="btn soft small" id="generateTagsBtn" type="submit" formaction="/regenerateTags" data-loading-tip="{{T "edit.loading_tags_tip"}}">{{T "edit.generate_tags"}}</button>
                 </div>
                 {{if not .hasTranscript}}<p class="muted field-hint" id="tagsNeedVtt">{{T "edit.tags_need_vtt"}}</p>{{end}}
             </div>

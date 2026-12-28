@@ -31,7 +31,7 @@
             </form>
             <form action="/addSubtitle" method="post">
                 <input type="hidden" name="filename" value="{{.Filename}}">
-                <button class="btn blue small" type="submit">{{T "manage.subtitle_btn"}}</button>
+                <button class="btn soft small" type="submit">{{T "manage.subtitle_btn"}}</button>
             </form>
             <form action="/manageVideo/publish" method="post">
                 <input type="hidden" name="filename" value="{{.Filename}}">
@@ -46,7 +46,7 @@
             {{end}}
             <form action="/delete" method="post" class="delete-form">
                 <input type="hidden" name="filename" value="{{.Filename}}">
-                <button class="btn red small delete-btn" type="button"
+                <button class="btn danger small delete-btn" type="button"
                         data-title="{{.Title}}">{{T "common.delete"}}</button>
             </form>
         </div>

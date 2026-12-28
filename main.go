@@ -1,0 +1,39 @@
+// SummaVox AI (WebVid2Text) - modular Go rewrite of the Flask app.
+//
+// Entry point: loads config, opens the SQLite store and starts the HTTP server.
+// Module map (see README for details):
+//
+//	internal/config      environment + paths
+//	internal/store       SQLite data layer (+ legacy migration)
+//	internal/ai          DeepSeek client (summary / translation / Q&A)
+//	internal/media       ffmpeg wrappers
+//	internal/transcribe  cloud API or local faster-whisper subprocess
+//	internal/pipeline    background job orchestration with live progress
+//	internal/i18n        English / 简体中文 dictionaries
+//	internal/web         HTTP routes, pages and JSON APIs
+package main
+
+import (
+	"log"
+	"net/http"
+	"os"
+
+	"summavox/internal/config"
+	"summavox/internal/store"
+	"summavox/internal/web"
+)
+
+func main() {
+	config.Load()
+	if err := store.Init(config.DBPath); err != nil {
+		log.Fatalf("database init failed: %v", err)
+	}
+	addr := ":5000"
+	if port := os.Getenv("PORT"); port != "" {
+		addr = ":" + port
+	}
+	log.Printf("SummaVox AI is running on http://127.0.0.1%s", addr)
+	if err := http.ListenAndServe(addr, web.New()); err != nil {
+		log.Fatal(err)
+	}
+}

@@ -1,0 +1,94 @@
+{{define "layout"}}<!DOCTYPE html>
+<html lang="{{.lang}}">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{.title}}</title>
+    <link rel="stylesheet" href="/static/style.css">
+    <script>
+        (function () {
+            try {
+                var theme = localStorage.getItem('theme');
+                if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
+                var accent = localStorage.getItem('accent');
+                if (accent && /^#[0-9a-fA-F]{6}$/.test(accent)) {
+                    document.documentElement.style.setProperty('--accent', accent);
+                }
+            } catch (e) {}
+        })();
+    </script>
+</head>
+<body>
+<header class="site-header">
+    <a class="brand" href="/">&#9654; SummaVox <span>AI</span></a>
+    <form class="search" action="/" method="get" role="search">
+        <input type="text" name="searchBox" value="{{.search}}" placeholder="{{T "nav.search_placeholder"}}">
+        <button type="submit" aria-label="Search">&#9906;</button>
+    </form>
+    <nav class="nav-right">
+        <select class="lang-select" id="langSelect" title="{{T "settings.language"}}">
+            {{range .languages}}
+            <option value="{{index . 0}}"{{if eq (index . 0) $.lang}} selected{{end}}>{{index . 1}}</option>
+            {{end}}
+        </select>
+        <div class="user-menu">
+            <button class="icon-btn" type="button" title="{{T "settings.accent"}}">&#127912;</button>
+            <div class="dropdown accent-dropdown">
+                <div class="accent-grid">
+                    {{range .accentPresets}}
+                    <button type="button" class="accent-dot" data-color="{{.}}" style="background: {{.}};" title="{{.}}"></button>
+                    {{end}}
+                </div>
+                <label class="accent-custom">{{T "settings.custom_color"}}
+                    <input type="color" id="accentPicker" value="#fb7299">
+                </label>
+            </div>
+        </div>
+        <button class="icon-btn" id="themeToggle" type="button" title="{{T "settings.theme"}}">&#127769;</button>
+        {{if .user}}
+        <a class="btn primary small" href="/upload">&#65291; {{T "nav.upload"}}</a>
+        <div class="user-menu">
+            <img class="avatar" src="/avatar/{{.user}}" alt="{{.user}}">
+            <div class="dropdown">
+                <a href="/profile">{{T "nav.profile"}}</a>
+                <a href="/upload">{{T "nav.upload_video"}}</a>
+                <a href="/youtube">{{T "nav.upload_youtube"}}</a>
+                <a href="/manageVideo">{{T "nav.manage"}}</a>
+                <form action="/logout" method="post">
+                    <button type="submit" class="danger">{{T "nav.logout"}}</button>
+                </form>
+            </div>
+        </div>
+        {{else}}
+        <a class="btn ghost small" href="/login">{{T "nav.login"}}</a>
+        <a class="btn primary small" href="/register">{{T "nav.signup"}}</a>
+        {{end}}
+    </nav>
+</header>
+{{if .flashes}}
+<div class="toasts">
+    {{range .flashes}}
+    <div class="toast{{if eq (index . 0) "error"}} error{{end}}">{{index . 1}}</div>
+    {{end}}
+</div>
+{{end}}
+<main class="page">{{template "content" .}}</main>
+<footer class="site-footer">
+    Created by AlexLeow99 &middot;
+    <a href="https://github.com/AlexLeow99/Video_to_Text">github.com/AlexLeow99/Video_to_Text</a>
+</footer>
+<div id="lightbox" class="lightbox" hidden><img alt="preview"></div>
+<script>window.I18N = {{.i18nJSON}};</script>
+<script src="/static/app.js"></script>
+<script>
+    var langSelect = document.getElementById('langSelect');
+    if (langSelect) {
+        langSelect.addEventListener('change', function () {
+            window.location.href = '/set-language/' + langSelect.value;
+        });
+    }
+</script>
+{{template "scripts" .}}
+</body>
+</html>{{end}}
+{{define "scripts"}}{{end}}

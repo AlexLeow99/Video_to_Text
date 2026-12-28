@@ -1,59 +1,57 @@
-{% extends 'base.html' %}
-{% block title %}{{ T('youtube.title') }} - SummaVox AI{% endblock %}
-{% block content %}
+{{define "content"}}
 <div class="upload-wrap">
-    <h1>{{ T('youtube.title') }}</h1>
-    <form action="{{ url_for('youtube') }}" method="post" id="ytForm">
+    <h1>{{T "youtube.title"}}</h1>
+    <form action="/youtube" method="post" id="ytForm">
         <div class="field">
-            <label for="url">{{ T('youtube.url') }}</label>
+            <label for="url">{{T "youtube.url"}}</label>
             <input type="text" id="url" name="url" required
                    placeholder="https://www.youtube.com/watch?v=...">
         </div>
         <div class="form-grid">
             <div class="field">
-                <label for="title">{{ T('upload.title_label') }} <span class="muted">{{ T('youtube.optional_title') }}</span></label>
-                <input type="text" id="title" name="title" placeholder="{{ T('youtube.title_placeholder') }}">
+                <label for="title">{{T "upload.title_label"}} <span class="muted">{{T "youtube.optional_title"}}</span></label>
+                <input type="text" id="title" name="title" placeholder="{{T "youtube.title_placeholder"}}">
             </div>
             <div class="field">
-                <label for="videoLanguage">{{ T('upload.video_language') }}</label>
+                <label for="videoLanguage">{{T "upload.video_language"}}</label>
                 <select id="videoLanguage" name="videoLanguage">
-                    {% for name, code in videoLanguages %}
-                    <option value="{{ name }}" {{ 'selected' if name == 'Auto-Detect' }}>{{ name }}</option>
-                    {% endfor %}
+                    {{range .videoLanguages}}
+                    <option value="{{.Name}}"{{if eq .Name "Auto-Detect"}} selected{{end}}>{{.Name}}</option>
+                    {{end}}
                 </select>
             </div>
             <div class="field">
-                <label for="model">{{ T('upload.model') }}</label>
+                <label for="model">{{T "upload.model"}}</label>
                 <select id="model" name="model">
-                    {% for model in modelList %}
-                    <option value="{{ model }}" {{ 'selected' if model == 'small' }}>{{ model }}</option>
-                    {% endfor %}
+                    {{range .modelList}}
+                    <option value="{{.}}"{{if eq . "small"}} selected{{end}}>{{.}}</option>
+                    {{end}}
                 </select>
             </div>
             <div class="field">
-                <label for="summaryLanguage">{{ T('upload.summary_language') }}</label>
+                <label for="summaryLanguage">{{T "upload.summary_language"}}</label>
                 <select id="summaryLanguage" name="summaryLanguage">
-                    {% for lang in summaryLanguages %}
-                    <option value="{{ lang }}" {{ 'selected' if lang == 'English' }}>{{ lang }}</option>
-                    {% endfor %}
+                    {{range .summaryLanguages}}
+                    <option value="{{.}}"{{if eq . "English"}} selected{{end}}>{{.}}</option>
+                    {{end}}
                 </select>
             </div>
         </div>
-        <button class="btn primary" type="submit">{{ T('youtube.submit') }}</button>
-        <p class="muted" style="margin-top:10px;">{{ T('youtube.note') }}</p>
+        <button class="btn primary" type="submit">{{T "youtube.submit"}}</button>
+        <p class="muted" style="margin-top:10px;">{{T "youtube.note"}}</p>
     </form>
 </div>
 
 <div class="loading-overlay" id="loadingOverlay" hidden>
     <div class="loader"></div>
-    <div class="loading-tip">{{ T('youtube.downloading') }}</div>
+    <div class="loading-tip">{{T "youtube.downloading"}}</div>
 </div>
-{% endblock %}
+{{end}}
 
-{% block scripts %}
+{{define "scripts"}}
 <script>
     document.getElementById('ytForm').addEventListener('submit', function () {
         document.getElementById('loadingOverlay').hidden = false;
     });
 </script>
-{% endblock %}
+{{end}}

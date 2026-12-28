@@ -1,57 +1,53 @@
-{% extends 'base.html' %}
-{% block title %}{{ T('manage.title') }} - SummaVox AI{% endblock %}
-{% block content %}
-<h1>{{ T('manage.title') }}</h1>
+{{define "content"}}
+<h1>{{T "manage.title"}}</h1>
 
-{% if targets %}
+{{if .targets}}
 <div class="manage-list">
-    {% for target in targets %}
-    {% set status = target['status'] or 'ready' %}
+    {{range .targets}}
     <div class="manage-row">
         <div class="manage-thumb">
-            <img src="{{ url_for('static', filename='images/' ~ target['filename'] ~ '.png') }}"
-                 alt="{{ target['title'] }}" loading="lazy">
+            <img src="/static/images/{{.Filename}}.png" alt="{{.Title}}" loading="lazy">
         </div>
         <div class="manage-info">
-            <div class="title" id="title{{ loop.index }}">
-                {{ target['title'] }}
-                {% if status == 'processing' %}
-                <span class="chip yellow">{{ T('manage.processing', progress=target['progress'] or 0) }}</span>
-                {% elif status == 'failed' %}
-                <span class="chip red">{{ T('manage.failed') }}</span>
-                {% endif %}
+            <div class="title">
+                {{.Title}}
+                {{if eq .Status "processing"}}
+                <span class="chip yellow">{{T "manage.processing" "progress" .Progress}}</span>
+                {{else if eq .Status "failed"}}
+                <span class="chip red">{{T "manage.failed"}}</span>
+                {{end}}
             </div>
-            <div class="muted">{{ target['filename'] }} &middot; {{ target['date'] or '' }}</div>
+            <div class="muted">{{.Filename}} &middot; {{.Date}}</div>
         </div>
         <div class="manage-actions">
-            {% if status == 'ready' %}
-            <form action="{{ url_for('manage_video') }}" method="post">
-                <input type="hidden" name="filename" value="{{ target['filename'] }}">
-                <button class="btn primary small" type="submit">{{ T('common.edit') }}</button>
+            {{if eq .Status "ready"}}
+            <form action="/manageVideo" method="post">
+                <input type="hidden" name="filename" value="{{.Filename}}">
+                <button class="btn primary small" type="submit">{{T "common.edit"}}</button>
             </form>
-            <form action="{{ url_for('add_subtitle') }}" method="post">
-                <input type="hidden" name="filename" value="{{ target['filename'] }}">
-                <button class="btn blue small" type="submit">{{ T('manage.subtitle_btn') }}</button>
+            <form action="/addSubtitle" method="post">
+                <input type="hidden" name="filename" value="{{.Filename}}">
+                <button class="btn blue small" type="submit">{{T "manage.subtitle_btn"}}</button>
             </form>
-            {% endif %}
-            <form action="{{ url_for('delete') }}" method="post" class="delete-form">
-                <input type="hidden" name="filename" value="{{ target['filename'] }}">
+            {{end}}
+            <form action="/delete" method="post" class="delete-form">
+                <input type="hidden" name="filename" value="{{.Filename}}">
                 <button class="btn red small delete-btn" type="button"
-                        data-title="{{ target['title'] }}">{{ T('common.delete') }}</button>
+                        data-title="{{.Title}}">{{T "common.delete"}}</button>
             </form>
         </div>
     </div>
-    {% endfor %}
+    {{end}}
 </div>
-{% else %}
+{{else}}
 <div class="empty-state">
-    <p>{{ T('manage.empty') }}</p>
-    <p><a class="btn primary" href="{{ url_for('upload') }}">{{ T('manage.upload_btn') }}</a></p>
+    <p>{{T "manage.empty"}}</p>
+    <p><a class="btn primary" href="/upload">{{T "manage.upload_btn"}}</a></p>
 </div>
-{% endif %}
-{% endblock %}
+{{end}}
+{{end}}
 
-{% block scripts %}
+{{define "scripts"}}
 <script>
     document.querySelectorAll('.delete-btn').forEach(function (btn) {
         btn.addEventListener('click', function () {
@@ -61,4 +57,4 @@
         });
     });
 </script>
-{% endblock %}
+{{end}}

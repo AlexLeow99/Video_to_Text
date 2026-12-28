@@ -1,52 +1,47 @@
-{% extends 'base.html' %}
-{% block title %}SummaVox AI{% endblock %}
-{% block content %}
-{% if search %}
+{{define "content"}}
+{{if .search}}
 <h2 class="section-title">
-    {{ T('index.search_results_for') }} <span class="query">&ldquo;{{ search }}&rdquo;</span>
-    <a class="link" href="{{ url_for('index') }}">{{ T('index.clear') }}</a>
+    {{T "index.search_results_for"}} <span class="query">&ldquo;{{.search}}&rdquo;</span>
+    <a class="link" href="/">{{T "index.clear"}}</a>
 </h2>
-{% endif %}
+{{end}}
 
-{% if records %}
+{{if .records}}
 <div class="video-grid">
-    {% for record in records %}
-    {% set status = record['status'] or 'ready' %}
-    <a class="video-card" href="{{ url_for('player', filename=record['filename']) }}">
+    {{range .records}}
+    <a class="video-card" href="/player/{{.Filename}}">
         <div class="thumb">
-            {% if status != 'ready' %}
-            <div class="thumb-badge">{{ T('index.processing_badge') if status == 'processing' else T('index.failed_badge') }}</div>
-            {% endif %}
-            <img src="{{ url_for('static', filename='images/' ~ record['filename'] ~ '.png') }}"
-                 alt="{{ record['title'] }}" loading="lazy">
-            {% if status == 'ready' %}
-            <video muted loop playsinline preload="none"
-                   src="{{ url_for('static', filename='videos/' ~ record['filename'] ~ '.mp4') }}"></video>
-            {% endif %}
+            {{if ne .Status "ready"}}
+            <div class="thumb-badge">{{if eq .Status "processing"}}{{T "index.processing_badge"}}{{else}}{{T "index.failed_badge"}}{{end}}</div>
+            {{end}}
+            <img src="/static/images/{{.Filename}}.png" alt="{{.Title}}" loading="lazy">
+            {{if eq .Status "ready"}}
+            <video muted loop playsinline preload="none" src="/static/videos/{{.Filename}}.mp4"></video>
+            {{end}}
         </div>
         <div class="card-body">
-            <div class="card-title" title="{{ record['title'] }}">{{ record['title'] }}</div>
+            <div class="card-title" title="{{.Title}}">{{.Title}}</div>
             <div class="card-meta">
-                <span>{{ record['username'] or '' }}</span>
-                <span>{{ record['date'] or '' }}</span>
+                <span>{{.Username}}</span>
+                <span>{{.Date}}</span>
             </div>
         </div>
     </a>
-    {% endfor %}
+    {{end}}
 </div>
-{% else %}
+{{else}}
 <div class="empty-state">
-    <p>{% if search %}{{ T('index.no_match') }}{% else %}{{ T('index.empty') }}{% endif %}</p>
-    {% if user %}
-    <p><a class="btn primary" href="{{ url_for('upload') }}">{{ T('index.upload_first') }}</a></p>
-    {% else %}
-    <p><a class="btn ghost" href="{{ url_for('login') }}">{{ T('index.login_to_upload') }}</a></p>
-    {% endif %}
+    <p>{{if .search}}{{T "index.no_match"}}{{else}}{{T "index.empty"}}{{end}}</p>
+    {{if .user}}
+    <p><a class="btn primary" href="/upload">{{T "index.upload_first"}}</a></p>
+    {{else}}
+    <p><a class="btn ghost" href="/login">{{T "index.login_to_upload"}}</a></p>
+    {{end}}
 </div>
-{% endif %}
-{% endblock %}
+{{end}}
+{{end}}
 
-{% block scripts %}
+{{define "scripts"}}
 <script>
     document.querySelectorAll('.video-card').forEach(function (card) {
         var video = card.querySelector('video');
@@ -62,4 +57,4 @@
         });
     });
 </script>
-{% endblock %}
+{{end}}

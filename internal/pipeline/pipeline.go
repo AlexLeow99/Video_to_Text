@@ -1,0 +1,206 @@
+// Package pipeline runs the background video processing job:
+// (YouTube download) -> ffmpeg convert -> thumbnail -> wav -> transcribe
+// -> DeepSeek summary. Progress/stage/status are stored via the store package
+// and polled by the player page.
+package pipeline
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"summavox/internal/ai"
+	"summavox/internal/config"
+	"summavox/internal/media"
+	"summavox/internal/store"
+	"summavox/internal/transcribe"
+)
+
+// Params describe a job to run.
+type Params struct {
+	Filename      string
+	RawPath       string // already-saved upload (empty for YouTube jobs)
+	Title         string
+	VideoLanguage string
+	Model         string
+	SummaryLang   string
+	Source        string // "upload" or "youtube"
+	SourceURL     string
+}
+
+// Start launches the job on a background goroutine.
+func Start(p Params) { go run(p) }
+
+func run(p Params) {
+	rawPath := p.RawPath
+	defer func() {
+		if r := recover(); r != nil {
+			store.FailUpload(p.Filename, fmt.Sprint("panic: ", r))
+			removeIfExists(rawPath)
+		}
+	}()
+
+	if p.Source == "youtube" && p.SourceURL != "" {
+		store.SetJob(p.Filename, 2, "downloading")
+		path, err := DownloadYouTube(p.Filename, p.SourceURL)
+		if err != nil {
+			store.FailUpload(p.Filename, err.Error())
+			return
+		}
+		rawPath = path
+	}
+
+	mp4Path := filepath.Join(config.VideosDir, p.Filename+".mp4")
+	store.SetJob(p.Filename, 14, "converting")
+	if err := media.ConvertToMP4(rawPath, mp4Path); err != nil {
+		store.FailUpload(p.Filename, err.Error())
+		removeIfExists(rawPath)
+		return
+	}
+	if rawAbs, err := filepath.Abs(rawPath); err == nil {
+		if mp4Abs, err := filepath.Abs(mp4Path); err == nil && rawAbs != mp4Abs {
+			removeIfExists(rawPath)
+		}
+	}
+
+	store.SetJob(p.Filename, 20, "thumb")
+	_ = media.ExtractThumbnail(mp4Path, filepath.Join(config.ImagesDir, p.Filename+".png"))
+	duration := media.GetDuration(mp4Path)
+
+	store.SetJob(p.Filename, 24, "audio")
+	wavPath := filepath.Join(config.AudiosDir, p.Filename+".wav")
+	if err := media.ConvertToWAV(mp4Path, wavPath); err != nil {
+		store.FailUpload(p.Filename, err.Error())
+		return
+	}
+
+	store.SetJob(p.Filename, 28, "transcribing")
+	vttPath := filepath.Join(config.SubtitlesDir, p.Filename+".vtt")
+	langCode := config.LanguageCode(p.VideoLanguage)
+	err := transcribe.Generate(wavPath, vttPath, p.Model, langCode, func(pct int) {
+		store.SetJob(p.Filename, 28+pct*46/100, "transcribing")
+	})
+	if err != nil {
+		store.FailUpload(p.Filename, err.Error())
+		return
+	}
+
+	store.SetJob(p.Filename, 78, "summarizing")
+	subtitle := readFile(vttPath)
+	summary, aiError := "", ""
+	if strings.TrimSpace(subtitle) != "" {
+		if s, err := ai.Summarize(subtitle, p.Title, p.SummaryLang); err == nil {
+			summary = s
+		} else {
+			aiError = err.Error()
+		}
+	}
+
+	store.SetJob(p.Filename, 96, "finishing")
+	store.FinishUpload(p.Filename, p.Title, duration, summary, aiError)
+
+	// the record may have been deleted while the job was running
+	if !store.FilenameExists(p.Filename) {
+		for _, path := range []string{mp4Path,
+			filepath.Join(config.ImagesDir, p.Filename+".png"),
+			wavPath, vttPath} {
+			removeIfExists(path)
+		}
+	}
+}
+
+// LookupYouTubeMeta fetches the video id and title without downloading.
+func LookupYouTubeMeta(url string) (string, string, error) {
+	output, err := exec.Command("python", "-m", "yt_dlp", "-J",
+		"--no-warnings", "--no-playlist", url).Output()
+	if err != nil {
+		return "", "", fmt.Errorf("YouTube lookup failed: %v", err)
+	}
+	var meta struct {
+		ID    string `json:"id"`
+		Title string `json:"title"`
+	}
+	if err := json.Unmarshal(output, &meta); err != nil {
+		return "", "", fmt.Errorf("YouTube lookup failed: %v", err)
+	}
+	return meta.ID, meta.Title, nil
+}
+
+// DownloadYouTube downloads a video to <filename>_raw.mp4, reporting 2-12%.
+func DownloadYouTube(filename, url string) (string, error) {
+	pattern := filepath.Join(config.VideosDir, filename+"_raw.%(ext)s")
+	cmd := exec.Command("python", "-m", "yt_dlp",
+		"-f", "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/b",
+		"-o", pattern, "--no-playlist", "--no-warnings", "--newline",
+		"--progress-template", "download:PROGRESS %(progress._percent_str)s",
+		"--remux-video", "mp4", url)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return "", err
+	}
+	cmd.Stderr = cmd.Stdout
+	if err := cmd.Start(); err != nil {
+		return "", err
+	}
+	last := -1
+	var tail []string
+	scanner := bufio.NewScanner(stdout)
+	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if strings.HasPrefix(line, "PROGRESS ") {
+			value := strings.TrimSuffix(strings.TrimPrefix(line, "PROGRESS "), "%")
+			if percent, err := strconv.ParseFloat(strings.TrimSpace(value), 64); err == nil {
+				pct := 2 + int(percent*10/100)
+				if pct > 12 {
+					pct = 12
+				}
+				if pct != last {
+					last = pct
+					store.SetJob(filename, pct, "downloading")
+				}
+			}
+			continue
+		}
+		if line != "" {
+			tail = append(tail, line)
+			if len(tail) > 10 {
+				tail = tail[len(tail)-10:]
+			}
+		}
+	}
+	if err := cmd.Wait(); err != nil {
+		detail := "unknown error"
+		if len(tail) > 0 {
+			detail = tail[len(tail)-1]
+		}
+		return "", fmt.Errorf("YouTube download failed: %s", detail)
+	}
+	matches, _ := filepath.Glob(filepath.Join(config.VideosDir, filename+"_raw.*"))
+	if len(matches) == 0 {
+		return "", fmt.Errorf("YouTube download failed: downloaded file not found")
+	}
+	return matches[0], nil
+}
+
+func readFile(path string) string {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	return string(data)
+}
+
+func removeIfExists(path string) {
+	if path == "" {
+		return
+	}
+	if _, err := os.Stat(path); err == nil {
+		_ = os.Remove(path)
+	}
+}

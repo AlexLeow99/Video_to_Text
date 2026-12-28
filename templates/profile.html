@@ -1,31 +1,31 @@
-{% extends 'base.html' %}
-{% block title %}{{ T('nav.profile') }} - SummaVox AI{% endblock %}
-{% block content %}
+{{define "content"}}
 <div class="profile-card">
     <img class="profile-avatar" id="profilePic"
-         src="{{ url_for('avatar', username=user) }}" alt="{{ user }}">
+         src="/avatar/{{.user}}" alt="{{.user}}">
     <input type="file" id="inputImage" accept="image/*" hidden>
-    <h1>{{ user }}</h1>
-    {% if info.get('email') %}<p class="muted">{{ info.get('email') }}</p>{% endif %}
-    {% if info.get('created_at') %}<p class="muted">{{ T('profile.joined', date=info.get('created_at')) }}</p>{% endif %}
+    <h1>{{.user}}</h1>
+    {{with .info}}
+    {{if .Email}}<p class="muted">{{.Email}}</p>{{end}}
+    {{if .CreatedAt}}<p class="muted">{{T "profile.joined" "date" .CreatedAt}}</p>{{end}}
+    {{end}}
     <div class="profile-stats">
-        <div><b>{{ videoCount }}</b><span>{{ T('profile.videos') }}</span></div>
-        <div><b>{{ commentCount }}</b><span>{{ T('profile.comments') }}</span></div>
+        <div><b>{{.videoCount}}</b><span>{{T "profile.videos"}}</span></div>
+        <div><b>{{.commentCount}}</b><span>{{T "profile.comments"}}</span></div>
     </div>
-    <p class="muted" style="margin-top:14px;">{{ T('profile.hint') }}</p>
+    <p class="muted" style="margin-top:14px;">{{T "profile.hint"}}</p>
 </div>
 
 <div class="overlay" id="overlay" hidden></div>
 <div class="crop-modal" id="cropModal" hidden>
     <img id="croppingImg" alt="crop">
     <div class="row">
-        <button class="btn primary small" id="cropButton">{{ T('common.save') }}</button>
-        <button class="btn ghost small" id="cancelCrop">{{ T('common.cancel') }}</button>
+        <button class="btn primary small" id="cropButton">{{T "common.save"}}</button>
+        <button class="btn ghost small" id="cancelCrop">{{T "common.cancel"}}</button>
     </div>
 </div>
-{% endblock %}
+{{end}}
 
-{% block scripts %}
+{{define "scripts"}}
 <script src="https://unpkg.com/cropperjs/dist/cropper.js"></script>
 <script>
     const inputImage = document.getElementById('inputImage');
@@ -54,7 +54,7 @@
     document.getElementById('cropButton').addEventListener('click', function () {
         if (!cropper) return;
         const dataUrl = cropper.getCroppedCanvas({ width: 256, height: 256 }).toDataURL('image/png');
-        fetch("{{ url_for('profile') }}", {
+        fetch('/profile', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ image: dataUrl })
@@ -78,4 +78,4 @@
         if (cropper) { cropper.destroy(); cropper = null; }
     }
 </script>
-{% endblock %}
+{{end}}

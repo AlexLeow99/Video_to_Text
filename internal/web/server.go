@@ -1,0 +1,86 @@
+package web
+
+import (
+	"encoding/json"
+	"log"
+	"net/http"
+	"time"
+
+	"summavox/internal/config"
+)
+
+type server struct{}
+
+// New builds the HTTP handler with every route registered.
+func New() http.Handler {
+	s := &server{}
+	mux := http.NewServeMux()
+
+	// static files (css/js/languages + runtime media/uploads)
+	mux.Handle("GET /static/",
+		http.StripPrefix("/static/", http.FileServer(http.Dir(config.StaticDir))))
+
+	// pages
+	mux.HandleFunc("GET /{$}", s.handleIndex)
+	mux.HandleFunc("GET /login", s.handleLogin)
+	mux.HandleFunc("POST /login", s.handleLogin)
+	mux.HandleFunc("GET /register", s.handleRegister)
+	mux.HandleFunc("POST /register", s.handleRegister)
+	mux.HandleFunc("POST /logout", s.handleLogout)
+	mux.HandleFunc("GET /set-language/{lang}", s.handleSetLanguage)
+	mux.HandleFunc("GET /avatar/{username}", s.handleAvatar)
+	mux.HandleFunc("GET /profile", s.handleProfile)
+	mux.HandleFunc("POST /profile", s.handleProfile)
+	mux.HandleFunc("GET /upload", s.handleUpload)
+	mux.HandleFunc("POST /upload", s.handleUpload)
+	mux.HandleFunc("GET /youtube", s.handleYouTube)
+	mux.HandleFunc("POST /youtube", s.handleYouTube)
+	mux.HandleFunc("GET /manageVideo", s.handleManage)
+	mux.HandleFunc("POST /manageVideo", s.handleManage)
+	mux.HandleFunc("POST /videoInfo", s.handleVideoInfo)
+	mux.HandleFunc("POST /resummarize", s.handleResummarize)
+	mux.HandleFunc("GET /addSubtitle", s.handleAddSubtitle)
+	mux.HandleFunc("POST /addSubtitle", s.handleAddSubtitle)
+	mux.HandleFunc("POST /refreshSubtitle", s.handleRefreshSubtitle)
+	mux.HandleFunc("POST /addSub", s.handleAddSub)
+	mux.HandleFunc("POST /delete", s.handleDelete)
+	mux.HandleFunc("GET /player/{filename}", s.handlePlayer)
+
+	// JSON APIs
+	mux.HandleFunc("GET /api/status/{filename}", s.handleStatus)
+	mux.HandleFunc("GET /api/danmaku/{filename}", s.handleDanmaku)
+	mux.HandleFunc("POST /api/danmaku/{filename}", s.handleDanmaku)
+	mux.HandleFunc("GET /api/comments/{filename}", s.handleComments)
+	mux.HandleFunc("POST /api/comments/{filename}", s.handleComments)
+	mux.HandleFunc("POST /api/comments/{filename}/{id}/delete", s.handleCommentDelete)
+	mux.HandleFunc("POST /api/ask/{filename}", s.handleAsk)
+
+	return logRequests(mux)
+}
+
+// logRequests is a tiny request logger (method, path, status, duration).
+func logRequests(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		recorder := &statusRecorder{ResponseWriter: w, status: 200}
+		next.ServeHTTP(recorder, r)
+		if r.URL.Path != "/api/status/" && true { // keep log compact but complete
+			log.Printf("%s %s -> %d (%s)", r.Method, r.URL.Path,
+				recorder.status, time.Since(start).Round(time.Millisecond))
+		}
+	})
+}
+
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (r *statusRecorder) WriteHeader(status int) {
+	r.status = status
+	r.ResponseWriter.WriteHeader(status)
+}
+
+func decodeJSON(r *http.Request, target any) error {
+	return json.NewDecoder(r.Body).Decode(target)
+}

@@ -1,5 +1,6 @@
-Flask>=3.0
-requests>=2.31
+# Python helper dependencies only.
+# The web app itself is a standalone Go binary (see README).
+# - faster-whisper: local speech-to-text (used by converter/transcribe.py)
+# - yt-dlp: YouTube download (used by the Go pipeline via python -m yt_dlp)
 faster-whisper>=1.0
 yt-dlp>=2024.1.1
-Pillow>=10.0

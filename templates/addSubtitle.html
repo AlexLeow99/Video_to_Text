@@ -1,65 +1,61 @@
-{% extends 'base.html' %}
-{% block title %}{{ T('subs.title', title=title) }} - SummaVox AI{% endblock %}
-{% block content %}
-<h1>{{ T('subs.title', title=title) }}</h1>
+{{define "content"}}
+<h1>{{T "subs.title" "title" .title}}</h1>
 
 <div class="edit-layout">
     <div>
         <video class="edit-video" controls preload="metadata"
-               poster="{{ url_for('static', filename='images/' ~ filename ~ '.png') }}">
-            <source src="{{ url_for('static', filename='videos/' ~ filename ~ '.mp4') }}" type="video/mp4">
+               poster="/static/images/{{.filename}}.png">
+            <source src="/static/videos/{{.filename}}.mp4" type="video/mp4">
             <track label="Default" kind="subtitles" srclang="def" default
-                   src="{{ url_for('static', filename='subtitles/' ~ filename ~ '.vtt') }}">
-            {% for lang in languageTarget %}
-            <track label="{{ lang }}" kind="subtitles" srclang="{{ lang }}"
-                   src="{{ url_for('static', filename='subtitles/' ~ filename ~ '_' ~ lang ~ '.vtt') }}">
-            {% endfor %}
+                   src="/static/subtitles/{{.filename}}.vtt">
+            {{range .languageTarget}}
+            <track label="{{.}}" kind="subtitles" srclang="{{.}}"
+                   src="/static/subtitles/{{$.filename}}_{{.}}.vtt">
+            {{end}}
         </video>
-        {% if languageTarget %}
+        {{if .languageTarget}}
         <div class="lang-chips">
-            <span class="muted" style="margin-right:4px;">{{ T('subs.translated_label') }}</span>
-            {% for lang in languageTarget %}<span class="chip">{{ lang }}</span>{% endfor %}
+            <span class="muted" style="margin-right:4px;">{{T "subs.translated_label"}}</span>
+            {{range .languageTarget}}<span class="chip">{{.}}</span>{{end}}
         </div>
-        {% endif %}
+        {{end}}
     </div>
 
     <div class="edit-col">
         <form id="subForm" method="post">
-            <input type="hidden" name="filename" value="{{ filename }}">
+            <input type="hidden" name="filename" value="{{.filename}}">
 
             <div class="field">
-                <label for="subLang">{{ T('subs.target_lang') }} <span class="muted">{{ T('subs.target_lang_hint') }}</span></label>
+                <label for="subLang">{{T "subs.target_lang"}} <span class="muted">{{T "subs.target_lang_hint"}}</span></label>
                 <select id="subLang" name="subLang">
-                    <option value="">{{ T('subs.select_lang') }}</option>
-                    {% for lang in languageList %}
-                    <option value="{{ lang }}" {{ 'selected' if lang == subLang }}>{{ lang }}</option>
-                    {% endfor %}
+                    <option value="">{{T "subs.select_lang"}}</option>
+                    {{range .languageList}}
+                    <option value="{{.}}"{{if eq . $.subLang}} selected{{end}}>{{.}}</option>
+                    {{end}}
                 </select>
             </div>
 
             <div class="field">
-                <label for="subtitle">{{ T('edit.subtitle_label') }}</label>
-                <textarea id="subtitle" name="subtitle" class="subtitle-area" spellcheck="false">{{ subtitle }}</textarea>
+                <label for="subtitle">{{T "edit.subtitle_label"}}</label>
+                <textarea id="subtitle" name="subtitle" class="subtitle-area" spellcheck="false">{{.subtitle}}</textarea>
             </div>
 
             <div class="btn-row">
-                <button class="btn blue" type="submit"
-                        formaction="{{ url_for('refresh_subtitle') }}">{{ T('subs.translate') }}</button>
-                <button class="btn primary" type="submit"
-                        formaction="{{ url_for('add_sub') }}">{{ T('subs.done') }}</button>
+                <button class="btn blue" type="submit" formaction="/refreshSubtitle">{{T "subs.translate"}}</button>
+                <button class="btn primary" type="submit" formaction="/addSub">{{T "subs.done"}}</button>
             </div>
-            <p class="muted" style="margin-top:8px;">{{ T('subs.note', filename=filename) }}</p>
+            <p class="muted" style="margin-top:8px;">{{T "subs.note" "filename" .filename}}</p>
         </form>
     </div>
 </div>
 
 <div class="loading-overlay" id="loadingOverlay" hidden>
     <div class="loader"></div>
-    <div class="loading-tip">{{ T('subs.loading_tip') }}</div>
+    <div class="loading-tip">{{T "subs.loading_tip"}}</div>
 </div>
-{% endblock %}
+{{end}}
 
-{% block scripts %}
+{{define "scripts"}}
 <script>
     const overlay = document.getElementById('loadingOverlay');
     document.querySelectorAll('button[formaction]').forEach(function (btn) {
@@ -70,4 +66,4 @@
         });
     });
 </script>
-{% endblock %}
+{{end}}

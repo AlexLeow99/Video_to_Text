@@ -1,58 +1,56 @@
-{% extends 'base.html' %}
-{% block title %}{{ T('upload.title') }} - SummaVox AI{% endblock %}
-{% block content %}
+{{define "content"}}
 <div class="upload-wrap">
-    <h1>{{ T('upload.title') }}</h1>
-    <form action="{{ url_for('upload') }}" method="post" enctype="multipart/form-data" id="uploadForm">
+    <h1>{{T "upload.title"}}</h1>
+    <form action="/upload" method="post" enctype="multipart/form-data" id="uploadForm">
         <label class="drop-container" id="dropContainer" for="file">
-            <span class="drop-title" id="dropTitle">{{ T('upload.drop_title') }}</span>
-            <span>{{ T('upload.drop_sub') }}</span>
+            <span class="drop-title" id="dropTitle">{{T "upload.drop_title"}}</span>
+            <span>{{T "upload.drop_sub"}}</span>
             <input type="file" id="file" name="video" accept="video/*" required>
         </label>
 
         <div class="form-grid">
             <div class="field">
-                <label for="title">{{ T('upload.title_label') }} <span class="muted">{{ T('common.optional_name') }}</span></label>
-                <input type="text" id="title" name="title" placeholder="{{ T('upload.title_placeholder') }}">
+                <label for="title">{{T "upload.title_label"}} <span class="muted">{{T "common.optional_name"}}</span></label>
+                <input type="text" id="title" name="title" placeholder="{{T "upload.title_placeholder"}}">
             </div>
             <div class="field">
-                <label for="videoLanguage">{{ T('upload.video_language') }}</label>
+                <label for="videoLanguage">{{T "upload.video_language"}}</label>
                 <select id="videoLanguage" name="videoLanguage">
-                    {% for name, code in videoLanguages %}
-                    <option value="{{ name }}" {{ 'selected' if name == 'Auto-Detect' }}>{{ name }}</option>
-                    {% endfor %}
+                    {{range .videoLanguages}}
+                    <option value="{{.Name}}"{{if eq .Name "Auto-Detect"}} selected{{end}}>{{.Name}}</option>
+                    {{end}}
                 </select>
             </div>
             <div class="field">
-                <label for="model">{{ T('upload.model') }} <span class="muted">{{ T('upload.model_hint') }}</span></label>
+                <label for="model">{{T "upload.model"}} <span class="muted">{{T "upload.model_hint"}}</span></label>
                 <select id="model" name="model">
-                    {% for model in modelList %}
-                    <option value="{{ model }}" {{ 'selected' if model == 'small' }}>{{ model }}</option>
-                    {% endfor %}
+                    {{range .modelList}}
+                    <option value="{{.}}"{{if eq . "small"}} selected{{end}}>{{.}}</option>
+                    {{end}}
                 </select>
             </div>
             <div class="field">
-                <label for="summaryLanguage">{{ T('upload.summary_language') }}</label>
+                <label for="summaryLanguage">{{T "upload.summary_language"}}</label>
                 <select id="summaryLanguage" name="summaryLanguage">
-                    {% for lang in summaryLanguages %}
-                    <option value="{{ lang }}" {{ 'selected' if lang == 'English' }}>{{ lang }}</option>
-                    {% endfor %}
+                    {{range .summaryLanguages}}
+                    <option value="{{.}}"{{if eq . "English"}} selected{{end}}>{{.}}</option>
+                    {{end}}
                 </select>
             </div>
         </div>
 
-        <button class="btn primary" type="submit" id="submitBtn">{{ T('upload.submit') }}</button>
-        <p class="muted" style="margin-top:10px;">{{ T('upload.note') }}</p>
+        <button class="btn primary" type="submit" id="submitBtn">{{T "upload.submit"}}</button>
+        <p class="muted" style="margin-top:10px;">{{T "upload.note"}}</p>
     </form>
 </div>
 
 <div class="loading-overlay" id="loadingOverlay" hidden>
     <div class="loader"></div>
-    <div class="loading-tip">{{ T('upload.uploading') }}</div>
+    <div class="loading-tip">{{T "upload.uploading"}}</div>
 </div>
-{% endblock %}
+{{end}}
 
-{% block scripts %}
+{{define "scripts"}}
 <script>
     const dropContainer = document.getElementById('dropContainer');
     const fileInput = document.getElementById('file');
@@ -83,4 +81,4 @@
         document.getElementById('loadingOverlay').hidden = false;
     });
 </script>
-{% endblock %}
+{{end}}

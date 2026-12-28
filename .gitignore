@@ -4,6 +4,10 @@ __pycache__/
 .venv/
 venv/
 
+# Go build output
+summavox.exe
+summavox
+
 # Secrets / local config
 .env
 

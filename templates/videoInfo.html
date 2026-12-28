@@ -3,12 +3,17 @@
 
 <div class="edit-layout">
     <div>
-        <video class="edit-video" controls preload="metadata"
-               poster="/static/images/{{.targets.Filename}}.png">
-            <source src="/static/videos/{{.targets.Filename}}.mp4" type="video/mp4">
-            <track label="Default" kind="subtitles" srclang="def" default
-                   src="/static/subtitles/{{.targets.Filename}}.vtt">
-        </video>
+        <div class="edit-video-wrap" id="editVideoWrap">
+            <video class="edit-video" id="editVideo" controls preload="metadata"
+                   poster="/static/images/{{.targets.Filename}}.png">
+                <source src="/static/videos/{{.targets.Filename}}.mp4" type="video/mp4">
+            </video>
+            <div class="edit-subtitle-preview" id="editSubtitlePreview" aria-live="polite" aria-atomic="true" hidden></div>
+        </div>
+        <div class="edit-preview-meta" id="subtitlePreviewMeta">
+            <span class="edit-preview-dot" aria-hidden="true"></span>
+            <span id="subtitlePreviewStatus" role="status" aria-live="polite">{{T "edit.subtitle_preview_idle"}}</span>
+        </div>
     </div>
 
     <div class="edit-col">
@@ -84,6 +89,7 @@
 {{end}}
 
 {{define "scripts"}}
+<script src="/static/subtitle-preview.js"></script>
 <script>
     const overlay = document.getElementById('loadingOverlay');
     const loadingTip = overlay ? overlay.querySelector('.loading-tip') : null;
@@ -168,6 +174,7 @@
             if (!template) return;
             if (subtitleArea.value.indexOf('-->') !== -1 && !window.confirm(T('edit.vtt_replace_confirm'))) return;
             subtitleArea.value = template;
+            subtitleArea.dispatchEvent(new Event('input', { bubbles: true }));
             subtitleArea.focus();
             subtitleArea.setSelectionRange(subtitleArea.value.length, subtitleArea.value.length);
         });

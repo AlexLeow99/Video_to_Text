@@ -277,6 +277,184 @@ img { max-width: 100%; }
 .dropdown button:hover { background: var(--panel-2); color: var(--accent-ink); }
 .dropdown button.danger { color: var(--red); }
 
+/* Bilibili-style account popover: profile summary, shortcuts and preferences */
+.account-bridge {
+    position: absolute;
+    top: calc(100% - 8px);
+    right: 0;
+    width: min(368px, calc(100vw - 24px));
+    height: 22px;
+    display: none;
+}
+.account-menu:hover .account-bridge, .account-menu.open .account-bridge { display: block; }
+.account-popover {
+    width: min(368px, calc(100vw - 24px));
+    min-width: 0;
+    margin-top: 10px;
+    padding: 0;
+    border-radius: 18px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
+    box-shadow: 0 22px 60px rgba(0, 0, 0, 0.55);
+}
+.account-popover::before { display: none; }
+.account-hero {
+    padding: 18px 18px 13px;
+    text-align: center;
+    background:
+        radial-gradient(circle at 50% 0%, color-mix(in srgb, var(--accent) 24%, transparent), transparent 62%),
+        linear-gradient(180deg, color-mix(in srgb, var(--accent) 8%, var(--panel)), var(--panel));
+}
+.account-avatar {
+    display: block;
+    width: 64px;
+    height: 64px;
+    margin: 0 auto 8px;
+    border: 3px solid color-mix(in srgb, var(--accent) 55%, var(--border));
+    border-radius: 50%;
+    background: var(--panel-2);
+    object-fit: cover;
+    box-shadow: 0 5px 18px rgba(0, 0, 0, 0.25);
+}
+.account-ident { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; }
+.account-name { max-width: 100%; color: var(--accent-ink); font-size: 18px; font-weight: 750; line-height: 1.25; overflow-wrap: anywhere; }
+.account-handle { color: var(--muted); font-size: 12.5px; }
+.account-bio {
+    display: -webkit-box;
+    max-width: 290px;
+    margin: 5px 0 0;
+    overflow: hidden;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.45;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+}
+.account-bio[hidden] { display: none !important; }
+.account-stats {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+    padding: 10px 16px 12px;
+    border-bottom: 1px solid var(--border);
+}
+.account-stat { display: flex; flex-direction: column; align-items: center; gap: 1px; min-width: 0; padding: 3px 4px; border-radius: 9px; }
+.account-stat strong { color: var(--text); font-size: 17px; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.account-stat span { color: var(--muted); font-size: 11px; }
+.account-links { display: flex; flex-direction: column; gap: 1px; padding: 8px 8px 6px; }
+.account-popover .account-link {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 8px 10px;
+    border: 0;
+    border-radius: 9px;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: 13.5px;
+    font-weight: 600;
+    text-align: left;
+    text-decoration: none;
+    cursor: pointer;
+}
+.account-popover .account-link > svg:first-child { flex: 0 0 auto; width: 18px; height: 18px; color: var(--muted); }
+.account-popover .account-link .account-chevron { flex: 0 0 auto; width: 14px; height: 14px; margin-left: auto; color: var(--muted); opacity: 0.65; }
+.account-popover .account-link:hover, .account-popover .account-link:focus-visible { background: var(--panel-2); color: var(--accent-ink); outline: none; }
+.account-popover .account-link:hover > svg, .account-popover .account-link:focus-visible > svg { color: var(--accent-ink); }
+.account-divider { height: 1px; margin: 0 14px; background: var(--border); }
+.account-settings { display: flex; flex-direction: column; gap: 11px; padding: 11px 14px 12px; }
+.account-setting-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; }
+.account-setting-row.is-stacked { flex-direction: column; align-items: stretch; gap: 7px; }
+.account-setting-label { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.account-setting-label svg { flex: 0 0 auto; width: 16px; height: 16px; }
+.account-segment { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: 999px; background: var(--panel-2); flex: 0 0 auto; }
+.account-popover .account-segment-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: auto;
+    min-width: 58px;
+    padding: 4px 10px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.45;
+    text-align: center;
+    text-decoration: none;
+    white-space: nowrap;
+    cursor: pointer;
+}
+.account-popover .account-segment-btn:hover { background: transparent; color: var(--text); }
+.account-popover .account-segment-btn.is-active,
+.account-popover .account-segment-btn[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+.account-popover .account-segment-btn.is-active:hover,
+.account-popover .account-segment-btn[aria-pressed="true"]:hover { background: var(--accent); color: var(--on-accent); opacity: 0.92; }
+.account-popover .account-segment-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.account-accent-row { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.account-accent-grid { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.account-popover .account-accent-dot {
+    width: 23px;
+    height: 23px;
+    padding: 0;
+    border: 2px solid var(--border);
+    border-radius: 50%;
+    cursor: pointer;
+    transition: transform 0.1s ease, box-shadow 0.12s ease, border-color 0.12s ease;
+}
+.account-popover .account-accent-dot:hover { transform: scale(1.12); border-color: var(--text); }
+.account-popover .account-accent-dot.is-selected { border-color: var(--text); box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--text); }
+.account-accent-custom {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 23px;
+    width: 23px;
+    height: 23px;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    border: 2px dashed var(--border);
+    border-radius: 50%;
+    color: var(--muted);
+    cursor: pointer;
+}
+.account-accent-custom:hover, .account-accent-custom.is-selected { border-color: var(--text); color: var(--text); }
+.account-accent-custom.is-selected { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--text); }
+.account-accent-custom input[type="color"] { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; opacity: 0; cursor: pointer; }
+.account-accent-custom svg { width: 14px; height: 14px; pointer-events: none; }
+.account-logout-form { margin: 0; padding: 6px 8px 8px; }
+.account-popover .account-logout {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 8px 10px;
+    border: 0;
+    border-radius: 9px;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: 13.5px;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+}
+.account-popover .account-logout > svg { flex: 0 0 auto; width: 18px; height: 18px; color: var(--muted); }
+.account-popover .account-logout:hover, .account-popover .account-logout:focus-visible { background: color-mix(in srgb, var(--red) 12%, transparent); color: var(--red); outline: none; }
+.account-popover .account-logout:hover > svg, .account-popover .account-logout:focus-visible > svg { color: var(--red); }
+
 /* ------------------------------------------------ toasts + lightbox */
 .toasts {
   position: fixed;
@@ -933,8 +1111,8 @@ body.profile-modal-open { overflow: hidden; }
 }
 .player-wrap.controls-idle { cursor: none; }
 .player-wrap.controls-idle .video-controls { opacity: 0; pointer-events: none; }
-.danmaku-layer.is-editing ~ .video-controls,
-.danmaku-layer.is-previewing ~ .video-controls { opacity: 0 !important; pointer-events: none !important; }
+/* The custom control bar (including the seek bar) stays available while the
+   advanced danmaku stage is open, so editors can jump to any timestamp. */
 .vctl-seek-wrap { position: relative; padding: 0 2px; margin-bottom: 1px; }
 .vctl-seek {
     -webkit-appearance: none;
@@ -2012,27 +2190,32 @@ a.tag-chip:hover { border-color: var(--accent-ink); color: var(--accent-ink); te
 [data-theme="light"] #themeToggle .theme-icon-moon { display: block !important; }
 .btn .btn-icon { display: block; flex: 0 0 auto; width: 15px; height: 15px; }
 
-.lang-picker { position: relative; display: inline-flex; align-items: center; }
-.lang-select {
-    width: auto;
-    padding: 6px 29px 6px 12px;
+.guest-settings { display: flex; align-items: center; gap: 12px; }
+.lang-menu:hover .dropdown, .lang-menu:focus-within .dropdown { display: block; }
+.lang-trigger {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    height: 36px;
+    padding: 0 10px 0 13px;
+    border: 1px solid var(--border);
     border-radius: 999px;
+    background: var(--panel-2);
+    color: var(--text);
+    font: inherit;
     font-size: 13px;
+    font-weight: 500;
     cursor: pointer;
-    appearance: none;
-    -webkit-appearance: none;
+    transition: border-color 0.15s ease;
 }
-.lang-select:hover { border-color: var(--accent-ink); }
-.lang-caret {
-    position: absolute;
-    right: 9px;
-    top: 50%;
-    width: 14px;
-    height: 14px;
-    color: var(--muted);
-    transform: translateY(-50%);
-    pointer-events: none;
-}
+.lang-trigger:hover, .lang-menu:focus-within .lang-trigger { border-color: var(--accent-ink); }
+.lang-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.lang-trigger .lang-caret { width: 14px; height: 14px; color: var(--muted); transition: transform 0.15s ease; }
+.lang-menu:hover .lang-caret, .lang-menu:focus-within .lang-caret { transform: rotate(180deg); }
+.lang-dropdown { min-width: 148px; padding: 6px; }
+.lang-dropdown .lang-option { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.lang-dropdown .lang-option svg { flex: 0 0 auto; width: 15px; height: 15px; color: var(--accent-ink); }
+.lang-dropdown .lang-option.is-active { background: color-mix(in srgb, var(--accent) 13%, transparent); color: var(--accent-ink); font-weight: 600; }
 
 .accent-dropdown {
     min-width: 190px;
@@ -2054,6 +2237,7 @@ a.tag-chip:hover { border-color: var(--accent-ink); color: var(--accent-ink); te
     transition: transform 0.1s ease;
 }
 .accent-dot:hover { transform: scale(1.15); border-color: var(--text); }
+.accent-dot.is-selected { border-color: var(--text); box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--text); }
 .accent-custom {
     display: flex;
     align-items: center;
@@ -2788,4 +2972,16 @@ a.tag-chip:hover { border-color: var(--accent-ink); color: var(--accent-ink); te
 @media (max-width: 1000px) {
     .danmaku-side { position: static; max-height: none; overflow: visible; }
     .danmaku-side-body { overflow: visible; }
+}
+@media (max-width: 720px) {
+    .guest-settings { gap: 8px; }
+    .lang-dropdown { left: 0; right: auto; }
+}
+@media (max-width: 480px) {
+    .account-popover { width: calc(100vw - 20px); margin-top: 8px; border-radius: 16px; }
+    .account-hero { padding: 15px 14px 11px; }
+    .account-avatar { width: 58px; height: 58px; }
+    .account-popover .account-segment-btn { min-width: 50px; padding: 4px 8px; font-size: 11.5px; }
+    .account-setting-row { gap: 8px; }
+    .account-links { padding-top: 6px; }
 }

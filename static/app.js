@@ -38,22 +38,81 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     }
 
-    /* account dropdown: hover opens it; a click pins it until dismissed */
+    /* account popup: hover opens it; a click pins it until dismissed */
     document.querySelectorAll('.account-menu').forEach(function (menu) {
         var trigger = menu.querySelector('.avatar-trigger');
+        var popover = menu.querySelector('.dropdown');
         if (!trigger) return;
         var pinned = false;
         var hovered = false;
         var dismissed = false;
+        var profileUser = '';
+        var profileBusy = false;
+
+        function fitPopover() {
+            if (!popover) return;
+            var rect = trigger.getBoundingClientRect();
+            popover.style.maxHeight = Math.max(260, Math.floor(window.innerHeight - rect.bottom - 20)) + 'px';
+        }
+        function setIdentity(user, avatarUrl) {
+            var nameEl = menu.querySelector('[data-account-name]');
+            var handleEl = menu.querySelector('[data-account-handle]');
+            if (nameEl) nameEl.textContent = user || '';
+            if (handleEl) handleEl.textContent = user ? '@' + user : '';
+            menu.querySelectorAll('[data-account-avatar]').forEach(function (img) {
+                if (avatarUrl) img.src = avatarUrl;
+                else if (user) img.src = '/avatar/' + encodeURIComponent(user);
+            });
+        }
+        function loadAccountProfile() {
+            var user = window.CURRENT_USER || '';
+            if (!user || profileBusy || profileUser === user) return;
+            profileBusy = true;
+            setIdentity(user, '');
+            fetch('/api/users/' + encodeURIComponent(user) + '/preview', { headers: { Accept: 'application/json' } })
+                .then(function (res) { return res.ok ? res.json() : null; })
+                .then(function (data) {
+                    profileBusy = false;
+                    if (!data || (window.CURRENT_USER || '') !== user) return;
+                    profileUser = user;
+                    var display = data.display_name || data.username || user;
+                    var nameEl = menu.querySelector('[data-account-name]');
+                    var handleEl = menu.querySelector('[data-account-handle]');
+                    if (nameEl) nameEl.textContent = display;
+                    if (handleEl) handleEl.textContent = '@' + (data.username || user);
+                    menu.querySelectorAll('[data-account-avatar]').forEach(function (img) {
+                        if (data.avatar_url) img.src = data.avatar_url;
+                    });
+                    var bioEl = menu.querySelector('[data-account-bio]');
+                    if (bioEl) {
+                        var bio = (data.bio || '').trim();
+                        bioEl.textContent = bio;
+                        bioEl.hidden = !bio;
+                    }
+                    var stats = data.stats || {};
+                    menu.querySelectorAll('[data-account-stat]').forEach(function (el) {
+                        var key = el.getAttribute('data-account-stat');
+                        el.textContent = String(stats[key] == null ? 0 : stats[key]);
+                    });
+                })
+                .catch(function () { profileBusy = false; });
+        }
+        menu._resetAccountProfile = function () { profileUser = ''; profileBusy = false; };
+        menu._loadAccountProfile = loadAccountProfile;
 
         function sync() {
             var open = pinned || (hovered && !dismissed);
             menu.classList.toggle('open', open);
             trigger.setAttribute('aria-expanded', open ? 'true' : 'false');
+            if (open) {
+                fitPopover();
+                loadAccountProfile();
+            }
         }
         menu.addEventListener('pointerenter', function (event) {
             if (event.pointerType === 'touch') return;
             hovered = true;
+            dismissed = false;
             sync();
         });
         menu.addEventListener('pointerleave', function () {
@@ -68,13 +127,23 @@ document.addEventListener('DOMContentLoaded', function () {
             } else {
                 pinned = true;
                 dismissed = false;
+                fitPopover();
             }
+            sync();
+        });
+        // Interacting with a control inside pins the card, so a focused
+        // control or native colour dialog cannot dismiss it unexpectedly.
+        menu.addEventListener('pointerdown', function (event) {
+            if (event.target && event.target.closest && event.target.closest('.avatar-trigger')) return;
+            if (!menu.contains(event.target)) return;
+            pinned = true;
+            dismissed = false;
             sync();
         });
         menu.addEventListener('focusout', function (event) {
             if (!menu.contains(event.relatedTarget)) {
                 pinned = false;
-                dismissed = hovered;
+                dismissed = !hovered;
                 sync();
             }
         });
@@ -94,7 +163,29 @@ document.addEventListener('DOMContentLoaded', function () {
                 trigger.focus();
             }
         });
+        window.addEventListener('resize', function () {
+            if (menu.classList.contains('open')) fitPopover();
+        });
     });
+
+    window.refreshAccountIdentity = function (user, avatarUrl) {
+        user = user || window.CURRENT_USER || '';
+        document.querySelectorAll('[data-account-avatar]').forEach(function (img) {
+            if (user) img.src = avatarUrl || ('/avatar/' + encodeURIComponent(user));
+        });
+        document.querySelectorAll('[data-account-name]').forEach(function (el) {
+            if (user) el.textContent = user;
+        });
+        document.querySelectorAll('[data-account-handle]').forEach(function (el) {
+            if (user) el.textContent = '@' + user;
+        });
+        document.querySelectorAll('.account-menu').forEach(function (menu) {
+            if (menu._resetAccountProfile) menu._resetAccountProfile();
+        });
+        document.querySelectorAll('.account-menu.open').forEach(function (menu) {
+            if (menu._loadAccountProfile) menu._loadAccountProfile();
+        });
+    };
 
     /* public profile preview: avatars/names open a compact bubble to the upper right of the avatar, bottom-aligned with it */
     var userPreview = document.getElementById('userPreview');
@@ -369,11 +460,17 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     }
 
-    /* theme toggle (dark <-> light) */
+    /* theme toggle (dark <-> light): guest header button + account popup segments */
     var themeBtn = document.getElementById('themeToggle');
     function isLight() { return document.documentElement.dataset.theme === 'light'; }
     function syncThemeIcon() {
-        if (themeBtn) themeBtn.setAttribute('aria-pressed', isLight() ? 'true' : 'false');
+        var light = isLight();
+        if (themeBtn) themeBtn.setAttribute('aria-pressed', light ? 'true' : 'false');
+        document.querySelectorAll('[data-account-theme]').forEach(function (btn) {
+            var active = btn.getAttribute('data-account-theme') === (light ? 'light' : 'dark');
+            btn.classList.toggle('is-active', active);
+            btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
     }
     function reapplyStoredAccent() {
         try {
@@ -381,35 +478,58 @@ document.addEventListener('DOMContentLoaded', function () {
             if (accent && window.applyAccentTokens) window.applyAccentTokens(accent);
         } catch (e) {}
     }
+    function setTheme(theme) {
+        document.documentElement.dataset.theme = theme === 'light' ? 'light' : 'dark';
+        try { localStorage.setItem('theme', document.documentElement.dataset.theme); } catch (e) {}
+        syncThemeIcon();
+        reapplyStoredAccent();
+    }
     syncThemeIcon();
     if (themeBtn) {
         themeBtn.addEventListener('click', function () {
-            document.documentElement.dataset.theme = isLight() ? 'dark' : 'light';
-            try { localStorage.setItem('theme', document.documentElement.dataset.theme); } catch (e) {}
-            syncThemeIcon();
-            reapplyStoredAccent();
+            setTheme(isLight() ? 'dark' : 'light');
         });
     }
+    document.querySelectorAll('[data-account-theme]').forEach(function (btn) {
+        btn.addEventListener('click', function () { setTheme(btn.getAttribute('data-account-theme')); });
+    });
 
-    /* accent color picker */
-    var colorInput = document.getElementById('accentPicker');
+    /* accent color picker: guest header palette + account popup palette */
+    var colorInputs = Array.prototype.slice.call(document.querySelectorAll('#accentPicker, #accountAccentPicker, [data-accent-picker]'));
+    function syncAccentSelection(color) {
+        var lower = String(color || '').toLowerCase();
+        var preset = false;
+        document.querySelectorAll('.accent-dot, .account-accent-dot').forEach(function (dot) {
+            var active = (dot.getAttribute('data-color') || '').toLowerCase() === lower;
+            if (active) preset = true;
+            dot.classList.toggle('is-selected', active);
+            dot.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+        document.querySelectorAll('.account-accent-custom').forEach(function (el) {
+            el.classList.toggle('is-selected', !preset);
+        });
+    }
     function applyAccent(color) {
         if (!/^#[0-9a-fA-F]{6}$/.test(color)) return;
         document.documentElement.style.setProperty('--accent', color);
         if (window.applyAccentTokens) window.applyAccentTokens(color);
         try { localStorage.setItem('accent', color); } catch (e) {}
-        if (colorInput) colorInput.value = color;
+        colorInputs.forEach(function (input) { if (input.type === 'color') input.value = color; });
+        syncAccentSelection(color);
     }
+    var initialAccent = '#fb7299';
     try {
         var savedAccent = localStorage.getItem('accent');
-        if (savedAccent && colorInput) colorInput.value = savedAccent;
+        if (savedAccent && /^#[0-9a-fA-F]{6}$/.test(savedAccent)) initialAccent = savedAccent;
     } catch (e) {}
-    document.querySelectorAll('.accent-dot').forEach(function (dot) {
+    colorInputs.forEach(function (input) {
+        input.value = initialAccent;
+        input.addEventListener('input', function () { applyAccent(input.value); });
+    });
+    document.querySelectorAll('.accent-dot, .account-accent-dot').forEach(function (dot) {
         dot.addEventListener('click', function () { applyAccent(dot.dataset.color); });
     });
-    if (colorInput) {
-        colorInput.addEventListener('input', function () { applyAccent(colorInput.value); });
-    }
+    syncAccentSelection(initialAccent);
 
     /* in-place login modal: no page reload and no media pause */
     (function initLoginModal() {
@@ -486,14 +606,19 @@ document.addEventListener('DOMContentLoaded', function () {
             window.CURRENT_USER = user;
             var guestNav = document.getElementById('navGuest');
             var userNav = document.getElementById('navUser');
+            var guestSettings = document.getElementById('guestSettings');
             if (guestNav) guestNav.hidden = true;
+            if (guestSettings) guestSettings.hidden = true;
             if (userNav) {
                 userNav.hidden = false;
-                var img = userNav.querySelector('[data-auth-avatar]');
-                if (img && avatarUrl) img.src = avatarUrl;
+                userNav.querySelectorAll('[data-auth-avatar]').forEach(function (img) {
+                    if (avatarUrl) img.src = avatarUrl;
+                    else img.src = '/avatar/' + encodeURIComponent(user);
+                });
                 var trigger = userNav.querySelector('.avatar-trigger');
                 if (trigger) trigger.setAttribute('aria-label', T('nav.account_menu') + ' — ' + user);
             }
+            if (window.refreshAccountIdentity) window.refreshAccountIdentity(user, avatarUrl);
             document.dispatchEvent(new CustomEvent('auth:login', { detail: { user: user, avatarUrl: avatarUrl } }));
             showToast(TF('flash.welcome', { name: user }));
         }

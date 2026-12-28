@@ -78,41 +78,49 @@
         </button>
     </form>
     <nav class="nav-right">
-        <span class="lang-picker">
-            <select class="lang-select" id="langSelect" title="{{T "settings.language"}}" aria-label="{{T "settings.language"}}">
-                {{range .languages}}
-                <option value="{{index . 0}}"{{if eq (index . 0) $.lang}} selected{{end}}>{{index . 1}}</option>
-                {{end}}
-            </select>
-            <svg class="lang-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        </span>
-        <div class="user-menu accent-menu">
-            <button class="icon-btn" type="button" title="{{T "settings.accent"}}" aria-label="{{T "settings.accent"}}">
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M12 2.8a9.2 9.2 0 1 0 0 18.4h1.5a2.1 2.1 0 0 0 1.6-3.4 2 2 0 0 1 1.6-3.2H18a3.2 3.2 0 0 0 3.2-3.2c0-4.9-4.1-8.6-9.2-8.6Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
-                    <circle cx="7.6" cy="10.2" r="1.15" fill="currentColor"/><circle cx="10.2" cy="6.8" r="1.15" fill="currentColor"/><circle cx="14.6" cy="6.7" r="1.15" fill="currentColor"/><circle cx="17.4" cy="10.1" r="1.15" fill="currentColor"/>
-                </svg>
-            </button>
-            <div class="dropdown accent-dropdown">
-                <div class="accent-grid">
-                    {{range .accentPresets}}
-                    <button type="button" class="accent-dot" data-color="{{.}}" style="background: {{.}};" title="{{.}}"></button>
+        <div class="guest-settings" id="guestSettings"{{if .user}} hidden{{end}}>
+            <div class="user-menu lang-menu">
+                <button class="lang-trigger" type="button" aria-haspopup="menu" aria-controls="guestLangMenu" title="{{T "settings.language"}}" aria-label="{{T "settings.language"}}">
+                    <span class="lang-trigger-label">{{range .languages}}{{if eq (index . 0) $.lang}}{{index . 1}}{{end}}{{end}}</span>
+                    <svg class="lang-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </button>
+                <div class="dropdown lang-dropdown" id="guestLangMenu" role="menu" aria-label="{{T "settings.language"}}">
+                    {{range .languages}}
+                    <a href="/set-language/{{index . 0}}" role="menuitem" class="lang-option{{if eq (index . 0) $.lang}} is-active{{end}}" lang="{{index . 0}}"{{if eq (index . 0) $.lang}} aria-current="true"{{end}}>
+                        <span>{{index . 1}}</span>
+                        {{if eq (index . 0) $.lang}}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>{{end}}
+                    </a>
                     {{end}}
                 </div>
-                <label class="accent-custom">{{T "settings.custom_color"}}
-                    <input type="color" id="accentPicker" value="#fb7299">
-                </label>
             </div>
+            <div class="user-menu accent-menu">
+                <button class="icon-btn" type="button" title="{{T "settings.accent"}}" aria-label="{{T "settings.accent"}}">
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M12 2.8a9.2 9.2 0 1 0 0 18.4h1.5a2.1 2.1 0 0 0 1.6-3.4 2 2 0 0 1 1.6-3.2H18a3.2 3.2 0 0 0 3.2-3.2c0-4.9-4.1-8.6-9.2-8.6Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+                        <circle cx="7.6" cy="10.2" r="1.15" fill="currentColor"/><circle cx="10.2" cy="6.8" r="1.15" fill="currentColor"/><circle cx="14.6" cy="6.7" r="1.15" fill="currentColor"/><circle cx="17.4" cy="10.1" r="1.15" fill="currentColor"/>
+                    </svg>
+                </button>
+                <div class="dropdown accent-dropdown">
+                    <div class="accent-grid">
+                        {{range .accentPresets}}
+                        <button type="button" class="accent-dot" data-color="{{.}}" style="background: {{.}};" title="{{.}}" aria-label="{{.}}" aria-pressed="false"></button>
+                        {{end}}
+                    </div>
+                    <label class="accent-custom">{{T "settings.custom_color"}}
+                        <input type="color" id="accentPicker" data-accent-picker value="#fb7299">
+                    </label>
+                </div>
+            </div>
+            <button class="icon-btn" id="themeToggle" type="button" title="{{T "settings.theme"}}" aria-label="{{T "settings.theme"}}" aria-pressed="false">
+                <svg class="theme-icon theme-icon-sun" viewBox="0 0 24 24" aria-hidden="true">
+                    <circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.8"/>
+                    <path d="M12 2.5v2.4M12 19.1v2.4M2.5 12h2.4M19.1 12h2.4M5.3 5.3l1.7 1.7M17 17l1.7 1.7M18.7 5.3 17 7M7 17l-1.7 1.7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                </svg>
+                <svg class="theme-icon theme-icon-moon" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M20.2 15.3A8.6 8.6 0 0 1 8.7 3.8a8.6 8.6 0 1 0 11.5 11.5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+                </svg>
+            </button>
         </div>
-        <button class="icon-btn" id="themeToggle" type="button" title="{{T "settings.theme"}}" aria-label="{{T "settings.theme"}}" aria-pressed="false">
-            <svg class="theme-icon theme-icon-sun" viewBox="0 0 24 24" aria-hidden="true">
-                <circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.8"/>
-                <path d="M12 2.5v2.4M12 19.1v2.4M2.5 12h2.4M19.1 12h2.4M5.3 5.3l1.7 1.7M17 17l1.7 1.7M18.7 5.3 17 7M7 17l-1.7 1.7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
-            </svg>
-            <svg class="theme-icon theme-icon-moon" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M20.2 15.3A8.6 8.6 0 0 1 8.7 3.8a8.6 8.6 0 1 0 11.5 11.5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
-            </svg>
-        </button>
         <div class="nav-auth" id="navGuest"{{if .user}} hidden{{end}}>
             <a class="btn ghost small" href="/login" data-login-open>{{T "nav.login"}}</a>
             <a class="btn primary small" href="/register">{{T "nav.signup"}}</a>
@@ -126,13 +134,90 @@
                 <button class="avatar-trigger" type="button" aria-label="{{T "nav.account_menu"}}{{if .user}} — {{.user}}{{end}}" aria-controls="accountDropdown" aria-expanded="false">
                     <img class="avatar" alt="" data-auth-avatar{{if .user}} src="/avatar/{{.user}}"{{end}}>
                 </button>
-                <div class="dropdown" id="accountDropdown">
-                    <a href="/profile">{{T "nav.profile"}}</a>
-                    <a href="/upload">{{T "nav.upload_video"}}</a>
-                    <a href="/youtube">{{T "nav.upload_youtube"}}</a>
-                    <a href="/manageVideo">{{T "nav.manage"}}</a>
-                    <form action="/logout" method="post">
-                        <button type="submit" class="danger">{{T "nav.logout"}}</button>
+                <span class="account-bridge" aria-hidden="true"></span>
+                <div class="dropdown account-popover" id="accountDropdown" role="dialog" aria-modal="false" aria-label="{{T "nav.account_menu"}}">
+                    <div class="account-hero">
+                        <img class="account-avatar" data-account-avatar alt=""{{if .user}} src="/avatar/{{.user}}"{{end}}>
+                        <div class="account-ident">
+                            <strong class="account-name" data-account-name>{{if .user}}{{.user}}{{end}}</strong>
+                            <span class="account-handle" data-account-handle>{{if .user}}@{{.user}}{{end}}</span>
+                            <p class="account-bio" data-account-bio hidden></p>
+                        </div>
+                    </div>
+                    <div class="account-stats" role="group" aria-label="{{T "account.stats"}}">
+                        <div class="account-stat"><strong data-account-stat="videos">–</strong><span>{{T "profile.videos"}}</span></div>
+                        <div class="account-stat"><strong data-account-stat="comments">–</strong><span>{{T "profile.comments"}}</span></div>
+                        <div class="account-stat"><strong data-account-stat="danmaku">–</strong><span>{{T "profile.danmaku"}}</span></div>
+                    </div>
+                    <nav class="account-links" aria-label="{{T "account.shortcuts"}}">
+                        <a class="account-link" href="/profile">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.2" r="3.4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M5.2 19.6c.8-3.3 3.5-5.2 6.8-5.2s6 1.9 6.8 5.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                            <span>{{T "nav.profile"}}</span>
+                            <svg class="account-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                        </a>
+                        <a class="account-link" href="/manageVideo">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m10 9 5 3-5 3Z" fill="currentColor"/></svg>
+                            <span>{{T "nav.manage"}}</span>
+                            <svg class="account-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                        </a>
+                        <a class="account-link" href="/upload">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0L7.2 8.8M12 4l4.8 4.8M4.5 15v3.5A1.5 1.5 0 0 0 6 20h12a1.5 1.5 0 0 0 1.5-1.5V15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                            <span>{{T "nav.upload_video"}}</span>
+                            <svg class="account-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                        </a>
+                        <a class="account-link" href="/youtube">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m10.2 9 4.6 3-4.6 3Z" fill="currentColor"/></svg>
+                            <span>{{T "nav.upload_youtube"}}</span>
+                            <svg class="account-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                        </a>
+                    </nav>
+                    <div class="account-divider"></div>
+                    <section class="account-settings" aria-label="{{T "account.settings"}}">
+                        <div class="account-setting-row">
+                            <span class="account-setting-label">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2.8v2.2M12 19v2.2M2.8 12H5M19 12h2.2M5.5 5.5 7 7M17 17l1.5 1.5M18.5 5.5 17 7M7 17l-1.5 1.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                                <span>{{T "account.theme"}}</span>
+                            </span>
+                            <div class="account-segment" role="group" aria-label="{{T "account.theme"}}">
+                                <button type="button" class="account-segment-btn" data-account-theme="dark" aria-pressed="false">{{T "account.theme_dark"}}</button>
+                                <button type="button" class="account-segment-btn" data-account-theme="light" aria-pressed="false">{{T "account.theme_light"}}</button>
+                            </div>
+                        </div>
+                        <div class="account-setting-row is-stacked">
+                            <span class="account-setting-label">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8a9.2 9.2 0 1 0 0 18.4h1.5a2.1 2.1 0 0 0 1.6-3.4 2 2 0 0 1 1.6-3.2H18a3.2 3.2 0 0 0 3.2-3.2c0-4.9-4.1-8.6-9.2-8.6Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="7.6" cy="10.2" r="1.1" fill="currentColor"/><circle cx="10.2" cy="6.8" r="1.1" fill="currentColor"/><circle cx="14.6" cy="6.7" r="1.1" fill="currentColor"/><circle cx="17.4" cy="10.1" r="1.1" fill="currentColor"/></svg>
+                                <span>{{T "settings.accent"}}</span>
+                            </span>
+                            <div class="account-accent-row">
+                                <div class="account-accent-grid" role="group" aria-label="{{T "settings.accent"}}">
+                                    {{range .accentPresets}}
+                                    <button type="button" class="account-accent-dot" data-color="{{.}}" style="background: {{.}};" title="{{.}}" aria-label="{{.}}" aria-pressed="false"></button>
+                                    {{end}}
+                                </div>
+                                <label class="account-accent-custom" title="{{T "settings.custom_color"}}">
+                                    <input type="color" id="accountAccentPicker" data-accent-picker value="#fb7299" aria-label="{{T "settings.custom_color"}}">
+                                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8a9.2 9.2 0 1 0 0 18.4h1.5a2.1 2.1 0 0 0 1.6-3.4 2 2 0 0 1 1.6-3.2H18a3.2 3.2 0 0 0 3.2-3.2c0-4.9-4.1-8.6-9.2-8.6Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+                                </label>
+                            </div>
+                        </div>
+                        <div class="account-setting-row">
+                            <span class="account-setting-label">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3.4 12h17.2M12 3.2c2.5 2.6 3.8 5.6 3.8 8.8s-1.3 6.2-3.8 8.8c-2.5-2.6-3.8-5.6-3.8-8.8S9.5 5.8 12 3.2Z" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
+                                <span>{{T "settings.language"}}</span>
+                            </span>
+                            <div class="account-segment" role="group" aria-label="{{T "settings.language"}}">
+                                {{range .languages}}
+                                <a class="account-segment-btn{{if eq (index . 0) $.lang}} is-active{{end}}" href="/set-language/{{index . 0}}" lang="{{index . 0}}"{{if eq (index . 0) $.lang}} aria-current="true"{{end}}>{{index . 1}}</a>
+                                {{end}}
+                            </div>
+                        </div>
+                    </section>
+                    <div class="account-divider"></div>
+                    <form class="account-logout-form" action="/logout" method="post">
+                        <button class="account-logout" type="submit">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H5.5A1.5 1.5 0 0 0 4 5.5v13A1.5 1.5 0 0 0 5.5 20H10M14 8l4 4-4 4M8 12h10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                            <span>{{T "nav.logout"}}</span>
+                        </button>
                     </form>
                 </div>
             </div>
@@ -206,14 +291,6 @@
 <script>window.I18N = {{.i18nJSON}};</script>
 <script>window.CURRENT_USER = {{js .user}};</script>
 <script src="/static/app.js"></script>
-<script>
-    var langSelect = document.getElementById('langSelect');
-    if (langSelect) {
-        langSelect.addEventListener('change', function () {
-            window.location.href = '/set-language/' + langSelect.value;
-        });
-    }
-</script>
 {{template "scripts" .}}
 </body>
 </html>{{end}}

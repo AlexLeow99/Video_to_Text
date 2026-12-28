@@ -1518,7 +1518,7 @@ a.tag-chip:hover { border-color: var(--accent); color: var(--accent); text-decor
 .user-name-trigger b { font-weight: 600; }
 .user-name-trigger:hover { color: var(--accent); }
 
-/* public profile preview: a compact bubble anchored beside the avatar */
+/* public profile preview: a compact bubble above-right of the avatar, bottom-aligned with it */
 .user-preview { position: fixed; inset: 0; z-index: 700; pointer-events: none; }
 .user-preview-arrow {
     position: absolute;

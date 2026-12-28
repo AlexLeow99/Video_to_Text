@@ -96,7 +96,7 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     });
 
-    /* public profile preview: avatars/names open a compact bubble beside the avatar */
+    /* public profile preview: avatars/names open a compact bubble to the upper right of the avatar, bottom-aligned with it */
     var userPreview = document.getElementById('userPreview');
     if (userPreview) {
         var previewCard = userPreview.querySelector('.user-preview-card');
@@ -120,6 +120,8 @@ document.addEventListener('DOMContentLoaded', function () {
         var previewTrigger = null;
         var previewAnchor = null;
         var previewPositionFrame = 0;
+        var previewWatchFrame = 0;
+        var previewWatchSig = '';
 
         function resolvePreviewAnchor(trigger) {
             if (!trigger) return null;
@@ -144,6 +146,11 @@ document.addEventListener('DOMContentLoaded', function () {
             previewArrow.className = 'user-preview-arrow';
             previewArrow.style.left = '';
             previewArrow.style.top = '';
+            if (previewWatchFrame) {
+                cancelAnimationFrame(previewWatchFrame);
+                previewWatchFrame = 0;
+            }
+            previewWatchSig = '';
             if (previewTrigger) previewTrigger.setAttribute('aria-expanded', 'false');
             previewTrigger = null;
             previewAnchor = null;
@@ -200,7 +207,10 @@ document.addEventListener('DOMContentLoaded', function () {
             }
             if (place === 'right' || place === 'left') {
                 x = place === 'right' ? rect.right + gap : rect.left - gap - cardW;
-                y = anchorCY - cardH / 2;
+                // Open in the avatar's upper-right (or upper-left when flipped)
+                // quadrant: the bubble's bottom edge aligns with the avatar's
+                // bottom edge instead of centering beside the avatar.
+                y = rect.bottom - cardH;
                 y = Math.min(Math.max(y, margin), Math.max(margin, vh - margin - cardH));
                 var padY = Math.min(18, Math.max(8, cardH / 2));
                 var arrowY = Math.min(Math.max(anchorCY - y, padY), Math.max(padY, cardH - padY));
@@ -232,6 +242,26 @@ document.addEventListener('DOMContentLoaded', function () {
             });
         }
 
+        // Keep the bubble glued to the avatar's bottom edge while the page
+        // settles (late images/fonts), scrolls or resizes. Scroll/resize events
+        // alone miss layout shifts that move the avatar without moving the card.
+        function watchPreviewPosition() {
+            previewWatchFrame = 0;
+            if (userPreview.hidden || !previewAnchor) return;
+            var rect = previewAnchor.getBoundingClientRect();
+            var sig = [rect.left, rect.top, rect.width, rect.height,
+                previewCard.offsetWidth, previewCard.offsetHeight].join('|');
+            if (sig !== previewWatchSig) {
+                previewWatchSig = sig;
+                positionUserPreview();
+            }
+            previewWatchFrame = requestAnimationFrame(watchPreviewPosition);
+        }
+        function startPreviewWatch() {
+            previewWatchSig = '';
+            if (!previewWatchFrame) previewWatchFrame = requestAnimationFrame(watchPreviewPosition);
+        }
+
         function openUserPreview(username, trigger) {
             if (!username) return;
             previewSeq += 1;
@@ -254,6 +284,7 @@ document.addEventListener('DOMContentLoaded', function () {
             previewError.hidden = true;
             previewError.textContent = '';
             positionUserPreview();
+            startPreviewWatch();
             var closeButton = userPreview.querySelector('.user-preview-close');
             if (closeButton) closeButton.focus({ preventScroll: true });
 

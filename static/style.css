@@ -113,7 +113,9 @@ img { max-width: 100%; }
     margin: 0 auto;
 }
 
-.search input {
+/* Keep the higher specificity so the shared text-input rule later in this
+   file cannot round the right corners or restore the seam before the button. */
+.search input[type="text"] {
     flex: 1;
     height: 36px;
     padding: 0 14px;
@@ -124,7 +126,7 @@ img { max-width: 100%; }
     color: var(--text);
     outline: none;
 }
-.search input:focus { border-color: var(--accent-ink); }
+.search input[type="text"]:focus { border-color: var(--accent-ink); }
 
 .search button {
     width: 46px;

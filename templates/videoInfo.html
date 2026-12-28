@@ -21,8 +21,17 @@
             </div>
 
             <div class="field">
-                <label for="subtitle">{{T "edit.subtitle_label"}}</label>
-                <textarea id="subtitle" name="subtitle" class="subtitle-area" spellcheck="false">{{.subtitle}}</textarea>
+                <div class="field-label-row">
+                    <label for="subtitle">{{T "edit.subtitle_label"}}</label>
+                    {{if not .hasTranscript}}<button class="link" type="button" id="insertVttTemplate">{{T "edit.vtt_insert"}}</button>{{end}}
+                </div>
+                <textarea id="subtitle" name="subtitle" class="subtitle-area" spellcheck="false"
+                          placeholder="{{T "edit.vtt_placeholder"}}">{{.subtitle}}</textarea>
+                <details class="vtt-help"{{if not .hasTranscript}} open{{end}}>
+                    <summary>{{T "edit.vtt_template_title"}}</summary>
+                    <p>{{T "edit.vtt_help"}}</p>
+                    <pre id="vttTemplateText">{{T "edit.vtt_placeholder"}}</pre>
+                </details>
             </div>
 
             <div class="field">
@@ -36,12 +45,39 @@
 
             <div class="field">
                 <label for="summarize">{{T "edit.summary_label"}}</label>
-                <textarea id="summarize" name="summarize">{{.targets.Summarize}}</textarea>
+                {{if .hasTranscript}}
+                <textarea id="summarize" name="summarize" placeholder="{{T "edit.summary_placeholder"}}">{{.targets.Summarize}}</textarea>
+                {{else}}
+                <p class="muted edit-note" id="summaryNeedsVtt">{{T "edit.summary_needs_vtt"}}</p>
+                {{end}}
             </div>
 
             <div class="btn-row">
                 <button class="btn primary" type="submit" formaction="/videoInfo">{{T "edit.save"}}</button>
                 <button class="btn blue" type="submit" formaction="/resummarize">{{T "edit.regenerate"}}</button>
+            </div>
+
+            <div class="tags-module" id="tagsField">
+                <div class="field-label-row">
+                    <label for="tagInput">{{T "edit.tags_label"}}</label>
+                </div>
+                <p class="muted field-hint">{{T "edit.tags_hint"}}</p>
+                <input type="hidden" name="tags" value="">
+                <div class="tag-list tag-editor" id="tagList">
+                    {{range .targets.Tags}}
+                    <span class="tag-chip editable" data-tag-chip>
+                        <span>#{{.}}</span>
+                        <input type="hidden" name="tags" value="{{.}}">
+                        <button class="tag-remove" type="button" data-tag-remove aria-label="{{T "edit.remove_tag" "tag" .}}">&times;</button>
+                    </span>
+                    {{end}}
+                </div>
+                <div class="tag-add-row">
+                    <input type="text" id="tagInput" maxlength="32" placeholder="{{T "edit.tag_placeholder"}}" aria-label="{{T "edit.tag_placeholder"}}">
+                    <button class="btn ghost small" id="tagAddBtn" type="button">{{T "edit.add_tag"}}</button>
+                    <button class="btn blue small" id="generateTagsBtn" type="submit" formaction="/regenerateTags" data-loading-tip="{{T "edit.loading_tags_tip"}}">{{T "edit.generate_tags"}}</button>
+                </div>
+                {{if not .hasTranscript}}<p class="muted field-hint" id="tagsNeedVtt">{{T "edit.tags_need_vtt"}}</p>{{end}}
             </div>
         </form>
     </div>
@@ -56,9 +92,96 @@
 {{define "scripts"}}
 <script>
     const overlay = document.getElementById('loadingOverlay');
+    const loadingTip = overlay ? overlay.querySelector('.loading-tip') : null;
+    const editForm = document.getElementById('editForm');
+    const tagList = document.getElementById('tagList');
+    const tagInput = document.getElementById('tagInput');
+    const tagAddBtn = document.getElementById('tagAddBtn');
+
+    function addTags(raw) {
+        if (!tagList || !raw) return false;
+        let added = false;
+        String(raw).split(/[\n,，;；]+/).forEach(function (part) {
+            let tag = part.trim().replace(/^[#＃]+/, '').replace(/\s+/g, ' ');
+            if (!tag) return;
+            tag = Array.from(tag).slice(0, 32).join('');
+            const lower = tag.toLowerCase();
+            const exists = Array.from(tagList.querySelectorAll('.tag-chip')).some(function (chip) {
+                const input = chip.querySelector('input[name="tags"]');
+                return input && input.value.toLowerCase() === lower;
+            });
+            if (exists || tagList.querySelectorAll('.tag-chip').length >= 20) return;
+            const chip = document.createElement('span');
+            chip.className = 'tag-chip editable';
+            chip.setAttribute('data-tag-chip', '');
+            const label = document.createElement('span');
+            label.textContent = '#' + tag;
+            const input = document.createElement('input');
+            input.type = 'hidden';
+            input.name = 'tags';
+            input.value = tag;
+            const remove = document.createElement('button');
+            remove.type = 'button';
+            remove.className = 'tag-remove';
+            remove.setAttribute('data-tag-remove', '');
+            remove.setAttribute('aria-label', TF('edit.remove_tag', { tag: tag }));
+            remove.textContent = '×';
+            chip.appendChild(label);
+            chip.appendChild(input);
+            chip.appendChild(remove);
+            tagList.appendChild(chip);
+            added = true;
+        });
+        return added;
+    }
+
+    if (tagAddBtn && tagInput) {
+        tagAddBtn.addEventListener('click', function () {
+            addTags(tagInput.value);
+            tagInput.value = '';
+            tagInput.focus();
+        });
+        tagInput.addEventListener('keydown', function (event) {
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                addTags(tagInput.value);
+                tagInput.value = '';
+            }
+        });
+    }
+    if (tagList) {
+        tagList.addEventListener('click', function (event) {
+            const remove = event.target.closest ? event.target.closest('[data-tag-remove]') : null;
+            if (!remove) return;
+            const chip = remove.closest('.tag-chip');
+            if (chip) chip.remove();
+        });
+    }
+    if (editForm && tagInput) {
+        editForm.addEventListener('submit', function () {
+            if (tagInput.value.trim()) {
+                addTags(tagInput.value);
+                tagInput.value = '';
+            }
+        });
+    }
+
+    const insertVttTemplate = document.getElementById('insertVttTemplate');
+    const subtitleArea = document.getElementById('subtitle');
+    const vttTemplateText = document.getElementById('vttTemplateText');
+    if (insertVttTemplate && subtitleArea && vttTemplateText) {
+        insertVttTemplate.addEventListener('click', function () {
+            subtitleArea.value = vttTemplateText.textContent.trim();
+            subtitleArea.focus();
+            subtitleArea.setSelectionRange(subtitleArea.value.length, subtitleArea.value.length);
+        });
+    }
+
     document.querySelectorAll('button[formaction]').forEach(function (btn) {
         btn.addEventListener('click', function () {
-            if (btn.getAttribute('formaction').indexOf('resummarize') !== -1) {
+            const action = btn.getAttribute('formaction') || '';
+            if (action.indexOf('resummarize') !== -1 || action.indexOf('regenerateTags') !== -1) {
+                if (loadingTip && btn.dataset.loadingTip) loadingTip.textContent = btn.dataset.loadingTip;
                 overlay.hidden = false;
             }
         });

@@ -8,6 +8,8 @@ import (
 	"fmt"
 
 	_ "modernc.org/sqlite"
+
+	"summavox/internal/tags"
 )
 
 // Upload mirrors one row of the `uploads` table (a processed video).
@@ -30,6 +32,7 @@ type Upload struct {
 	Error       string
 	Views       int
 	Published   bool
+	Tags        []string
 }
 
 // User mirrors one row of the `users` table.
@@ -152,6 +155,7 @@ func ensureColumns() error {
 		{"error", "TEXT"},
 		{"views", "INTEGER NOT NULL DEFAULT 0"},
 		{"published", "INTEGER NOT NULL DEFAULT 1"},
+		{"tags", "TEXT NOT NULL DEFAULT ''"},
 	}); err != nil {
 		return err
 	}
@@ -204,16 +208,20 @@ const uploadCols = `COALESCE(filename,''), COALESCE(title,''), COALESCE(username
 	COALESCE(date,''), COALESCE(model,''), COALESCE(language,''), COALESCE(duration,0),
 	COALESCE(summarize,''), COALESCE(summary_lang,''), COALESCE(source,''),
 	COALESCE(source_url,''), COALESCE(status,'ready'), COALESCE(progress,100),
-	COALESCE(stage,'done'), COALESCE(error,''), COALESCE(views,0), COALESCE(published,1), id`
+	COALESCE(stage,'done'), COALESCE(error,''), COALESCE(views,0), COALESCE(published,1),
+	COALESCE(tags,''), id`
 
 func scanUpload(row interface{ Scan(...any) error }) (*Upload, error) {
 	u := &Upload{}
+	var rawTags string
 	err := row.Scan(&u.Filename, &u.Title, &u.Username, &u.Date, &u.Model,
 		&u.Language, &u.Duration, &u.Summarize, &u.SummaryLang, &u.Source,
-		&u.SourceURL, &u.Status, &u.Progress, &u.Stage, &u.Error, &u.Views, &u.Published, &u.ID)
+		&u.SourceURL, &u.Status, &u.Progress, &u.Stage, &u.Error, &u.Views, &u.Published,
+		&rawTags, &u.ID)
 	if err != nil {
 		return nil, err
 	}
+	u.Tags = tags.ParseStored(rawTags)
 	return u, nil
 }
 
@@ -260,8 +268,8 @@ func ListUploads(search string) ([]Upload, error) {
 	return queryUploads(
 		`SELECT `+uploadCols+` FROM uploads
 		 WHERE COALESCE(status,'ready')='ready' AND COALESCE(published,1)=1
-		   AND (title LIKE ? OR summarize LIKE ?) ORDER BY id DESC`,
-		like, like)
+		   AND (title LIKE ? OR summarize LIKE ? OR tags LIKE ?) ORDER BY id DESC`,
+		like, like, like)
 }
 
 // RelatedUploads lists recent uploads excluding the given filename.
@@ -341,6 +349,12 @@ func UpdateSummary(filename, summary, lang string) {
 // UpdateSummaryText stores an edited summary only.
 func UpdateSummaryText(filename, summary string) {
 	_, _ = db.Exec(`UPDATE uploads SET summarize = ? WHERE filename = ?`, summary, filename)
+}
+
+// UpdateTags replaces a video's tag list (normalized and stored as JSON).
+func UpdateTags(filename string, list []string) {
+	_, _ = db.Exec(`UPDATE uploads SET tags = ? WHERE filename = ?`,
+		tags.Encode(list), filename)
 }
 
 // DeleteUpload removes the upload row (file cleanup is done by the caller).

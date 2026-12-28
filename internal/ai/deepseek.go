@@ -7,17 +7,67 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"os"
+	"regexp"
 	"strings"
 	"time"
 
 	"summavox/internal/config"
+	"summavox/internal/tags"
 )
 
 // maxTranscriptChars keeps the prompt well inside DeepSeek's 64k context.
 const maxTranscriptChars = 60000
+
+// ErrNoTranscript means the supplied VTT has no timed subtitle text. Summary
+// and tag generation must not fall back to guessing from the title in that case.
+var ErrNoTranscript = errors.New("no subtitle transcript with timed cues")
+
+var (
+	cueTimingRe = regexp.MustCompile(`^\s*(?:\d{1,2}:)?\d{1,2}:\d{2}[.,]\d{3}\s*-->\s*(?:\d{1,2}:)?\d{1,2}:\d{2}[.,]\d{3}`)
+	cueMarkupRe = regexp.MustCompile(`<[^>]*>`)
+)
+
+// transcriptText extracts the spoken/text payload of timed WebVTT cues. Header
+// only, NOTE/STYLE blocks and timestamp-only files produce an empty string.
+func transcriptText(vttText string) string {
+	text := strings.ReplaceAll(vttText, "\r\n", "\n")
+	text = strings.ReplaceAll(text, "\r", "\n")
+	inCue := false
+	var out []string
+	for _, line := range strings.Split(text, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "NOTE") {
+			inCue = false
+			continue
+		}
+		if cueTimingRe.MatchString(trimmed) {
+			inCue = true
+			continue
+		}
+		if !inCue {
+			continue
+		}
+		if trimmed == "" {
+			inCue = false
+			continue
+		}
+		plain := strings.TrimSpace(html.UnescapeString(cueMarkupRe.ReplaceAllString(trimmed, " ")))
+		if plain != "" {
+			out = append(out, plain)
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
+// HasTranscript reports whether a WebVTT document contains at least one cue
+// with actual text. AI summary/tags are skipped when this is false.
+func HasTranscript(vttText string) bool {
+	return strings.TrimSpace(transcriptText(vttText)) != ""
+}
 
 // Message is one chat message.
 type Message struct {
@@ -112,20 +162,66 @@ func truncate(text string) string {
 	return text
 }
 
-// Summarize generates the structured summary defined in static/prompt.txt.
+// Summarize writes a short transcript-grounded summary and key points. It
+// refuses title-only generation when the VTT has no usable cues.
 func Summarize(vttText, title, lang string) (string, error) {
+	if !HasTranscript(vttText) {
+		return "", ErrNoTranscript
+	}
 	system := strings.TrimSpace(readPrompt("prompt.txt")) +
-		"\nThe language in which you generate results must be " + lang + "."
-	user := fmt.Sprintf("The video original title is '%s'. The following content is the .VTT file:\n%s",
+		"\nWrite the entire output in " + lang + "."
+	user := fmt.Sprintf("Video title (context only — never invent content from it): %s\n\nWebVTT transcript:\n%s",
 		title, truncate(vttText))
 	reply, err := Chat([]Message{
 		{Role: "system", Content: system},
 		{Role: "user", Content: user},
-	}, 0.7, 2048)
+	}, 0.4, 700)
 	if err != nil {
 		return "", err
 	}
-	return strings.TrimSpace(reply), nil
+	return cleanSummary(reply), nil
+}
+
+// GenerateTags produces 5-8 transcript-grounded tags, separate from the
+// summary. It also refuses title-only guessing when no VTT cues exist.
+func GenerateTags(vttText, title, lang string) ([]string, error) {
+	if !HasTranscript(vttText) {
+		return nil, ErrNoTranscript
+	}
+	system := strings.TrimSpace(readPrompt("tagPrompt.txt"))
+	if system == "" {
+		system = "Create 5-8 concise topical tags from the transcript only, without '#' symbols, as a JSON array of strings."
+	}
+	system += "\nWrite the tags in " + lang + "."
+	user := fmt.Sprintf("Video title (context only): %s\n\nWebVTT transcript:\n%s",
+		title, truncate(vttText))
+	reply, err := Chat([]Message{
+		{Role: "system", Content: system},
+		{Role: "user", Content: user},
+	}, 0.3, 300)
+	if err != nil {
+		return nil, err
+	}
+	list := tags.ParseAI(reply)
+	if len(list) == 0 {
+		return nil, errors.New("DeepSeek returned no usable tags")
+	}
+	return list, nil
+}
+
+func cleanSummary(reply string) string {
+	text := strings.ReplaceAll(stripCodeFences(reply), "\r\n", "\n")
+	text = strings.ReplaceAll(text, "**", "")
+	text = strings.ReplaceAll(text, "__", "")
+	text = strings.TrimSpace(text)
+	lines := strings.Split(text, "\n")
+	if len(lines) > 0 {
+		head := strings.ToLower(strings.TrimSpace(lines[0]))
+		if head == "summary:" || head == "summary" {
+			text = strings.Join(lines[1:], "\n")
+		}
+	}
+	return strings.TrimSpace(text)
 }
 
 // TranslateVTT translates a WebVTT file preserving timestamps and formatting.

@@ -85,7 +85,14 @@ func renderPage(w http.ResponseWriter, r *http.Request, page, title string, extr
 	if _, ok := d["search"]; !ok {
 		d["search"] = ""
 	}
-	d["flashes"] = takeFlashes(w, r)
+	flashes := takeFlashes(w, r)
+	if v, ok := d["pendingFlashes"]; ok {
+		if pending, ok := v.([][2]string); ok {
+			flashes = append(flashes, pending...)
+		}
+	}
+	delete(d, "pendingFlashes")
+	d["flashes"] = flashes
 	encoded, _ := json.Marshal(i18n.Dict(lang))
 	d["i18nJSON"] = template.JS(encoded)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")

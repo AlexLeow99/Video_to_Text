@@ -8,6 +8,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -93,16 +94,23 @@ func run(p Params) {
 	store.SetJob(p.Filename, 78, "summarizing")
 	subtitle := readFile(vttPath)
 	summary, aiError := "", ""
-	if strings.TrimSpace(subtitle) != "" {
+	tagList := []string{}
+	if ai.HasTranscript(subtitle) {
 		if s, err := ai.Summarize(subtitle, p.Title, p.SummaryLang); err == nil {
 			summary = s
 		} else {
 			aiError = err.Error()
 		}
+		if generated, err := ai.GenerateTags(subtitle, p.Title, p.SummaryLang); err == nil {
+			tagList = generated
+		} else {
+			log.Printf("generate tags %s: %v", p.Filename, err)
+		}
 	}
 
 	store.SetJob(p.Filename, 96, "finishing")
 	store.FinishUpload(p.Filename, p.Title, duration, summary, aiError)
+	store.UpdateTags(p.Filename, tagList)
 
 	// the record may have been deleted while the job was running
 	if !store.FilenameExists(p.Filename) {

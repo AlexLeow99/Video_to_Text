@@ -458,7 +458,8 @@
             {{end}}
         </div>
 
-        <section class="panel">
+        {{if .showSummary}}
+        <section class="panel" id="summaryPanel">
             <div class="summary-head">
                 <h3>{{T "player.ai_summary"}}</h3>
                 <button class="link" id="toggleSummary" type="button">{{T "common.show_more"}}</button>
@@ -466,6 +467,17 @@
             <div class="summary-box collapsed" id="summaryBox" data-text="{{.targets.Summarize}}"></div>
             {{if .targets.Error}}<p class="warning" style="margin-top:8px;">{{.targets.Error}}</p>{{end}}
         </section>
+        {{end}}
+        {{if .targets.Tags}}
+        <section class="panel" id="tagsPanel">
+            <div class="summary-head">
+                <h3>{{T "player.tags_title"}}</h3>
+            </div>
+            <div class="tag-list" id="videoTags">
+                {{range .targets.Tags}}<a class="tag-chip" href="/?searchBox={{.}}">#{{.}}</a>{{end}}
+            </div>
+        </section>
+        {{end}}
 
         <section class="panel">
             <h3>{{T "player.ask_title"}}</h3>
@@ -1351,34 +1363,25 @@
     /* ---------------- AI summary ---------------- */
     const summaryBox = document.getElementById('summaryBox');
     const toggleSummary = document.getElementById('toggleSummary');
-    (function renderSummary() {
-        const text = summaryBox.dataset.text || '';
-        if (!text.trim()) {
-            summaryBox.textContent = T('player.no_summary');
-            toggleSummary.style.display = 'none';
-            return;
-        }
-        text.split(/(\s+)/).forEach(function (token) {
-            if (!token) return;
-            if (token.startsWith('#') && token.length > 1) {
-                const a = document.createElement('a');
-                a.className = 'hashtag';
-                a.href = '/?searchBox=' + encodeURIComponent(token.slice(1));
-                a.textContent = token;
-                summaryBox.appendChild(a);
-            } else {
-                summaryBox.appendChild(document.createTextNode(token));
+    if (summaryBox && toggleSummary) {
+        (function renderSummary() {
+            const text = summaryBox.dataset.text || '';
+            if (!text.trim()) {
+                summaryBox.textContent = T('player.no_summary');
+                toggleSummary.style.display = 'none';
+                return;
             }
+            summaryBox.textContent = text;
+            if (text.length < 260) {
+                summaryBox.classList.remove('collapsed');
+                toggleSummary.style.display = 'none';
+            }
+        })();
+        toggleSummary.addEventListener('click', function () {
+            const collapsed = summaryBox.classList.toggle('collapsed');
+            toggleSummary.textContent = collapsed ? T('common.show_more') : T('common.show_less');
         });
-        if (text.length < 260) {
-            summaryBox.classList.remove('collapsed');
-            toggleSummary.style.display = 'none';
-        }
-    })();
-    toggleSummary.addEventListener('click', function () {
-        const collapsed = summaryBox.classList.toggle('collapsed');
-        toggleSummary.textContent = collapsed ? T('common.show_more') : T('common.show_less');
-    });
+    }
 
     /* ---------------- AI ask ---------------- */
     const askForm = document.getElementById('askForm');

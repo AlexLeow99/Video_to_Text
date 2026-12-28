@@ -37,7 +37,12 @@
 
             <div class="field">
                 <label for="subtitle">{{T "edit.subtitle_label"}}</label>
-                <textarea id="subtitle" name="subtitle" class="subtitle-area" spellcheck="false">{{.subtitle}}</textarea>
+                <textarea id="subtitle" name="subtitle" class="subtitle-area" spellcheck="false" placeholder="{{T "edit.vtt_placeholder"}}">{{.subtitle}}</textarea>
+                <details class="vtt-help"{{if not .hasTranscript}} open{{end}}>
+                    <summary>{{T "edit.vtt_template_title"}}</summary>
+                    <p>{{T "edit.vtt_help"}}</p>
+                    <pre>{{T "edit.vtt_placeholder"}}</pre>
+                </details>
             </div>
 
             <div class="btn-row">

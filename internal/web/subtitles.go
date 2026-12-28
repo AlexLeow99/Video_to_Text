@@ -30,6 +30,7 @@ func (s *server) handleAddSubtitle(w http.ResponseWriter, r *http.Request) {
 		"subLang":        r.FormValue("subLang"),
 		"languageList":   languagesList(),
 		"languageTarget": languageTargets(filename),
+		"hasTranscript":  ai.HasTranscript(subtitle),
 	})
 }
 
@@ -69,6 +70,7 @@ func (s *server) handleRefreshSubtitle(w http.ResponseWriter, r *http.Request) {
 		"subLang":        subLang,
 		"languageList":   languagesList(),
 		"languageTarget": languageTargets(filename),
+		"hasTranscript":  ai.HasTranscript(subtitle),
 	})
 }
 

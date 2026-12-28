@@ -1,195 +1,13 @@
-{{define "content"}}
-{{$processing := ne .targets.Status "ready"}}
-<div class="watch-layout">
-    <div class="watch-main">
-        {{if $processing}}
-        <div class="panel process-panel">
-            <h3 id="processTitle">{{if eq .targets.Status "processing"}}{{T "player.processing_title"}}{{else}}{{T "player.failed_title"}}{{end}}</h3>
-            {{if eq .targets.Status "processing"}}
-            <div class="progress-track"><div class="progress-fill" id="progressFill" style="width: {{.targets.Progress}}%;"></div></div>
-            <p class="muted" id="processStage">{{T (print "stage." .targets.Stage)}}</p>
-            {{else}}
-            <p class="warning" id="processError">{{.targets.Error}}</p>
-            {{end}}
-            <p class="muted" style="margin-top:12px;">{{T "player.processing_hint"}}</p>
-        </div>
-        {{else}}
-        <div class="player-wrap">
-            <video id="video" controls playsinline preload="metadata"
-                   poster="/static/images/{{.filename}}.png">
-                <source src="/static/videos/{{.filename}}.mp4" type="video/mp4">
-                <track label="Default" kind="subtitles" srclang="def" default
-                       src="/static/subtitles/{{.filename}}.vtt">
-                {{range .languageList}}
-                <track label="{{.}}" kind="subtitles" srclang="{{.}}"
-                       src="/static/subtitles/{{$.filename}}_{{.}}.vtt">
-                {{end}}
-            </video>
-            <div class="danmaku-layer" id="danmakuLayer"></div>
-        </div>
-
-        <div class="danmaku-bar">
-            <button class="btn ghost small" id="danmakuToggle" type="button">{{T "player.danmaku_on"}}</button>
-            <button class="btn ghost small dm-studio-open" id="openDanmakuStudio" type="button">{{T "player.advanced_button"}}</button>
-            <input type="text" id="danmakuInput" maxlength="100"
-                   placeholder="{{if .user}}{{T "player.danmaku_placeholder"}}{{else}}{{T "player.danmaku_placeholder_login"}}{{end}}"
-                   {{if not .user}}disabled{{end}}>
-            <div class="danmaku-colors" id="danmakuColors">
-                {{range $i, $c := .danmakuColors}}
-                <button type="button" class="danmaku-color{{if eq $i 0}} active{{end}}"
-                        data-color="{{$c}}" style="background: {{$c}};"></button>
-                {{end}}
-            </div>
-            <input type="color" class="danmaku-custom-color" id="danmakuCustomColor" value="#ffffff" title="#ffffff">
-            <select id="danmakuMode" class="danmaku-select" title="{{T "player.mode_scroll"}}">
-                <option value="scroll">{{T "player.mode_scroll"}}</option>
-                <option value="top">{{T "player.mode_top"}}</option>
-                <option value="bottom">{{T "player.mode_bottom"}}</option>
-            </select>
-            <select id="danmakuSize" class="danmaku-select" title="{{T "player.size_m"}}">
-                <option value="s">{{T "player.size_s"}}</option>
-                <option value="m" selected>{{T "player.size_m"}}</option>
-                <option value="l">{{T "player.size_l"}}</option>
-            </select>
-            <button class="btn primary small" id="danmakuSend" type="button"
-                    {{if not .user}}disabled{{end}}>{{T "player.send"}}</button>
-        </div>
-
-        <h1 class="watch-title">{{.targets.Title}}</h1>
-
-        <div class="watch-engagement">
-            <div class="reaction-group" aria-label="{{T "player.reaction_aria"}}">
-                <button class="reaction-btn{{if eq .reaction.UserReaction 1}} active{{end}}" id="likeBtn" type="button" aria-pressed="{{if eq .reaction.UserReaction 1}}true{{else}}false{{end}}">
-                    <span aria-hidden="true">&#128077;</span><span>{{T "player.like"}}</span><strong id="likeCount">{{.reaction.Likes}}</strong>
-                </button>
-                <button class="reaction-btn dislike{{if eq .reaction.UserReaction -1}} active{{end}}" id="dislikeBtn" type="button" aria-pressed="{{if eq .reaction.UserReaction -1}}true{{else}}false{{end}}">
-                    <span aria-hidden="true">&#128078;</span><span>{{T "player.dislike"}}</span><strong id="dislikeCount">{{.reaction.Dislikes}}</strong>
-                </button>
-                <span class="rating-pill" id="ratingPill"></span>
-            </div>
-            <div class="watch-view-stats">
-                <span class="view-stat"><span aria-hidden="true">&#128065;</span> <strong id="viewCount">{{.targets.Views}}</strong> {{T "player.views"}}</span>
-                {{if not .targets.Published}}<span class="chip yellow">{{T "player.unpublished_badge"}}</span>{{end}}
-            </div>
-        </div>
-
-        <div class="uploader-row">
-            {{if .targets.Username}}
-            <button class="user-trigger user-trigger-uploader" type="button" data-user-preview="{{.targets.Username}}" aria-haspopup="dialog" aria-label="{{T "user_preview.open" "name" .targets.Username}}">
-                <img class="avatar" src="/avatar/{{.targets.Username}}" alt="">
-                <b>{{.targets.Username}}</b>
-            </button>
-            {{else}}
-            <b>anonymous</b>
-            {{end}}
-            <span>&middot;</span>
-            <span>{{.targets.Date}}</span>
-            {{if and (eq .targets.Source "youtube") .targets.SourceURL}}
-            <span>&middot;</span>
-            <a class="link" href="{{.targets.SourceURL}}" target="_blank" rel="noopener">{{T "player.youtube_source"}}</a>
-            {{end}}
-        </div>
-
-        <section class="panel">
-            <div class="summary-head">
-                <h3>{{T "player.ai_summary"}}</h3>
-                <button class="link" id="toggleSummary" type="button">{{T "common.show_more"}}</button>
-            </div>
-            <div class="summary-box collapsed" id="summaryBox" data-text="{{.targets.Summarize}}"></div>
-            {{if .targets.Error}}<p class="warning" style="margin-top:8px;">{{.targets.Error}}</p>{{end}}
-        </section>
-
-        <section class="panel">
-            <h3>{{T "player.ask_title"}}</h3>
-            <div class="ask-log" id="askLog"></div>
-            <form class="ask-form" id="askForm">
-                <input type="text" id="askInput" maxlength="500" required
-                       placeholder="{{T "player.ask_placeholder"}}">
-                <button class="btn primary small" type="submit">{{T "player.ask_button"}}</button>
-            </form>
-        </section>
-                <section class="panel">
-            <h3 id="commentTitle">{{T "comments.title_count" "count" (len .comments)}}</h3>
-            {{if .user}}
-            <form class="comment-form" id="commentForm">
-                <textarea id="commentText" maxlength="500" placeholder="{{T "comments.placeholder"}}"></textarea>
-                <div class="comment-tools">
-                    <label class="btn ghost small" for="commentImage">{{T "comments.add_image"}}</label>
-                    <input type="file" id="commentImage" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
-                    <span class="muted" id="commentFileName"></span>
-                    <img class="comment-preview" id="commentPreview" alt="preview" hidden>
-                    <button class="btn primary small" type="submit" style="margin-left:auto;">{{T "comments.post"}}</button>
-                </div>
-            </form>
-            {{else}}
-            <p class="muted">{{T "comments.login_hint"}}</p>
-            {{end}}
-            <ul class="comment-list" id="commentList">
-                {{range .comments}}
-                <li class="comment" data-id="{{.ID}}">
-                    {{if .Username}}
-                    <button class="avatar-link" type="button" data-user-preview="{{.Username}}" aria-haspopup="dialog" aria-label="{{T "user_preview.open" "name" .Username}}">
-                        <img class="avatar" src="/avatar/{{.Username}}" alt="" loading="lazy">
-                    </button>
-                    {{end}}
-                    <div class="comment-main">
-                        <div class="comment-head">
-                            {{if .Username}}
-                            <button class="user-name-trigger" type="button" data-user-preview="{{.Username}}" aria-haspopup="dialog" aria-label="{{T "user_preview.open" "name" .Username}}"><b>{{.Username}}</b></button>
-                            {{else}}
-                            <b>anonymous</b>
-                            {{end}}
-                            <span class="muted">{{.CreatedAt}}</span>
-                            {{if and $.user (eq .Username $.user)}}
-                            <button class="link danger comment-del" type="button" data-id="{{.ID}}">{{T "common.delete"}}</button>
-                            {{end}}
-                        </div>
-                        {{if .Content}}<p>{{.Content}}</p>{{end}}
-                        {{if .Image}}
-                        <img class="comment-img" src="/static/{{.Image}}"
-                             alt="comment image" loading="lazy" onclick="openLightbox(this.src)">
-                        {{end}}
-                    </div>
-                </li>
-                {{end}}
-            </ul>
-        </section>
-        {{end}}
-    </div>
-
-    <aside class="watch-side">
-        {{if .records}}
-        <h3>{{T "player.up_next"}}</h3>
-        {{range .records}}
-        <div class="side-item">
-            <a class="side-thumb" href="/player/{{.Filename}}" aria-label="{{.Title}}">
-                <img src="/static/images/{{.Filename}}.png" alt="" loading="lazy">
-            </a>
-            <div class="side-info">
-                <a class="side-title" href="/player/{{.Filename}}">{{.Title}}</a>
-                {{if .Username}}
-                <button class="user-trigger user-trigger-side" type="button" data-user-preview="{{.Username}}" aria-haspopup="dialog" aria-label="{{T "user_preview.open" "name" .Username}}">
-                    <img class="avatar" src="/avatar/{{.Username}}" alt="" loading="lazy">
-                    <span>{{.Username}}</span>
-                </button>
-                {{end}}
-            </div>
-        </div>
-        {{end}}
-        {{end}}
-    </aside>
-</div>
-{{if not $processing}}
-<div class="dm-studio" id="danmakuStudio" hidden>
-    <div class="dm-studio-backdrop" data-dm-studio-close></div>
-    <section class="dm-studio-card" role="dialog" aria-modal="true" aria-labelledby="dmStudioTitle" tabindex="-1">
+{{define "danmakuStudio"}}
+<div class="dm-studio dm-studio-side" id="danmakuStudio" role="tabpanel" aria-labelledby="dmSideTabAdvanced" hidden>
+    <section class="dm-studio-card" aria-labelledby="dmStudioTitle" tabindex="-1">
         <div class="dm-studio-head">
             <div>
                 <span class="profile-kicker">{{T "studio.kicker"}}</span>
                 <h2 id="dmStudioTitle">{{T "studio.title"}}</h2>
                 <p>{{T "studio.subtitle"}}</p>
             </div>
-            <button class="dm-studio-close" type="button" data-dm-studio-close aria-label="{{T "studio.close"}}">&times;</button>
+            <button class="dm-studio-close" type="button" data-dm-studio-close aria-label="{{T "danmaku_side.back_to_list"}}" title="{{T "danmaku_side.back_to_list"}}">&times;</button>
         </div>
         <div class="dm-studio-tabs" role="tablist" aria-label="{{T "studio.tabs_aria"}}">
             <button class="dm-studio-tab active" id="dmTabVisual" type="button" role="tab" aria-selected="true" aria-controls="dmPanelVisual" data-dm-tab="visual">{{T "studio.visual_tab"}}</button>
@@ -327,13 +145,218 @@
             <p class="dm-studio-at" id="dmStudioAt"></p>
             <p class="form-status" id="dmStudioStatus" role="status" aria-live="polite"></p>
             <div class="dm-studio-actions">
-                <button class="btn ghost" type="button" data-dm-studio-close>{{T "common.cancel"}}</button>
+                <button class="btn ghost" type="button" data-dm-studio-close>{{T "danmaku_side.back_to_list"}}</button>
                 <button class="btn primary" id="dmStudioSend" type="button">{{T "studio.send"}}</button>
             </div>
         </div>
     </section>
 </div>
 {{end}}
+{{define "content"}}
+{{$processing := ne .targets.Status "ready"}}
+<div class="watch-layout">
+    <div class="watch-main">
+        {{if $processing}}
+        <div class="panel process-panel">
+            <h3 id="processTitle">{{if eq .targets.Status "processing"}}{{T "player.processing_title"}}{{else}}{{T "player.failed_title"}}{{end}}</h3>
+            {{if eq .targets.Status "processing"}}
+            <div class="progress-track"><div class="progress-fill" id="progressFill" style="width: {{.targets.Progress}}%;"></div></div>
+            <p class="muted" id="processStage">{{T (print "stage." .targets.Stage)}}</p>
+            {{else}}
+            <p class="warning" id="processError">{{.targets.Error}}</p>
+            {{end}}
+            <p class="muted" style="margin-top:12px;">{{T "player.processing_hint"}}</p>
+        </div>
+        {{else}}
+        <div class="player-wrap">
+            <video id="video" controls playsinline preload="metadata"
+                   poster="/static/images/{{.filename}}.png">
+                <source src="/static/videos/{{.filename}}.mp4" type="video/mp4">
+                <track label="Default" kind="subtitles" srclang="def" default
+                       src="/static/subtitles/{{.filename}}.vtt">
+                {{range .languageList}}
+                <track label="{{.}}" kind="subtitles" srclang="{{.}}"
+                       src="/static/subtitles/{{$.filename}}_{{.}}.vtt">
+                {{end}}
+            </video>
+            <div class="danmaku-layer" id="danmakuLayer"></div>
+        </div>
+
+        <div class="danmaku-bar">
+            <button class="btn ghost small" id="danmakuToggle" type="button">{{T "player.danmaku_on"}}</button>
+            <button class="btn ghost small dm-studio-open" id="openDanmakuStudio" type="button" aria-controls="danmakuStudio" aria-expanded="false">{{T "player.advanced_button"}}</button>
+            <input type="text" id="danmakuInput" maxlength="100"
+                   placeholder="{{if .user}}{{T "player.danmaku_placeholder"}}{{else}}{{T "player.danmaku_placeholder_login"}}{{end}}"
+                   {{if not .user}}disabled{{end}}>
+            <div class="danmaku-colors" id="danmakuColors">
+                {{range $i, $c := .danmakuColors}}
+                <button type="button" class="danmaku-color{{if eq $i 0}} active{{end}}"
+                        data-color="{{$c}}" style="background: {{$c}};"></button>
+                {{end}}
+            </div>
+            <input type="color" class="danmaku-custom-color" id="danmakuCustomColor" value="#ffffff" title="#ffffff">
+            <select id="danmakuMode" class="danmaku-select" title="{{T "player.mode_scroll"}}">
+                <option value="scroll">{{T "player.mode_scroll"}}</option>
+                <option value="top">{{T "player.mode_top"}}</option>
+                <option value="bottom">{{T "player.mode_bottom"}}</option>
+            </select>
+            <select id="danmakuSize" class="danmaku-select" title="{{T "player.size_m"}}">
+                <option value="s">{{T "player.size_s"}}</option>
+                <option value="m" selected>{{T "player.size_m"}}</option>
+                <option value="l">{{T "player.size_l"}}</option>
+            </select>
+            <button class="btn primary small" id="danmakuSend" type="button"
+                    {{if not .user}}disabled{{end}}>{{T "player.send"}}</button>
+        </div>
+
+        <h1 class="watch-title">{{.targets.Title}}</h1>
+
+        <div class="watch-engagement">
+            <div class="reaction-group" aria-label="{{T "player.reaction_aria"}}">
+                <button class="reaction-btn{{if eq .reaction.UserReaction 1}} active{{end}}" id="likeBtn" type="button" aria-pressed="{{if eq .reaction.UserReaction 1}}true{{else}}false{{end}}">
+                    <span aria-hidden="true">&#128077;</span><span>{{T "player.like"}}</span><strong id="likeCount">{{.reaction.Likes}}</strong>
+                </button>
+                <button class="reaction-btn dislike{{if eq .reaction.UserReaction -1}} active{{end}}" id="dislikeBtn" type="button" aria-pressed="{{if eq .reaction.UserReaction -1}}true{{else}}false{{end}}">
+                    <span aria-hidden="true">&#128078;</span><span>{{T "player.dislike"}}</span><strong id="dislikeCount">{{.reaction.Dislikes}}</strong>
+                </button>
+                <span class="rating-pill" id="ratingPill"></span>
+            </div>
+            <div class="watch-view-stats">
+                <span class="view-stat"><span aria-hidden="true">&#128065;</span> <strong id="viewCount">{{.targets.Views}}</strong> {{T "player.views"}}</span>
+                {{if not .targets.Published}}<span class="chip yellow">{{T "player.unpublished_badge"}}</span>{{end}}
+            </div>
+        </div>
+
+        <div class="uploader-row">
+            {{if .targets.Username}}
+            <button class="user-trigger user-trigger-uploader" type="button" data-user-preview="{{.targets.Username}}" aria-haspopup="dialog" aria-label="{{T "user_preview.open" "name" .targets.Username}}">
+                <img class="avatar" src="/avatar/{{.targets.Username}}" alt="">
+                <b>{{.targets.Username}}</b>
+            </button>
+            {{else}}
+            <b>anonymous</b>
+            {{end}}
+            <span>&middot;</span>
+            <span>{{.targets.Date}}</span>
+            {{if and (eq .targets.Source "youtube") .targets.SourceURL}}
+            <span>&middot;</span>
+            <a class="link" href="{{.targets.SourceURL}}" target="_blank" rel="noopener">{{T "player.youtube_source"}}</a>
+            {{end}}
+        </div>
+
+        <section class="panel">
+            <div class="summary-head">
+                <h3>{{T "player.ai_summary"}}</h3>
+                <button class="link" id="toggleSummary" type="button">{{T "common.show_more"}}</button>
+            </div>
+            <div class="summary-box collapsed" id="summaryBox" data-text="{{.targets.Summarize}}"></div>
+            {{if .targets.Error}}<p class="warning" style="margin-top:8px;">{{.targets.Error}}</p>{{end}}
+        </section>
+
+        <section class="panel">
+            <h3>{{T "player.ask_title"}}</h3>
+            <div class="ask-log" id="askLog"></div>
+            <form class="ask-form" id="askForm">
+                <input type="text" id="askInput" maxlength="500" required
+                       placeholder="{{T "player.ask_placeholder"}}">
+                <button class="btn primary small" type="submit">{{T "player.ask_button"}}</button>
+            </form>
+        </section>
+                <section class="panel">
+            <h3 id="commentTitle">{{T "comments.title_count" "count" (len .comments)}}</h3>
+            {{if .user}}
+            <form class="comment-form" id="commentForm">
+                <textarea id="commentText" maxlength="500" placeholder="{{T "comments.placeholder"}}"></textarea>
+                <div class="comment-tools">
+                    <label class="btn ghost small" for="commentImage">{{T "comments.add_image"}}</label>
+                    <input type="file" id="commentImage" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
+                    <span class="muted" id="commentFileName"></span>
+                    <img class="comment-preview" id="commentPreview" alt="preview" hidden>
+                    <button class="btn primary small" type="submit" style="margin-left:auto;">{{T "comments.post"}}</button>
+                </div>
+            </form>
+            {{else}}
+            <p class="muted">{{T "comments.login_hint"}}</p>
+            {{end}}
+            <ul class="comment-list" id="commentList">
+                {{range .comments}}
+                <li class="comment" data-id="{{.ID}}">
+                    {{if .Username}}
+                    <button class="avatar-link" type="button" data-user-preview="{{.Username}}" aria-haspopup="dialog" aria-label="{{T "user_preview.open" "name" .Username}}">
+                        <img class="avatar" src="/avatar/{{.Username}}" alt="" loading="lazy">
+                    </button>
+                    {{end}}
+                    <div class="comment-main">
+                        <div class="comment-head">
+                            {{if .Username}}
+                            <button class="user-name-trigger" type="button" data-user-preview="{{.Username}}" aria-haspopup="dialog" aria-label="{{T "user_preview.open" "name" .Username}}"><b>{{.Username}}</b></button>
+                            {{else}}
+                            <b>anonymous</b>
+                            {{end}}
+                            <span class="muted">{{.CreatedAt}}</span>
+                            {{if and $.user (eq .Username $.user)}}
+                            <button class="link danger comment-del" type="button" data-id="{{.ID}}">{{T "common.delete"}}</button>
+                            {{end}}
+                        </div>
+                        {{if .Content}}<p>{{.Content}}</p>{{end}}
+                        {{if .Image}}
+                        <img class="comment-img" src="/static/{{.Image}}"
+                             alt="comment image" loading="lazy" onclick="openLightbox(this.src)">
+                        {{end}}
+                    </div>
+                </li>
+                {{end}}
+            </ul>
+        </section>
+        {{end}}
+    </div>
+
+    <aside class="watch-side">
+        {{if not $processing}}
+        <section class="danmaku-side" id="danmakuSide" aria-label="{{T "danmaku_side.panel_aria"}}">
+            <div class="danmaku-side-head">
+                <div class="danmaku-side-tabs" role="tablist" aria-label="{{T "danmaku_side.tabs_aria"}}">
+                    <button class="danmaku-side-tab active" id="dmSideTabList" type="button" role="tab" aria-selected="true" aria-controls="dmSideList" data-dm-side-tab="list">
+                        {{T "danmaku_side.list_tab"}}<span class="danmaku-side-count" id="dmSideListCount">0</span>
+                    </button>
+                    <button class="danmaku-side-tab" id="dmSideTabAdvanced" type="button" role="tab" aria-selected="false" aria-controls="danmakuStudio" data-dm-side-tab="advanced" tabindex="-1">{{T "danmaku_side.advanced_tab"}}</button>
+                </div>
+            </div>
+            <div class="danmaku-side-body">
+                <div class="dm-side-list" id="dmSideList" role="tabpanel" aria-labelledby="dmSideTabList">
+                    <div class="dm-side-list-head" aria-hidden="true">
+                        <span>{{T "danmaku_side.col_time"}}</span>
+                        <span>{{T "danmaku_side.col_content"}}</span>
+                        <span>{{T "danmaku_side.col_kind"}}</span>
+                    </div>
+                    <ol class="dm-side-items" id="dmSideListItems"></ol>
+                    <p class="dm-side-empty" id="dmSideListEmpty">{{T "danmaku_side.empty"}}</p>
+                </div>
+                {{template "danmakuStudio" .}}
+            </div>
+        </section>
+        {{end}}
+        {{if .records}}
+        <h3>{{T "player.up_next"}}</h3>
+        {{range .records}}
+        <div class="side-item">
+            <a class="side-thumb" href="/player/{{.Filename}}" aria-label="{{.Title}}">
+                <img src="/static/images/{{.Filename}}.png" alt="" loading="lazy">
+            </a>
+            <div class="side-info">
+                <a class="side-title" href="/player/{{.Filename}}">{{.Title}}</a>
+                {{if .Username}}
+                <button class="user-trigger user-trigger-side" type="button" data-user-preview="{{.Username}}" aria-haspopup="dialog" aria-label="{{T "user_preview.open" "name" .Username}}">
+                    <img class="avatar" src="/avatar/{{.Username}}" alt="" loading="lazy">
+                    <span>{{.Username}}</span>
+                </button>
+                {{end}}
+            </div>
+        </div>
+        {{end}}
+        {{end}}
+    </aside>
+</div>
 {{end}}
 {{define "scripts"}}
 {{$processing := ne .targets.Status "ready"}}
@@ -669,11 +692,19 @@
         requestAnimationFrame(engineTick);
     }
 
+    window.DanmakuPlayer = {
+        getList: function () { return danmakuList; },
+        seek: function (time) {
+            if (video && isFinite(Number(time))) video.currentTime = Math.max(0, Number(time));
+        }
+    };
+
     fetch('/api/danmaku/' + encodeURIComponent(FILENAME))
         .then(function (r) { return r.json(); })
         .then(function (list) {
             danmakuList = list;
             basCache.clear();
+            document.dispatchEvent(new CustomEvent('danmaku:updated'));
             rebuildAt(video.currentTime);
         })
         .catch(function () {});
@@ -727,6 +758,7 @@
             const item = await res.json();
             insertSorted(item);
             spawn(item, video.currentTime);   // immediate; the scan skips it by id
+            document.dispatchEvent(new CustomEvent('danmaku:updated'));
             dmInput.value = '';
         } catch (err) { /* network error */ }
     }

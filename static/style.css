@@ -812,11 +812,12 @@ body.profile-modal-open { overflow: hidden; }
 /* ------------------------------------------------ watch / player page */
 .watch-layout {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 320px;
+    grid-template-columns: minmax(0, 1fr) 400px;
     gap: 24px;
     align-items: start;
 }
 @media (max-width: 1000px) { .watch-layout { grid-template-columns: 1fr; } }
+.watch-side { min-width: 0; }
 
 .player-wrap {
     position: relative;
@@ -1398,66 +1399,166 @@ body.profile-modal-open { overflow: hidden; }
 .view-stat strong { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
 .chip.gray { color: var(--muted); }
 
-/* ------------------------------------------------ advanced danmaku studio */
-.danmaku-pro { line-height: 1.12; white-space: pre; text-align: left; font-weight: 400; }
-body.dm-studio-open { overflow: hidden; }
-.dm-studio { position: fixed; inset: 0; z-index: 800; display: flex; align-items: center; justify-content: center; padding: 18px; }
-.dm-studio-backdrop { position: absolute; inset: 0; background: rgba(4, 6, 11, 0.78); backdrop-filter: blur(6px); }
-.dm-studio-card {
-    position: relative;
-    z-index: 1;
+/* ------------------------------------------------ right-side danmaku panel + list */
+.danmaku-side {
+    position: sticky;
+    top: 78px;
+    scroll-margin-top: 82px;
     display: flex;
     flex-direction: column;
-    width: min(980px, 100%);
-    max-height: calc(100vh - 20px);
-    overflow-y: auto;
+    max-height: calc(100vh - 94px);
+    overflow: hidden;
     border: 1px solid var(--border);
-    border-radius: 20px;
+    border-radius: var(--radius);
     background: var(--panel);
-    box-shadow: 0 30px 100px rgba(0, 0, 0, 0.6);
+}
+.danmaku-side-head {
+    flex: 0 0 auto;
+    border-bottom: 1px solid var(--border);
+    background: color-mix(in srgb, var(--panel-2) 55%, var(--panel));
+}
+.danmaku-side-tabs { display: flex; align-items: stretch; gap: 2px; padding: 6px 8px 0; overflow-x: auto; }
+.danmaku-side-tab {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 6px;
+    padding: 9px 12px 10px;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    border-radius: 9px 9px 0 0;
+    background: none;
+    color: var(--muted);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    white-space: nowrap;
+    cursor: pointer;
+}
+.danmaku-side-tab:hover { color: var(--text); }
+.danmaku-side-tab.active { border-bottom-color: var(--accent); color: var(--text); }
+.danmaku-side-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.danmaku-side-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 9px;
+    background: var(--panel-2);
+    color: var(--muted);
+    font-size: 10.5px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+.danmaku-side-tab.active .danmaku-side-count { background: color-mix(in srgb, var(--accent) 20%, var(--panel)); color: var(--accent); }
+.danmaku-side-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.dm-side-list { min-height: 128px; }
+.dm-side-list-head,
+.dm-side-item { display: grid; grid-template-columns: 46px minmax(0, 1fr) auto; column-gap: 8px; align-items: center; }
+.dm-side-list-head {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    padding: 8px 12px 6px;
+    border-bottom: 1px solid var(--border);
+    background: var(--panel);
+    color: var(--muted);
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+}
+.dm-side-items { list-style: none; margin: 0; padding: 0; }
+.dm-side-items li + li { border-top: 1px solid color-mix(in srgb, var(--border) 55%, transparent); }
+.dm-side-item {
+    width: 100%;
+    padding: 8px 12px;
+    border: 0;
+    background: none;
+    color: var(--text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+.dm-side-item:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.dm-side-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.dm-side-time { color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dm-side-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 600; }
+.dm-side-kind {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 5px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    color: var(--muted);
+    font-size: 9.5px;
+    line-height: 1.2;
+    white-space: nowrap;
+}
+.dm-side-kind.kind-advanced { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); color: var(--accent); }
+.dm-side-kind.kind-bas { border-color: rgba(66, 230, 222, 0.5); color: #5ff4ec; }
+.dm-side-empty { margin: 0; padding: 26px 16px; color: var(--muted); font-size: 12.5px; line-height: 1.6; text-align: center; }
+.danmaku-side + h3 { margin-top: 20px; }
+
+/* ------------------------------------------------ advanced danmaku studio */
+.danmaku-pro { line-height: 1.12; white-space: pre; text-align: left; font-weight: 400; }
+.dm-studio { min-width: 0; }
+.dm-studio-open.active { border-color: var(--accent); color: var(--accent); }
+.dm-studio-card {
+    display: block;
+    width: auto;
+    max-height: none;
+    overflow: visible;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
 }
 .dm-studio-card:focus { outline: none; }
-.dm-studio-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 20px 24px 13px; }
-.dm-studio-head .profile-kicker { display: block; margin-bottom: 5px; }
-.dm-studio-head h2 { margin: 0 0 4px; font-size: 21px; line-height: 1.25; }
-.dm-studio-head p { margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.55; }
+.dm-studio-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 14px 15px 9px; }
+.dm-studio-head .profile-kicker { display: none; }
+.dm-studio-head h2 { margin: 0 0 3px; font-size: 17px; line-height: 1.25; }
+.dm-studio-head p { margin: 0; color: var(--muted); font-size: 11.5px; line-height: 1.5; }
 .dm-studio-close {
     display: inline-flex;
     flex: 0 0 auto;
     align-items: center;
     justify-content: center;
-    width: 34px;
-    height: 34px;
+    width: 28px;
+    height: 28px;
     padding: 0;
     border: 0;
     border-radius: 50%;
     background: none;
     color: var(--muted);
-    font-size: 27px;
+    font-size: 22px;
     line-height: 1;
     cursor: pointer;
 }
 .dm-studio-close:hover { background: var(--panel-2); color: var(--text); }
 .dm-studio-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.dm-studio-tabs { display: flex; gap: 4px; padding: 0 24px; border-bottom: 1px solid var(--border); }
+.dm-studio-tabs { display: flex; gap: 4px; padding: 0 15px; border-bottom: 1px solid var(--border); }
 .dm-studio-tab {
-    padding: 9px 12px;
+    padding: 8px 10px;
     border: 0;
     border-bottom: 2px solid transparent;
     border-radius: 8px 8px 0 0;
     background: none;
     color: var(--muted);
     font: inherit;
-    font-size: 13px;
+    font-size: 12.5px;
     font-weight: 600;
     cursor: pointer;
 }
 .dm-studio-tab:hover { color: var(--text); }
 .dm-studio-tab.active { border-bottom-color: var(--accent); color: var(--accent); }
 .dm-studio-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.dm-studio-panel { padding: 16px 24px 4px; }
+.dm-studio-panel { padding: 12px 15px 4px; }
 .dm-studio-layout { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(350px, 0.95fr); gap: 20px; align-items: start; }
+.dm-studio-side .dm-studio-layout { grid-template-columns: 1fr; gap: 14px; }
 .dm-studio-preview { min-width: 0; }
+.dm-studio-side .dm-studio-preview { max-width: none; width: 100%; margin: 0; }
 .dm-stage {
     position: relative;
     width: 100%;
@@ -1564,6 +1665,10 @@ body.dm-studio-open { overflow: hidden; }
 .dm-studio-footer .form-status { flex: 1; min-width: 110px; margin: 0; text-align: right; }
 .dm-studio-actions { display: flex; flex: 0 0 auto; gap: 8px; margin-left: auto; }
 .dm-studio-actions .btn { min-width: 88px; }
+.dm-studio-side .dm-studio-footer { padding: 11px 15px 14px; }
+.dm-studio-side .dm-studio-footer .form-status { flex: 1 1 100%; order: 5; min-height: 0; text-align: left; }
+.dm-studio-side .dm-studio-actions { flex: 1 1 100%; }
+.dm-studio-side .dm-studio-actions .btn { flex: 1; }
 
 @media (max-width: 820px) {
     .dm-studio-layout { grid-template-columns: 1fr; }
@@ -1572,8 +1677,6 @@ body.dm-studio-open { overflow: hidden; }
 @media (max-width: 620px) {
     .danmaku-bar { gap: 8px; }
     .danmaku-bar input[type="text"] { flex-basis: 100%; }
-    .dm-studio { padding: 7px; }
-    .dm-studio-card { border-radius: 16px; max-height: calc(100vh - 14px); }
     .dm-studio-head { padding: 15px 15px 10px; gap: 8px; }
     .dm-studio-head h2 { font-size: 18px; }
     .dm-studio-tabs { padding: 0 14px; }
@@ -1589,4 +1692,10 @@ body.dm-studio-open { overflow: hidden; }
 @media (max-width: 370px) {
     .dm-control-grid { gap: 8px; }
     .dm-studio-head p { font-size: 12px; }
+    .danmaku-side-tab { gap: 4px; padding: 8px 8px 9px; font-size: 11.5px; }
+    .danmaku-side-count { min-width: 16px; height: 16px; padding: 0 4px; font-size: 10px; }
+}
+@media (max-width: 1000px) {
+    .danmaku-side { position: static; max-height: none; }
+    .danmaku-side-body { overflow: visible; }
 }

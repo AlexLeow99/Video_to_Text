@@ -50,7 +50,14 @@
     var statusEl = $('dmStudioStatus');
     var sendBtn = $('dmStudioSend');
     var closeBtn = studio.querySelector('.dm-studio-close');
-    var card = studio.querySelector('.dm-studio-card');
+    var sidePanel = $('danmakuSide');
+    var sideTabs = Array.prototype.slice.call(document.querySelectorAll('[data-dm-side-tab]'));
+    var sideTabList = $('dmSideTabList');
+    var sideTabAdvanced = $('dmSideTabAdvanced');
+    var sideListPanel = $('dmSideList');
+    var sideListItems = $('dmSideListItems');
+    var sideListEmpty = $('dmSideListEmpty');
+    var sideListCount = $('dmSideListCount');
     var tabs = Array.prototype.slice.call(studio.querySelectorAll('[data-dm-tab]'));
     var visualPanel = $('dmPanelVisual');
     var basPanel = $('dmPanelBas');
@@ -100,6 +107,80 @@
         if (s.length < 4) s = '0' + s;
         return (m < 10 ? '0' : '') + m + ':' + s;
     }
+    function fmtListTime(sec) {
+        sec = Math.max(0, Math.floor(Number(sec) || 0));
+        var m = Math.floor(sec / 60), s = sec % 60;
+        return (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s;
+    }
+    function danmakuListText(item) {
+        if (item.kind === 'bas') {
+            var source = String(item.bas || '');
+            var match = /(?:^|[;\n])\s*content\s*=\s*"([^"\n]+)"/.exec(source)
+                || /(?:^|[;\n])\s*content\s*=\s*'([^'\n]+)'/.exec(source);
+            return match ? match[1] : (item.content || 'BAS');
+        }
+        return String(item.content || '').replace(/\s+/g, ' ').trim();
+    }
+    function danmakuKindLabel(kind) {
+        kind = kind === 'advanced' || kind === 'bas' ? kind : 'normal';
+        return T('danmaku_side.kind_' + kind);
+    }
+    function renderDanmakuList() {
+        if (!sideListItems || !sideListCount) return;
+        var list = (window.DanmakuPlayer && window.DanmakuPlayer.getList)
+            ? window.DanmakuPlayer.getList() : [];
+        sideListItems.textContent = '';
+        sideListCount.textContent = String(list.length);
+        if (sideListEmpty) sideListEmpty.hidden = list.length > 0;
+        list.forEach(function (item) {
+            var kind = item.kind === 'advanced' || item.kind === 'bas' ? item.kind : 'normal';
+            var li = document.createElement('li');
+            var btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'dm-side-item';
+            btn.dataset.id = String(item.id == null ? '' : item.id);
+            var time = document.createElement('span');
+            time.className = 'dm-side-time';
+            time.textContent = fmtListTime(item.time);
+            var text = document.createElement('span');
+            text.className = 'dm-side-text';
+            text.textContent = danmakuListText(item) || '—';
+            var badge = document.createElement('span');
+            badge.className = 'dm-side-kind kind-' + kind;
+            badge.textContent = danmakuKindLabel(kind);
+            btn.appendChild(time);
+            btn.appendChild(text);
+            btn.appendChild(badge);
+            btn.title = (item.username ? '@' + item.username + ' · ' : '')
+                + TF('danmaku_side.jump', { time: fmtListTime(item.time) });
+            btn.setAttribute('aria-label', text.textContent + ', ' + badge.textContent
+                + ', ' + TF('danmaku_side.jump', { time: fmtListTime(item.time) }));
+            btn.addEventListener('click', function () {
+                if (window.DanmakuPlayer && window.DanmakuPlayer.seek) {
+                    window.DanmakuPlayer.seek(item.time);
+                }
+            });
+            li.appendChild(btn);
+            sideListItems.appendChild(li);
+        });
+    }
+    function updateSideTabState(mode) {
+        var advanced = mode === 'advanced';
+        sideTabs.forEach(function (tab) {
+            var on = tab.dataset.dmSideTab === mode;
+            tab.classList.toggle('active', on);
+            tab.setAttribute('aria-selected', on ? 'true' : 'false');
+            tab.tabIndex = on ? 0 : -1;
+        });
+        if (sideListPanel) sideListPanel.hidden = advanced;
+        studio.hidden = !advanced;
+        if (openBtn) {
+            openBtn.classList.toggle('active', advanced);
+            openBtn.setAttribute('aria-expanded', advanced ? 'true' : 'false');
+        }
+        var sideBody = sidePanel ? sidePanel.querySelector('.danmaku-side-body') : null;
+        if (sideBody) sideBody.scrollTop = 0;
+    }
     function setStatus(text, kind) {
         statusEl.textContent = text || '';
         statusEl.classList.remove('is-success', 'is-error');
@@ -114,7 +195,7 @@
         textInput.value = T('studio.default_text');
         duration = 4;
         durationInput.value = String(duration);
-        keyframes = [newKeyframe(0, 0.12, 0.5), newKeyframe(duration, 0.88, 0.5)];
+        keyframes = [newKeyframe(0, 0.5, 0.5), newKeyframe(duration, 0.5, 0.5)];
         selected = 0;
     }
 
@@ -500,13 +581,12 @@
         });
     });
 
-    function openStudio() {
+    function enterAdvanced(trigger) {
         if (!CURRENT_USER) { alert(T('studio.login_to_studio')); return; }
         initDraft();
-        previousFocus = document.activeElement;
-        video.pause();
-        studio.hidden = false;
-        document.body.classList.add('dm-studio-open');
+        previousFocus = trigger || document.activeElement;
+        if (video) video.pause();
+        updateSideTabState('advanced');
         studioAt.textContent = TF('studio.send_at', { time: fmtTime(video.currentTime) });
         setStatus('', '');
         activateTab('visual', false);
@@ -515,21 +595,34 @@
         syncBaseLabels();
         renderStudioPreview();
         if (closeBtn) closeBtn.focus({ preventScroll: true });
+        if (sidePanel && window.matchMedia && window.matchMedia('(max-width: 1000px)').matches) {
+            var header = document.querySelector('.site-header');
+            var headerHeight = header ? header.getBoundingClientRect().height : 0;
+            var panelTop = sidePanel.getBoundingClientRect().top + (window.pageYOffset || document.documentElement.scrollTop || 0);
+            window.scrollTo(0, Math.max(0, panelTop - headerHeight - 10));
+        }
     }
-    function closeStudio(force) {
-        if (studio.hidden || (sending && !force)) return;
+    function exitAdvanced(restoreFocus, focusListTab) {
+        if (studio.hidden) return;
+        if (sending) return;
         stopPreview();
-        studio.hidden = true;
-        document.body.classList.remove('dm-studio-open');
         endDrag();
+        updateSideTabState('list');
         var target = previousFocus;
         previousFocus = null;
-        if (target && document.contains(target) && target.focus) target.focus({ preventScroll: true });
+        if (restoreFocus && target && document.contains(target) && target.focus) {
+            target.focus({ preventScroll: true });
+        } else if (focusListTab && sideTabList) {
+            sideTabList.focus({ preventScroll: true });
+        }
     }
-    openBtn.addEventListener('click', openStudio);
+    openBtn.addEventListener('click', function () { enterAdvanced(openBtn); });
+    if (sideTabList) sideTabList.addEventListener('click', function () { exitAdvanced(false, false); });
+    if (sideTabAdvanced) sideTabAdvanced.addEventListener('click', function () { enterAdvanced(sideTabList); });
     studio.querySelectorAll('[data-dm-studio-close]').forEach(function (el) {
-        el.addEventListener('click', function () { closeStudio(false); });
+        el.addEventListener('click', function () { exitAdvanced(true, false); });
     });
+    document.addEventListener('danmaku:updated', renderDanmakuList);
 
     async function sendStudio() {
         if (!CURRENT_USER) { alert(T('studio.login_to_studio')); return; }
@@ -579,8 +672,9 @@
             if (!res.ok) throw new Error(data.error || T('studio.send_failed'));
             insertSorted(data);
             rebuildAt(video.currentTime);
+            document.dispatchEvent(new CustomEvent('danmaku:updated'));
             sending = false;
-            closeStudio(true);
+            exitAdvanced(false, true);
         } catch (err) {
             setStatus(err.message || T('studio.send_failed'), 'error');
         } finally {
@@ -595,23 +689,11 @@
         if (studio.hidden) return;
         if (event.key === 'Escape') {
             event.preventDefault();
-            closeStudio(false);
-            return;
-        }
-        if (event.key !== 'Tab') return;
-        var focusable = Array.prototype.slice.call(
-            studio.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex="0"]')
-        ).filter(function (el) { return el.getClientRects().length > 0; });
-        if (!focusable.length) return;
-        var first = focusable[0], last = focusable[focusable.length - 1];
-        if (event.shiftKey && (document.activeElement === first || !card.contains(document.activeElement))) {
-            event.preventDefault();
-            last.focus();
-        } else if (!event.shiftKey && (document.activeElement === last || !card.contains(document.activeElement))) {
-            event.preventDefault();
-            first.focus();
+            exitAdvanced(true, false);
         }
     });
 
     initDraft();
+    updateSideTabState('list');
+    renderDanmakuList();
 })();

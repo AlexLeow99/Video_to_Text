@@ -8,10 +8,12 @@
 
 ## 高级弹幕（可视化）
 
-播放页登录用户点击“高级弹幕…”打开工作室：
+播放页右侧是**弹幕面板**，默认打开“弹幕列表”：显示时长、弹幕内容、类型（普通 / 高级 / BAS）与数量，点击条目可跳到对应播放时间。列表和高级设置共用同一个右侧面板：只有选择面板上的“高级弹幕”标签，或点击播放器工具条的“高级弹幕…”按钮，才会把列表切换为高级弹幕工作室（游客会被提示登录）。发送成功、点击“返回弹幕列表”、关闭按钮或 `Esc` 会恢复列表；新普通/高级/BAS 弹幕都会实时出现在列表里。
+
+桌面端面板贴近播放器右侧并保持 sticky（视频在左、弹幕设置/列表在右）；≤1000px 时面板跟随主栏堆叠到下方，选高级弹幕会自动滚到面板位置，页面不会横向溢出。具体功能：
 
 - 在 16:9 舞台里直接**拖动文字**；坐标以舞台宽高比例（0..1）保存，拖动值越小越靠左/上。
-- 多个关键帧（2–12 个，默认起止两帧）组成时间轴；每一帧可单独设置 `X / Y`、`Z 深度（×舞台宽度）`、`rotateX / rotateY / rotateZ`、`scale`、`opacity`、`color`。
+- 多个关键帧（2–12 个，默认起止两帧并把文字放在舞台中央）组成时间轴；每一帧可单独设置 `X / Y`、`Z 深度（×舞台宽度）`、`rotateX / rotateY / rotateZ`、`scale`、`opacity`、`color`。
 - 全局设置：弹幕文字、字号（舞台宽度的百分比）、字体、粗体、阴影、描边宽度/颜色、持续时间（0.2–60s）、缓动（linear / easeIn / easeOut / easeInOut）。
 - 预览按钮循环播放整个关键帧动画；发送时把动画插入当前播放时间，并立即在播放器里出现（弹幕写入后重新构建当前时刻的活动弹幕）。保存结构包含在 `danmaku.effect`（白名单校验后的 JSON 字符串）。
 - **响应式是核心约束**：所有位置只存归一化比例，不存像素。渲染时用当前弹幕层宽高换算 `left/top/fontSize/strokeWidth`，Z 平移 = `z × 当前宽度`；旋转/缩放以归一化锚点为中心。`ResizeObserver` 监听弹幕层，窗口缩放、横竖屏切换、全屏或不同设备宽度变化时按同一时间点重建，所以元素不会因为分辨率改变而丢失或偏到另一个相对位置。
@@ -45,6 +47,6 @@
 ## 代码结构与验证
 
 - 纯计算：`static/danmaku-fx.js`（浏览器 `window.DanmakuFX`，Node `require`），单测 `tests/danmaku-fx.test.cjs`。
-- 编辑器：`static/danmaku-studio.js`；播放器集成与响应式渲染：`templates/player.html`（内联引擎 + `DanmakuRenderer.applyState`）。
+- 右侧面板、弹幕列表、编辑器：`static/danmaku-studio.js`；播放器集成与响应式渲染：`templates/player.html`（内联引擎 + `DanmakuRenderer.applyState`）。
 - 服务端：`internal/web/danmaku.go`（白名单校验/DTO）、`internal/web/engagement.go`、`internal/store/engagement.go`、`internal/store/store.go`、`internal/i18n/i18n.go`。
 - 测试：`go test ./...`、`go vet ./...`、`node --test tests/danmaku-fx.test.cjs`（11 个内核测试组），以及隔离沙箱的浏览器端到端测试（赞踩/播放量/发布、拖拽关键帧、XYZ 旋转、BAS 发送/回放、320–1440px 多宽度位置保持验证）。

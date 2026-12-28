@@ -79,6 +79,7 @@
     var sendTime = 0;
     var previousFocus = null;
     var activeTab = 'visual';
+    var editPreviewSuppressed = false;
     var dragging = false;
     var dragPointerId = null;
     var dragX = 0;
@@ -241,6 +242,7 @@
         }
         var sideBody = sidePanel ? sidePanel.querySelector('.danmaku-side-body') : null;
         if (sideBody) sideBody.scrollTop = 0;
+        syncEditStageVisibility();
     }
     function syncDanmakuSideHeight() {
         if (!sidePanel || !playerWrap) return;
@@ -353,12 +355,21 @@
         }
         if (state) DanmakuRenderer.applyState(stageItem, state, W, H);
     }
+    function syncEditStageVisibility() {
+        if (!stage) return;
+        var show = !studio.hidden && activeTab === 'visual' && !previewing && !editPreviewSuppressed;
+        stage.hidden = !show;
+        var liveLayer = document.getElementById('danmakuLayer');
+        if (liveLayer) liveLayer.classList.toggle('is-editing', show);
+    }
     function renderStudioPreview() {
-        if (studio.hidden) return;
+        syncEditStageVisibility();
+        if (studio.hidden || !stage || stage.hidden) return;
         renderStateAt(keyframes[selected] ? keyframes[selected].t : 0);
     }
     function edited() {
         if (previewing) stopPreview();
+        editPreviewSuppressed = false;
         renderStudioPreview();
     }
 
@@ -402,6 +413,7 @@
             return;
         }
         removeVideoPreview();
+        editPreviewSuppressed = true;
         if (previewLayer) {
             videoPreviewEl = document.createElement('span');
             videoPreviewEl.className = 'danmaku-item danmaku-pro dm-preview-live';
@@ -414,6 +426,7 @@
             if (liveLayer) liveLayer.classList.add('is-previewing');
         }
         previewing = true;
+        syncEditStageVisibility();
         previewAnchor = sendTime;
         var limit = videoTimeLimit();
         if (isFinite(limit) && previewAnchor >= limit) previewAnchor = Math.max(0, limit - 0.001);
@@ -444,7 +457,9 @@
             var t = beforeStart ? 0 : Math.max(0, elapsed);
             var state = null;
             try { state = compiled.evaluate(t); } catch (err) { state = null; }
-            if (state && stage.clientWidth) DanmakuRenderer.applyState(stageItem, state, stage.clientWidth, stage.clientHeight);
+            var stageW = stage.clientWidth || (previewLayer ? previewLayer.clientWidth : 0) || (video ? video.clientWidth : 0);
+            var stageH = stage.clientHeight || (previewLayer ? previewLayer.clientHeight : 0) || (video ? video.clientHeight : 0);
+            if (state && stageW && stageH) DanmakuRenderer.applyState(stageItem, state, stageW, stageH);
             if (state && videoPreviewEl && previewLayer && previewLayer.clientWidth) {
                 if (beforeStart) {
                     videoPreviewEl.style.visibility = 'hidden';
@@ -487,6 +502,7 @@
             try { video.currentTime = sendTime; } catch (err) {}
         }
         setStatus('', '');
+        editPreviewSuppressed = false;
         if (activeTab === 'visual') renderStudioPreview();
         return true;
     }
@@ -499,11 +515,13 @@
         setTimeInputValue(round(Number(video.currentTime) || 0, 3));
         timeFieldGuardAt = performance.now();
         setStatus('', '');
+        editPreviewSuppressed = false;
         if (activeTab === 'visual') renderStudioPreview();
     }
 
     function selectKeyframe(i) {
         selected = clamp(i, 0, keyframes.length - 1);
+        editPreviewSuppressed = false;
         renderKeyframeList();
         syncKeyframeControls();
         renderStudioPreview();
@@ -648,6 +666,7 @@
     }
     stage.addEventListener('pointerdown', function (event) {
         if (previewing) stopPreview();
+        editPreviewSuppressed = false;
         if (event.pointerType === 'mouse' && event.button !== 0) return;
         dragging = true;
         dragPointerId = event.pointerId;
@@ -751,6 +770,8 @@
         });
         visualPanel.hidden = activeTab !== 'visual';
         basPanel.hidden = activeTab !== 'bas';
+        if (activeTab === 'visual') editPreviewSuppressed = false;
+        syncEditStageVisibility();
         if (focusTab) {
             var active = tabs.filter(function (t) { return t.dataset.dmTab === activeTab; })[0];
             if (active) active.focus();
@@ -779,6 +800,7 @@
             }
             return;
         }
+        editPreviewSuppressed = false;
         initDraft();
         previousFocus = trigger || document.activeElement;
         if (video) video.pause();
@@ -914,7 +936,12 @@
     renderDanmakuList();
     syncDanmakuSideHeight();
     if (playerWrap && typeof ResizeObserver !== 'undefined') {
-        new ResizeObserver(syncDanmakuSideHeight).observe(playerWrap);
+        new ResizeObserver(function () {
+            syncDanmakuSideHeight();
+            if (!studio.hidden && activeTab === 'visual' && !previewing && !editPreviewSuppressed) {
+                renderStudioPreview();
+            }
+        }).observe(playerWrap);
     }
     window.addEventListener('resize', syncDanmakuSideHeight);
 })();

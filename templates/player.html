@@ -11,10 +11,6 @@
         <div class="dm-studio-panel" id="dmPanelVisual" role="tabpanel" aria-labelledby="dmTabVisual">
             <div class="dm-studio-layout">
                 <div class="dm-studio-preview">
-                    <div class="dm-stage" id="dmStudioStage" tabindex="0" role="application" aria-label="{{T "studio.stage_aria"}}">
-                        <span class="dm-stage-grid" aria-hidden="true"></span>
-                        <span class="dm-stage-item" id="dmStudioItem"></span>
-                    </div>
                     <p class="dm-stage-tip">{{T "studio.drag_tip"}}</p>
                     <div class="dm-keyframe-bar">
                         <span class="dm-field-label">{{T "studio.keyframes"}}</span>
@@ -228,6 +224,11 @@
             </video>
             <div class="danmaku-layer" id="danmakuLayer"></div>
             <div class="danmaku-layer dm-preview-layer" id="dmPreviewLayer" hidden></div>
+            <div class="dm-stage dm-video-stage" id="dmStudioStage" tabindex="0" role="application" aria-label="{{T "studio.stage_aria"}}" hidden>
+                <span class="dm-stage-grid" aria-hidden="true"></span>
+                <span class="dm-stage-badge" aria-hidden="true">{{T "studio.video_preview_badge"}}</span>
+                <span class="dm-stage-item" id="dmStudioItem"></span>
+            </div>
         </div>
 
         <div class="danmaku-bar">

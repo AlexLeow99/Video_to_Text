@@ -369,7 +369,7 @@
         var liveLayer = document.getElementById('danmakuLayer');
         if (liveLayer) liveLayer.classList.remove('is-previewing');
     }
-    function stopPreview() {
+    function stopPreview(message) {
         cancelAnimationFrame(previewFrame);
         previewFrame = 0;
         removeVideoPreview();
@@ -381,7 +381,7 @@
         }
         previewBtn.textContent = T('studio.preview');
         previewBtn.setAttribute('aria-pressed', 'false');
-        setStatus('', '');
+        setStatus(message || '', '');
         renderStudioPreview();
     }
     function startPreview() {
@@ -432,8 +432,16 @@
         function tick() {
             if (!previewing) return;
             var playhead = video ? Number(video.currentTime) || 0 : previewAnchor;
-            var beforeStart = playhead + 0.0005 < previewAnchor;
-            var t = beforeStart ? 0 : Math.min(duration, Math.max(0, playhead - previewAnchor));
+            var elapsed = playhead - previewAnchor;
+            // A preview is a finite clip: once its own duration has elapsed (or
+            // the video ends before it can finish), end it instead of leaving
+            // the final frame parked on the player indefinitely.
+            if (elapsed >= duration - 0.0005 || (video && video.ended && elapsed >= -0.0005)) {
+                stopPreview(T('studio.preview_finished'));
+                return;
+            }
+            var beforeStart = elapsed < -0.0005;
+            var t = beforeStart ? 0 : Math.max(0, elapsed);
             var state = null;
             try { state = compiled.evaluate(t); } catch (err) { state = null; }
             if (state && stage.clientWidth) DanmakuRenderer.applyState(stageItem, state, stage.clientWidth, stage.clientHeight);

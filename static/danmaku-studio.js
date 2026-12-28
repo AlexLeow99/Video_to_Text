@@ -44,6 +44,8 @@
     var basInput = $('dmBasInput');
     var basSampleBtn = $('dmBasSample');
     var basValidateBtn = $('dmBasValidate');
+    var basImportBtn = $('dmBasImport');
+    var basFileInput = $('dmBasFile');
     var studioAt = $('dmStudioAt');
     var statusEl = $('dmStudioStatus');
     var sendBtn = $('dmStudioSend');
@@ -455,6 +457,21 @@
     });
     basValidateBtn.addEventListener('click', validateBas);
     basInput.addEventListener('input', function () { setStatus('', ''); });
+    basImportBtn.addEventListener('click', function () { basFileInput.click(); });
+    basFileInput.addEventListener('change', function () {
+        var file = basFileInput.files && basFileInput.files[0];
+        basFileInput.value = '';
+        if (!file) return;
+        if (file.size > 32768) { setStatus(T('studio.bas_file_too_large'), 'error'); return; }
+        var reader = new FileReader();
+        reader.onload = function () {
+            basInput.value = String(reader.result == null ? '' : reader.result).replace(/^\uFEFF/, '');
+            basInput.focus();
+            validateBas();
+        };
+        reader.onerror = function () { setStatus(T('studio.bas_file_read_error'), 'error'); };
+        reader.readAsText(file, 'utf-8');
+    });
 
     function activateTab(name, focusTab) {
         stopPreview();

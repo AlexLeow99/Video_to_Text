@@ -27,6 +27,7 @@
 
 - `def text NAME { content = "..." fontSize = 6% x = 10% y = 50% anchorX = .5 anchorY = .5 color = 0x80D8FF bold = 1 ... }`
 - `set NAME { x = 90% rotateZ = 360 ... } 6s`、`then set ...` 串联、连续顶层 `set` 并行、用 `{ set ... set ... }` 表示并行组。
+- 可在 BAS 标签页点击“导入 .bas 文件”读取本地 `.bas` / `.txt`（UTF-8，≤32 KB）脚本；也支持直接粘贴，导入后自动校验。
 - 可动画属性：`x y alpha color scale rotateX rotateY rotateZ`；`content` / `fontSize` 可在 `set` 中切换（在段结束时生效）；`duration` 覆盖生命周期。
 - 时间 `500ms`、`1.5s`、`1m30s`、`20.5s500ms`；颜色 `0xRRGGBB`；常见 easing 别名（`ease-in`、`easeOut` 等）。
 - **归一化**：百分比坐标/字号本来就跟舞台比例；官方允许的绝对数字（例如 `x=640`、`fontSize=25`）按 1280×720 设计基准转换成比例，再随容器缩放。BAS 没有 Z 位移轴时 `z=0`，需要 Z 轴移动请用可视化关键帧。

@@ -23,7 +23,7 @@
             <div class="field">
                 <div class="field-label-row">
                     <label for="subtitle">{{T "edit.subtitle_label"}}</label>
-                    {{if not .hasTranscript}}<button class="link" type="button" id="insertVttTemplate">{{T "edit.vtt_insert"}}</button>{{end}}
+                    <button class="link" type="button" id="insertVttTemplate">{{T "edit.vtt_insert"}}</button>
                 </div>
                 <textarea id="subtitle" name="subtitle" class="subtitle-area" spellcheck="false"
                           placeholder="{{T "edit.vtt_placeholder"}}">{{.subtitle}}</textarea>
@@ -165,7 +165,10 @@
     const subtitleArea = document.getElementById('subtitle');
     if (insertVttTemplate && subtitleArea) {
         insertVttTemplate.addEventListener('click', function () {
-            subtitleArea.value = (subtitleArea.placeholder || '').trim();
+            const template = (subtitleArea.placeholder || '').trim();
+            if (!template) return;
+            if (subtitleArea.value.indexOf('-->') !== -1 && !window.confirm(T('edit.vtt_replace_confirm'))) return;
+            subtitleArea.value = template;
             subtitleArea.focus();
             subtitleArea.setSelectionRange(subtitleArea.value.length, subtitleArea.value.length);
         });

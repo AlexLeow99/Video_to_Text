@@ -19,7 +19,10 @@
                     <div class="dm-keyframe-bar">
                         <span class="dm-field-label">{{T "studio.keyframes"}}</span>
                         <div class="dm-keyframes" id="dmKeyframeList" role="group" aria-label="{{T "studio.keyframes_aria"}}"></div>
-                        <button class="btn ghost small" id="dmAddKeyframe" type="button">{{T "studio.add_keyframe"}}</button>
+                        <div class="dm-keyframe-tools">
+                            <button class="btn ghost small" id="dmAddKeyframe" type="button">{{T "studio.add_keyframe"}}</button>
+                            <button class="link danger dm-keyframe-remove" id="dmRemoveKeyframe" type="button">{{T "studio.remove_keyframe"}}</button>
+                        </div>
                     </div>
                 </div>
                 <div class="dm-studio-controls">
@@ -118,8 +121,7 @@
                                 <input type="range" id="dmRotateZ" min="-360" max="360" step="1" value="0">
                             </div>
                             <div class="dm-control dm-control-wide dm-keyframe-actions">
-                                <button class="btn ghost small" id="dmPreviewBtn" type="button" aria-pressed="false">{{T "studio.preview"}}</button>
-                                <button class="link danger" id="dmRemoveKeyframe" type="button">{{T "studio.remove_keyframe"}}</button>
+                                <button class="btn ghost small" type="button" data-dm-studio-close>{{T "danmaku_side.back_to_list"}}</button>
                             </div>
                         </div>
                     </fieldset>
@@ -145,7 +147,7 @@
             </div>
             <p class="form-status" id="dmStudioStatus" role="status" aria-live="polite"></p>
             <div class="dm-studio-actions">
-                <button class="btn ghost" type="button" data-dm-studio-close>{{T "danmaku_side.back_to_list"}}</button>
+                <button class="btn ghost" id="dmPreviewBtn" type="button" aria-pressed="false">{{T "studio.preview"}}</button>
                 <button class="btn primary" id="dmStudioSend" type="button">{{T "studio.send"}}</button>
             </div>
         </div>

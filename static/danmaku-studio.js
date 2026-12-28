@@ -588,20 +588,18 @@
     addKeyframeBtn.addEventListener('click', function () {
         if (previewing) stopPreview();
         if (keyframes.length >= 12) { setStatus(T('studio.add_max'), 'error'); return; }
-        var bestIndex = 0, bestGap = -1;
-        for (var i = 0; i < keyframes.length - 1; i++) {
-            var gap = keyframes[i + 1].t - keyframes[i].t;
-            if (gap > bestGap) { bestGap = gap; bestIndex = i; }
-        }
-        var mid = (keyframes[bestIndex].t + keyframes[bestIndex + 1].t) / 2;
-        if (bestGap < 0.02) { setStatus(T('studio.invalid_time'), 'error'); return; }
+        if (selected >= keyframes.length - 1) { setStatus(T('studio.add_after_last'), 'error'); return; }
+        var insertIndex = selected + 1;
+        var gap = keyframes[insertIndex].t - keyframes[selected].t;
+        if (gap < 0.02) { setStatus(T('studio.invalid_time'), 'error'); return; }
+        var mid = (keyframes[selected].t + keyframes[insertIndex].t) / 2;
         var state = DanmakuFX.evaluateAdvanced(buildEffect(), mid);
-        keyframes.splice(bestIndex + 1, 0, {
+        keyframes.splice(insertIndex, 0, {
             t: round(mid, 2), x: state.x, y: state.y, z: state.z,
             rx: state.rotateX, ry: state.rotateY, rz: state.rotateZ,
             scale: state.scale, opacity: state.opacity, color: state.color
         });
-        selectKeyframe(bestIndex + 1);
+        selectKeyframe(insertIndex);
         setStatus('', '');
     });
     removeKeyframeBtn.addEventListener('click', function () {

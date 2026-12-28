@@ -1781,6 +1781,7 @@ body.profile-modal-open { overflow: hidden; }
 .dm-keyframe-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-top: 2px; }
 .dm-field-label { color: var(--muted); font-size: 12px; }
 .dm-keyframes { display: flex; flex-wrap: wrap; gap: 5px; min-width: 0; }
+.dm-keyframe-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
 .dm-kf-btn {
     min-height: 28px;
     padding: 3px 9px;
@@ -1795,6 +1796,8 @@ body.profile-modal-open { overflow: hidden; }
 .dm-kf-btn:hover { border-color: var(--accent); color: var(--text); }
 .dm-kf-btn.active { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, var(--panel)); color: var(--accent); font-weight: 700; }
 .dm-keyframe-bar .btn { min-height: 28px; padding: 3px 9px; font-size: 11.5px; }
+.dm-keyframe-bar .link { font-size: 11.5px; }
+.dm-keyframe-bar .link:disabled { opacity: 0.45; cursor: not-allowed; text-decoration: none; }
 .dm-studio-controls { min-width: 0; }
 .dm-control-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px 11px; }
 .dm-control { min-width: 0; }
@@ -1834,7 +1837,19 @@ body.profile-modal-open { overflow: hidden; }
     resize: vertical;
 }
 .dm-bas-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 9px; }
-.dm-studio-footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 13px 24px 18px; border-top: 1px solid var(--border); }
+.dm-studio-footer {
+    position: sticky;
+    bottom: 0;
+    z-index: 4;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    padding: 13px 24px 18px;
+    border-top: 1px solid var(--border);
+    background: var(--panel);
+    box-shadow: 0 -10px 22px color-mix(in srgb, var(--bg) 38%, transparent);
+}
 .dm-time-row { display: flex; flex: 1 1 100%; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
 .dm-time-label { display: inline; margin: 0; color: var(--text); font-size: 11.5px; font-weight: 700; white-space: nowrap; }
 .dm-time-row input.dm-time-input {
@@ -1887,6 +1902,6 @@ body.profile-modal-open { overflow: hidden; }
     .danmaku-side-count { min-width: 16px; height: 16px; padding: 0 4px; font-size: 10px; }
 }
 @media (max-width: 1000px) {
-    .danmaku-side { position: static; max-height: none; }
+    .danmaku-side { position: static; max-height: none; overflow: visible; }
     .danmaku-side-body { overflow: visible; }
 }

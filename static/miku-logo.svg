@@ -1,0 +1,171 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-labelledby="miku-logo-title miku-logo-desc">
+  <title id="miku-logo-title">MikuFans logo</title>
+  <desc id="miku-logo-desc">An original vector portrait of Hatsune Miku with teal twin tails and a headset.</desc>
+  <defs>
+    <clipPath id="badge-clip">
+      <circle cx="64" cy="64" r="62"/>
+    </clipPath>
+    <radialGradient id="bg" cx="38%" cy="26%" r="86%">
+      <stop offset="0" stop-color="#1a5962"/>
+      <stop offset="0.52" stop-color="#0d2c37"/>
+      <stop offset="1" stop-color="#06121a"/>
+    </radialGradient>
+    <radialGradient id="halo" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#55fff3" stop-opacity="0.55"/>
+      <stop offset="0.62" stop-color="#20b9c5" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#0b3a46" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="hair" x1="0" y1="0" x2="0.2" y2="1">
+      <stop offset="0" stop-color="#92fff8"/>
+      <stop offset="0.38" stop-color="#3be2e0"/>
+      <stop offset="0.76" stop-color="#18b8c1"/>
+      <stop offset="1" stop-color="#0a7f90"/>
+    </linearGradient>
+    <linearGradient id="tail" x1="0.12" y1="0" x2="0.75" y2="1">
+      <stop offset="0" stop-color="#72fbf3"/>
+      <stop offset="0.34" stop-color="#2dd5d8"/>
+      <stop offset="0.72" stop-color="#119fac"/>
+      <stop offset="1" stop-color="#086a7d"/>
+    </linearGradient>
+    <linearGradient id="skin" x1="0" y1="0" x2="0.3" y2="1">
+      <stop offset="0" stop-color="#fff4ec"/>
+      <stop offset="0.58" stop-color="#ffe5d9"/>
+      <stop offset="1" stop-color="#ffd0c3"/>
+    </linearGradient>
+    <linearGradient id="shirt" x1="0" y1="0" x2="0.25" y2="1">
+      <stop offset="0" stop-color="#455b6b"/>
+      <stop offset="0.5" stop-color="#283946"/>
+      <stop offset="1" stop-color="#101a24"/>
+    </linearGradient>
+    <linearGradient id="tie" x1="0" y1="0" x2="0.6" y2="1">
+      <stop offset="0" stop-color="#8bfff8"/>
+      <stop offset="0.45" stop-color="#32e3df"/>
+      <stop offset="1" stop-color="#0b9ba7"/>
+    </linearGradient>
+    <linearGradient id="iris" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0b4e5c"/>
+      <stop offset="0.45" stop-color="#128a96"/>
+      <stop offset="1" stop-color="#62fff5"/>
+    </linearGradient>
+    <linearGradient id="earcup-grad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#283946"/>
+      <stop offset="0.55" stop-color="#111b25"/>
+      <stop offset="1" stop-color="#071018"/>
+    </linearGradient>
+    <filter id="glow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="2.3"/>
+    </filter>
+  </defs>
+
+  <g clip-path="url(#badge-clip)">
+    <rect width="128" height="128" fill="url(#bg)"/>
+    <circle cx="64" cy="57" r="52" fill="url(#halo)"/>
+
+    <!-- stage-light glints -->
+    <g fill="#a8fff9" opacity="0.62">
+      <path d="M19 22l1.2 3.4 3.4 1.2-3.4 1.2L19 31.2l-1.2-3.4-3.4-1.2 3.4-1.2z"/>
+      <path d="M108 29l0.9 2.5 2.5 0.9-2.5 0.9-0.9 2.5-0.9-2.5-2.5-0.9 2.5-0.9z" opacity="0.72"/>
+      <path d="M108 96l0.8 2.2 2.2 0.8-2.2 0.8-0.8 2.2-0.8-2.2-2.2-0.8 2.2-0.8z" opacity="0.5"/>
+    </g>
+
+    <!-- twin tails -->
+    <g id="twin-tail">
+      <path d="M40 31C24 31 10 46 8 66C6 82 15 93 17 105C19 114 14 120 9 123C25 123 43 111 46 91C48 77 43 61 46 46Z"
+            fill="url(#tail)" stroke="#075f6e" stroke-width="1.8" stroke-linejoin="round"/>
+      <path d="M36 40C24 47 16 60 14 75" fill="none" stroke="#ccfffb" stroke-width="2.6" stroke-linecap="round" opacity="0.65"/>
+      <path d="M21 92C24 102 21 113 15 120" fill="none" stroke="#9afff7" stroke-width="1.8" stroke-linecap="round" opacity="0.55"/>
+      <path d="M43 47C41 63 42 79 37 95C34 106 28 115 21 122" fill="none" stroke="#086b7a" stroke-width="3.2" stroke-linecap="round" opacity="0.38"/>
+    </g>
+    <use href="#twin-tail" transform="translate(128 0) scale(-1 1)"/>
+
+    <!-- back hair silhouette -->
+    <path d="M35 52C32 29 47 17 64 17C81 17 96 29 93 52L93 69C92 81 84 90 77 94L51 94C44 90 36 81 35 69Z"
+          fill="url(#hair)" stroke="#075f6e" stroke-width="1.8" stroke-linejoin="round"/>
+    <path d="M42 63C41 75 45 86 52 93" fill="none" stroke="#087b8a" stroke-width="2" stroke-linecap="round" opacity="0.5"/>
+    <path d="M86 63C87 75 83 86 76 93" fill="none" stroke="#087b8a" stroke-width="2" stroke-linecap="round" opacity="0.5"/>
+
+    <!-- neck and shoulders -->
+    <path d="M55 78L55 95C59 100 69 100 73 95L73 78Z" fill="#ffd0c2"/>
+    <path d="M57 81C61 87 67 87 71 81L71 91C67 96 61 96 57 91Z" fill="#e9aa9d" opacity="0.42"/>
+    <path d="M35 128C36 108 46 98 64 94C82 98 92 108 93 128Z" fill="url(#shirt)" stroke="#081019" stroke-width="1.5"/>
+    <path d="M39 119C41 107 49 101 60 97" fill="none" stroke="#668294" stroke-width="1.4" stroke-linecap="round" opacity="0.65"/>
+    <path d="M89 119C87 107 79 101 68 97" fill="none" stroke="#668294" stroke-width="1.4" stroke-linecap="round" opacity="0.65"/>
+    <path d="M36 127C43 120 50 117 56 115M92 127C85 120 76 116 69 114" fill="none" stroke="#080f17" stroke-width="2.2" opacity="0.55"/>
+
+    <!-- collar and teal tie -->
+    <path d="M51 96L64 104L56 114L45 102Z" fill="#e7f6f5" stroke="#7e99a5" stroke-width="1"/>
+    <path d="M77 96L64 104L72 114L83 102Z" fill="#d7ecec" stroke="#7e99a5" stroke-width="1"/>
+    <path d="M64 104L71 111L66 125L64 121L62 125L57 111Z" fill="url(#tie)" stroke="#086775" stroke-width="1.2" stroke-linejoin="round"/>
+    <path d="M64 104L66 121" fill="none" stroke="#d8fffc" stroke-width="1" opacity="0.55"/>
+    <text x="40" y="113" transform="rotate(-10 40 113)" font-family="Arial, Helvetica, sans-serif" font-size="6.2" font-weight="700" letter-spacing="0.3" fill="#9ffcf5" opacity="0.92">01</text>
+
+    <!-- face -->
+    <path d="M42 47C42 35 51 29 64 29C77 29 86 35 86 47L86 59C86 72 77 83 64 87C51 83 42 72 42 59Z"
+          fill="url(#skin)" stroke="#cc8f83" stroke-width="1.3"/>
+    <path d="M47 58C44 67 47 77 54 83" fill="none" stroke="#f2b7a9" stroke-width="1.3" stroke-linecap="round" opacity="0.55"/>
+    <ellipse cx="46.5" cy="74" rx="4.6" ry="2.4" fill="#ff7f97" opacity="0.42"/>
+    <ellipse cx="81.5" cy="74" rx="4.6" ry="2.4" fill="#ff7f97" opacity="0.42"/>
+    <ellipse cx="64" cy="78.5" rx="3.4" ry="1.8" fill="#ffb3ad" opacity="0.42"/>
+
+    <!-- eyes -->
+    <g>
+      <path d="M44.8 59.5C48.4 55.3 58.4 55.1 62.6 60" fill="none" stroke="#14252c" stroke-width="2.5" stroke-linecap="round"/>
+      <path d="M44.8 59.8L41.9 58.2" fill="none" stroke="#14252c" stroke-width="1.9" stroke-linecap="round"/>
+      <ellipse cx="53.3" cy="65.5" rx="7.3" ry="8.8" fill="#102b33"/>
+      <ellipse cx="53.3" cy="65.6" rx="5.9" ry="7.3" fill="url(#iris)"/>
+      <ellipse cx="53.5" cy="67" rx="2.4" ry="3.4" fill="#06252e"/>
+      <circle cx="50.8" cy="61.5" r="2.1" fill="#ffffff"/>
+      <circle cx="55.4" cy="69.2" r="1.05" fill="#c7fffb" opacity="0.9"/>
+      <path d="M46.5 72.2C50.3 74.6 56.3 74.5 60 72.2" fill="none" stroke="#0d3540" stroke-width="1.1" stroke-linecap="round" opacity="0.8"/>
+    </g>
+    <g>
+      <path d="M83.2 59.5C79.6 55.3 69.6 55.1 65.4 60" fill="none" stroke="#14252c" stroke-width="2.5" stroke-linecap="round"/>
+      <path d="M83.2 59.8L86.1 58.2" fill="none" stroke="#14252c" stroke-width="1.9" stroke-linecap="round"/>
+      <ellipse cx="74.7" cy="65.5" rx="7.3" ry="8.8" fill="#102b33"/>
+      <ellipse cx="74.7" cy="65.6" rx="5.9" ry="7.3" fill="url(#iris)"/>
+      <ellipse cx="74.5" cy="67" rx="2.4" ry="3.4" fill="#06252e"/>
+      <circle cx="72" cy="61.5" r="2.1" fill="#ffffff"/>
+      <circle cx="76.6" cy="69.2" r="1.05" fill="#c7fffb" opacity="0.9"/>
+      <path d="M68 72.2C71.7 74.6 77.7 74.5 81.5 72.2" fill="none" stroke="#0d3540" stroke-width="1.1" stroke-linecap="round" opacity="0.8"/>
+    </g>
+
+    <!-- nose and smile -->
+    <path d="M63.2 73.6C63.8 74.7 64.6 74.7 65.2 73.7" fill="none" stroke="#cf887e" stroke-width="1.2" stroke-linecap="round"/>
+    <path d="M58.6 79.4C61.2 83.6 66.8 83.6 69.4 79.4C66.3 80.4 61.7 80.4 58.6 79.4Z" fill="#8a3648" stroke="#6f2e3d" stroke-width="1.1" stroke-linejoin="round"/>
+    <path d="M61.6 81.7C63.2 82.8 64.8 82.8 66.4 81.7" fill="none" stroke="#ff8fa2" stroke-width="1.5" stroke-linecap="round"/>
+
+    <!-- front bangs -->
+    <path d="M37 53C34 30 47 17 64 17C81 17 94 30 91 53C89 48 87 45 85 43C84 50 82 55 79 59C79 52 77 46 74 42C73 49 70 54 67 58C67 49 66 43 64 38C62 43 61 49 61 58C58 54 55 49 54 42C51 46 49 52 49 59C46 55 44 50 43 43C41 45 39 49 37 53Z"
+          fill="url(#hair)" stroke="#075f6e" stroke-width="1.6" stroke-linejoin="round"/>
+    <path d="M45 43C39 53 37 65 40 78C42 85 46 91 50 95C47 83 49 67 51 56Z"
+          fill="url(#hair)" stroke="#075f6e" stroke-width="1.5" stroke-linejoin="round"/>
+    <path d="M83 43C89 53 91 65 88 78C86 85 82 91 78 95C81 83 79 67 77 56Z"
+          fill="url(#hair)" stroke="#075f6e" stroke-width="1.5" stroke-linejoin="round"/>
+    <path d="M48 32C53 25 59 22 64 22" fill="none" stroke="#dcfffc" stroke-width="2.4" stroke-linecap="round" opacity="0.8"/>
+    <path d="M68 23C75 24 82 29 86 37" fill="none" stroke="#ccfffb" stroke-width="2" stroke-linecap="round" opacity="0.58"/>
+    <path d="M56 30C58 28 60 27 62 27" fill="none" stroke="#ffffff" stroke-width="1.35" stroke-linecap="round" opacity="0.5"/>
+
+    <!-- twin-tail hair bands -->
+    <g id="hair-band" transform="rotate(-24 36 37)">
+      <rect x="28" y="28" width="16" height="19" rx="4.5" fill="#0c151d" stroke="#ff4d84" stroke-width="1.8"/>
+      <rect x="31.5" y="27" width="9" height="5.2" rx="2.6" fill="#ff6b97"/>
+      <rect x="31.5" y="42" width="9" height="3.2" rx="1.6" fill="#ff4d84"/>
+    </g>
+    <use href="#hair-band" transform="translate(128 0) scale(-1 1)"/>
+
+    <!-- headset -->
+    <path d="M29 56C29 29 45 9 64 9C83 9 99 29 99 56" fill="none" stroke="#071018" stroke-width="6.2" stroke-linecap="round"/>
+    <path d="M31 54C32 31 47 12 64 12C81 12 96 31 97 54" fill="none" stroke="#668292" stroke-width="1.5" stroke-linecap="round" opacity="0.72"/>
+    <path d="M64 10.2C75.2 10.2 85.6 16.4 91.8 26" fill="none" stroke="#d6fffc" stroke-width="1.3" stroke-linecap="round" opacity="0.65"/>
+    <g id="earcup-shape">
+      <rect x="20.5" y="45" width="17.5" height="27" rx="8.7" fill="url(#earcup-grad)" stroke="#526d7c" stroke-width="1.5"/>
+      <rect x="24.5" y="50" width="5.2" height="15" rx="2.6" fill="#31e5de"/>
+      <rect x="25.8" y="52" width="1.7" height="10" rx="0.85" fill="#d5fffc" opacity="0.92"/>
+      <circle cx="33.6" cy="51.2" r="1.4" fill="#ff6b97"/>
+    </g>
+    <use href="#earcup-shape" transform="translate(128 0) scale(-1 1)"/>
+  </g>
+
+  <circle cx="64" cy="64" r="61" fill="none" stroke="#52f6ef" stroke-width="2.4"/>
+  <circle cx="64" cy="64" r="58.5" fill="none" stroke="#062833" stroke-width="1.4" opacity="0.9"/>
+</svg>

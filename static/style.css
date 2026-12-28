@@ -76,13 +76,28 @@ img { max-width: 100%; }
 }
 
 .brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
     font-size: 20px;
     font-weight: 800;
     letter-spacing: 0.4px;
+    line-height: 1;
     white-space: nowrap;
     color: var(--text);
 }
-.brand span { color: var(--accent); }
+.brand-logo {
+    display: block;
+    flex: 0 0 auto;
+    width: 46px;
+    height: 46px;
+    border-radius: 50%;
+    filter: drop-shadow(0 0 8px rgba(77, 241, 235, 0.34));
+    transition: transform 0.18s ease;
+}
+.brand:hover .brand-logo { transform: rotate(-4deg) scale(1.045); }
+.brand .brand-name { color: var(--text); }
+.brand .brand-name span { color: var(--accent); }
 .brand:hover { color: var(--text); }
 
 .search {
@@ -764,7 +779,8 @@ body.profile-modal-open { overflow: hidden; }
 }
 @media (max-width: 760px) {
     .site-header { flex-wrap: wrap; gap: 10px 12px; padding: 10px 14px; }
-    .brand { font-size: 19px; }
+    .brand { gap: 7px; font-size: 19px; }
+    .brand-logo { width: 40px; height: 40px; }
     .search { order: 3; flex: 1 0 100%; max-width: none; margin: 0; }
     .nav-right { order: 2; flex-wrap: wrap; gap: 8px; }
     .page { padding: 18px 14px 34px; }

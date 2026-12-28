@@ -38,6 +38,64 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     }
 
+    /* account dropdown: hover opens it; a click pins it until dismissed */
+    document.querySelectorAll('.account-menu').forEach(function (menu) {
+        var trigger = menu.querySelector('.avatar-trigger');
+        if (!trigger) return;
+        var pinned = false;
+        var hovered = false;
+        var dismissed = false;
+
+        function sync() {
+            var open = pinned || (hovered && !dismissed);
+            menu.classList.toggle('open', open);
+            trigger.setAttribute('aria-expanded', open ? 'true' : 'false');
+        }
+        menu.addEventListener('pointerenter', function (event) {
+            if (event.pointerType === 'touch') return;
+            hovered = true;
+            sync();
+        });
+        menu.addEventListener('pointerleave', function () {
+            hovered = false;
+            dismissed = false;
+            sync();
+        });
+        trigger.addEventListener('click', function () {
+            if (pinned) {
+                pinned = false;
+                dismissed = hovered;
+            } else {
+                pinned = true;
+                dismissed = false;
+            }
+            sync();
+        });
+        menu.addEventListener('focusout', function (event) {
+            if (!menu.contains(event.relatedTarget)) {
+                pinned = false;
+                dismissed = hovered;
+                sync();
+            }
+        });
+        document.addEventListener('pointerdown', function (event) {
+            if (!menu.contains(event.target)) {
+                pinned = false;
+                hovered = false;
+                dismissed = false;
+                sync();
+            }
+        });
+        document.addEventListener('keydown', function (event) {
+            if (event.key === 'Escape' && (pinned || (hovered && !dismissed))) {
+                pinned = false;
+                dismissed = hovered;
+                sync();
+                trigger.focus();
+            }
+        });
+    });
+
     /* theme toggle (dark <-> light) */
     var themeBtn = document.getElementById('themeToggle');
     function isLight() { return document.documentElement.dataset.theme === 'light'; }

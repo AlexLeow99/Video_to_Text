@@ -31,7 +31,7 @@
             <option value="{{index . 0}}"{{if eq (index . 0) $.lang}} selected{{end}}>{{index . 1}}</option>
             {{end}}
         </select>
-        <div class="user-menu">
+        <div class="user-menu accent-menu">
             <button class="icon-btn" type="button" title="{{T "settings.accent"}}">&#127912;</button>
             <div class="dropdown accent-dropdown">
                 <div class="accent-grid">
@@ -47,9 +47,11 @@
         <button class="icon-btn" id="themeToggle" type="button" title="{{T "settings.theme"}}">&#127769;</button>
         {{if .user}}
         <a class="btn primary small" href="/upload">&#65291; {{T "nav.upload"}}</a>
-        <div class="user-menu">
-            <img class="avatar" src="/avatar/{{.user}}" alt="{{.user}}">
-            <div class="dropdown">
+        <div class="user-menu account-menu">
+            <button class="avatar-trigger" type="button" aria-label="{{T "nav.account_menu"}} — {{.user}}" aria-controls="accountDropdown" aria-expanded="false">
+                <img class="avatar" src="/avatar/{{.user}}" alt="">
+            </button>
+            <div class="dropdown" id="accountDropdown">
                 <a href="/profile">{{T "nav.profile"}}</a>
                 <a href="/upload">{{T "nav.upload_video"}}</a>
                 <a href="/youtube">{{T "nav.upload_youtube"}}</a>

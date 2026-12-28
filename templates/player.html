@@ -241,6 +241,12 @@
         <path d="M15 3.2 16.4 7l3.8 1.4-3.8 1.4L15 13.6l-1.4-3.8L9.8 8.4l3.8-1.4L15 3.2Z" fill="currentColor"/>
         <path d="M7 3.4 7.8 5.5 9.9 6.3 7.8 7.1 7 9.2 6.2 7.1 4.1 6.3 6.2 5.5 7 3.4Z" fill="currentColor"/>
     </symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24">
+        <path d="M4 7h7M15 7h5M4 12h3M11 12h9M4 17h9M17 17h3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+        <circle cx="13" cy="7" r="2" fill="none" stroke="currentColor" stroke-width="1.8"/>
+        <circle cx="9" cy="12" r="2" fill="none" stroke="currentColor" stroke-width="1.8"/>
+        <circle cx="15" cy="17" r="2" fill="none" stroke="currentColor" stroke-width="1.8"/>
+    </symbol>
     <symbol id="i-palette" viewBox="0 0 24 24">
         <path d="M12 2.8a9.2 9.2 0 1 0 0 18.4h1.5a2.1 2.1 0 0 0 1.6-3.4 2 2 0 0 1 1.6-3.2H18a3.2 3.2 0 0 0 3.2-3.2c0-4.9-4.1-8.6-9.2-8.6Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
         <circle cx="7.6" cy="10.2" r="1.15" fill="currentColor"/><circle cx="10.2" cy="6.8" r="1.15" fill="currentColor"/><circle cx="14.6" cy="6.7" r="1.15" fill="currentColor"/><circle cx="17.4" cy="10.1" r="1.15" fill="currentColor"/>
@@ -310,9 +316,69 @@
                 <svg class="ui-icon dm-on-icon" aria-hidden="true"><use href="#i-danmaku"></use></svg>
                 <svg class="ui-icon dm-off-icon" aria-hidden="true"><use href="#i-danmaku-off"></use></svg>
             </button>
-            <button class="dm-icon-btn dm-studio-open" id="openDanmakuStudio" type="button" aria-controls="danmakuStudio" aria-expanded="false" aria-label="{{T "player.advanced_button"}}" data-tooltip="{{T "player.advanced_button"}}">
-                <svg class="ui-icon" aria-hidden="true"><use href="#i-sparkles"></use></svg>
-            </button>
+            <div class="dm-settings-wrap">
+                <button class="dm-icon-btn" id="danmakuSettingsBtn" type="button" aria-haspopup="dialog" aria-controls="danmakuSettings" aria-expanded="false" aria-label="{{T "player.settings_button"}}" data-tooltip="{{T "player.settings_button"}}">
+                    <svg class="ui-icon" aria-hidden="true"><use href="#i-settings"></use></svg>
+                </button>
+                <div class="dm-settings-popover" id="danmakuSettings" role="dialog" aria-label="{{T "player.settings_title"}}" hidden>
+                    <div class="dm-settings-head">
+                        <strong>{{T "player.settings_title"}}</strong>
+                        <button class="dm-settings-close" id="danmakuSettingsClose" type="button" aria-label="{{T "player.settings_close"}}">&times;</button>
+                    </div>
+                    <div class="dm-settings-scroll">
+                        <fieldset class="dm-settings-section">
+                            <legend>{{T "player.settings_types"}}</legend>
+                            <div class="dm-settings-checks">
+                                <label class="dm-check"><input type="checkbox" id="dmSetScroll" checked><span>{{T "player.mode_scroll"}}</span></label>
+                                <label class="dm-check"><input type="checkbox" id="dmSetTop" checked><span>{{T "player.mode_top"}}</span></label>
+                                <label class="dm-check"><input type="checkbox" id="dmSetBottom" checked><span>{{T "player.mode_bottom"}}</span></label>
+                                <label class="dm-check"><input type="checkbox" id="dmSetAdvanced" checked><span>{{T "player.type_advanced"}}</span></label>
+                            </div>
+                        </fieldset>
+                        <fieldset class="dm-settings-section">
+                            <legend>{{T "player.settings_look"}}</legend>
+                            <div class="dm-setting-row">
+                                <label for="dmSetOpacity">{{T "player.settings_opacity"}}</label>
+                                <div class="dm-setting-inputs">
+                                    <input type="range" id="dmSetOpacity" min="0" max="100" step="1" value="100">
+                                    <span class="dm-setting-number"><input type="number" id="dmSetOpacityValue" min="0" max="100" step="1" value="100" inputmode="numeric" aria-label="{{T "player.settings_opacity"}}"><span>%</span></span>
+                                </div>
+                            </div>
+                            <div class="dm-setting-row">
+                                <label for="dmSetFontSize">{{T "player.settings_font"}}</label>
+                                <div class="dm-setting-inputs">
+                                    <input type="range" id="dmSetFontSize" min="50" max="200" step="1" value="100">
+                                    <span class="dm-setting-number"><input type="number" id="dmSetFontSizeValue" min="50" max="200" step="1" value="100" inputmode="numeric" aria-label="{{T "player.settings_font"}}"><span>%</span></span>
+                                </div>
+                            </div>
+                            <div class="dm-setting-row">
+                                <label for="dmSetSpeed">{{T "player.settings_speed"}}</label>
+                                <div class="dm-setting-inputs">
+                                    <input type="range" id="dmSetSpeed" min="25" max="300" step="1" value="100">
+                                    <span class="dm-setting-number"><input type="number" id="dmSetSpeedValue" min="25" max="300" step="1" value="100" inputmode="numeric" aria-label="{{T "player.settings_speed"}}"><span>%</span></span>
+                                </div>
+                            </div>
+                            <p class="dm-settings-hint">{{T "player.settings_scope_hint"}}</p>
+                        </fieldset>
+                        <fieldset class="dm-settings-section">
+                            <legend><label for="dmBlockedWords">{{T "player.settings_blocked"}}</label></legend>
+                            <textarea id="dmBlockedWords" rows="2" maxlength="2000" placeholder="{{T "player.blocked_placeholder"}}" aria-label="{{T "player.settings_blocked"}}"></textarea>
+                            <div class="dm-settings-scope">
+                                <span>{{T "player.settings_block_scope"}}</span>
+                                <label class="dm-check"><input type="checkbox" id="dmBlockAdvanced" checked><span>{{T "player.settings_block_advanced"}}</span></label>
+                                <label class="dm-check"><input type="checkbox" id="dmBlockNormal" checked><span>{{T "player.settings_block_normal"}}</span></label>
+                            </div>
+                        </fieldset>
+                        <p class="dm-settings-note">{{T "player.settings_note"}}</p>
+                    </div>
+                    <div class="dm-settings-foot">
+                        <button class="btn ghost small" id="dmSettingsReset" type="button">{{T "player.settings_reset"}}</button>
+                        <button class="btn ghost small dm-settings-editor" id="dmSettingsOpenStudio" type="button">
+                            <svg class="ui-icon" aria-hidden="true"><use href="#i-sparkles"></use></svg>{{T "player.open_advanced_editor"}}
+                        </button>
+                    </div>
+                </div>
+            </div>
             <input type="text" id="danmakuInput" maxlength="100"
                    placeholder="{{if .user}}{{T "player.danmaku_placeholder"}}{{else}}{{T "player.danmaku_placeholder_login"}}{{end}}"
                    {{if not .user}}readonly aria-disabled="true"{{end}}>
@@ -612,6 +678,125 @@
     const activeColorBtn = document.querySelector('.danmaku-color.active');
     if (activeColorBtn) currentColor = activeColorBtn.dataset.color;
 
+    /* ---------------- danmaku display settings ---------------- */
+    const DM_SETTINGS_KEY = 'mikufans.danmakuSettings.v1';
+    const DM_SETTINGS_DEFAULT = {
+        showScroll: true, showTop: true, showBottom: true, showAdvanced: true,
+        opacity: 100, fontSize: 100, speed: 100, blockedWords: '',
+        blockAdvanced: true, blockNormal: true
+    };
+    const settingsBtn = document.getElementById('danmakuSettingsBtn');
+    const settingsPanel = document.getElementById('danmakuSettings');
+    const settingsCloseBtn = document.getElementById('danmakuSettingsClose');
+    const settingsResetBtn = document.getElementById('dmSettingsReset');
+    const settingsOpenStudioBtn = document.getElementById('dmSettingsOpenStudio');
+    const blockedWordsInput = document.getElementById('dmBlockedWords');
+
+    function dmSettingNumber(value, min, max, fallback) {
+        const n = Number(value);
+        if (!isFinite(n)) return fallback;
+        return Math.max(min, Math.min(max, Math.round(n)));
+    }
+    function normalizeDanmakuSettings(raw) {
+        const out = Object.assign({}, DM_SETTINGS_DEFAULT);
+        if (!raw || typeof raw !== 'object') return out;
+        ['showScroll', 'showTop', 'showBottom', 'showAdvanced', 'blockAdvanced', 'blockNormal'].forEach(function (key) {
+            if (typeof raw[key] === 'boolean') out[key] = raw[key];
+        });
+        out.opacity = dmSettingNumber(raw.opacity, 0, 100, out.opacity);
+        out.fontSize = dmSettingNumber(raw.fontSize, 50, 200, out.fontSize);
+        out.speed = dmSettingNumber(raw.speed, 25, 300, out.speed);
+        if (Array.isArray(raw.blockedWords)) out.blockedWords = raw.blockedWords.join('\n').slice(0, 2000);
+        else if (typeof raw.blockedWords === 'string') out.blockedWords = raw.blockedWords.slice(0, 2000);
+        return out;
+    }
+    function loadDanmakuSettings() {
+        try {
+            const raw = window.localStorage.getItem(DM_SETTINGS_KEY);
+            return raw ? normalizeDanmakuSettings(JSON.parse(raw)) : Object.assign({}, DM_SETTINGS_DEFAULT);
+        } catch (err) {
+            return Object.assign({}, DM_SETTINGS_DEFAULT);
+        }
+    }
+    function saveDanmakuSettings() {
+        try { window.localStorage.setItem(DM_SETTINGS_KEY, JSON.stringify(dmSettings)); } catch (err) {}
+    }
+    function parseBlockedWords(text) {
+        const seen = {};
+        return String(text || '').split(/[\n,，;；]+/).map(function (word) {
+            return word.trim().toLowerCase();
+        }).filter(function (word) {
+            if (!word || seen[word]) return false;
+            seen[word] = true;
+            return true;
+        });
+    }
+    function fontScale() { return dmSettings.fontSize / 100; }
+    function speedFactor() { return dmSettings.speed / 100; }
+    function isAdvancedDanmaku(item) {
+        return item.kind === 'advanced' || item.kind === 'bas';
+    }
+    function keywordBlocked(item) {
+        if (!dmBlockedWords.length) return false;
+        const advanced = isAdvancedDanmaku(item);
+        if (advanced ? !dmSettings.blockAdvanced : !dmSettings.blockNormal) return false;
+        let texts = [];
+        if (item.kind === 'advanced') {
+            texts = [item.content || (item.effect && item.effect.content) || ''];
+        } else if (item.kind === 'bas') {
+            basObjectsFor(item).forEach(function (obj) {
+                try {
+                    const state = obj.evaluate(0);
+                    if (state && state.content) texts.push(String(state.content));
+                } catch (err) {}
+            });
+            if (!texts.length) texts = [item.content || ''];
+        } else {
+            texts = [item.content || ''];
+        }
+        return texts.some(function (text) {
+            const lower = String(text).toLowerCase();
+            return dmBlockedWords.some(function (word) { return lower.indexOf(word) !== -1; });
+        });
+    }
+    function isItemVisible(item) {
+        if (item.kind === 'advanced' || item.kind === 'bas') {
+            return dmSettings.showAdvanced && !keywordBlocked(item);
+        }
+        const mode = item.mode || 'scroll';
+        const shown = mode === 'top' ? dmSettings.showTop : (mode === 'bottom' ? dmSettings.showBottom : dmSettings.showScroll);
+        return shown && !keywordBlocked(item);
+    }
+    function applyDanmakuLayerSettings() {
+        if (layer) layer.style.opacity = String(dmSettings.opacity / 100);
+    }
+    let dmSettings = loadDanmakuSettings();
+    let dmBlockedWords = parseBlockedWords(dmSettings.blockedWords);
+    let dmSettingsApplyTimer = 0;
+    function scheduleDanmakuRebuild(delay) {
+        clearTimeout(dmSettingsApplyTimer);
+        dmSettingsApplyTimer = setTimeout(function () {
+            if (video) rebuildAt(video.currentTime);
+        }, delay == null ? 80 : delay);
+    }
+    function settingsDifferFromDefault() {
+        return !dmSettings.showScroll || !dmSettings.showTop || !dmSettings.showBottom || !dmSettings.showAdvanced ||
+            dmSettings.opacity !== 100 || dmSettings.fontSize !== 100 || dmSettings.speed !== 100 ||
+            parseBlockedWords(dmSettings.blockedWords).length > 0 || !dmSettings.blockAdvanced || !dmSettings.blockNormal;
+    }
+    function updateSettingsButtonState() {
+        if (settingsBtn) settingsBtn.classList.toggle('has-custom', settingsDifferFromDefault());
+    }
+    function notifyDanmakuSettingsChanged(rebuildDelay) {
+        dmBlockedWords = parseBlockedWords(dmSettings.blockedWords);
+        saveDanmakuSettings();
+        applyDanmakuLayerSettings();
+        updateSettingsButtonState();
+        if (rebuildDelay !== false) scheduleDanmakuRebuild(typeof rebuildDelay === 'number' ? rebuildDelay : 80);
+    }
+    applyDanmakuLayerSettings();
+    updateSettingsButtonState();
+
     /* Video-time driven engine: positions are a pure function of
        video.currentTime, so pause / seek / toggle stay perfectly in sync. */
     const active = new Map();      // id -> {el, mode, start, speed, width, hold}
@@ -623,10 +808,11 @@
     let lastUpdateT = -1;
 
     function fontSizePx(size) {
-        return size === 's' ? 17 : (size === 'l' ? 28 : 22);
+        const base = size === 's' ? 17 : (size === 'l' ? 28 : 22);
+        return base * fontScale();
     }
     function scrollSpeed(W) {
-        return Math.max(110, W / 8);   // crossing the player takes ~8s
+        return Math.max(110, W / 8) * speedFactor();   // crossing the player takes ~8s at 100%
     }
     function lowerBound(T) {
         let lo = 0, hi = danmakuList.length;
@@ -657,7 +843,8 @@
     }
 
     function pickScrollLane(start, width, W) {
-        const lanes = Math.max(2, Math.floor(layer.clientHeight / SCROLL_LANE_H));
+        const laneH = SCROLL_LANE_H * fontScale();
+        const lanes = Math.max(2, Math.floor(layer.clientHeight / laneH));
         const speed = scrollSpeed(W);
         for (let i = 0; i < lanes; i++) {
             const last = scrollLaneLast[i];
@@ -669,15 +856,15 @@
         scrollLaneLast[lane] = { start: start, width: width };
         return lane;
     }
-    function pickFixedLine(mode, start) {
+    function pickFixedLine(mode, start, hold) {
         const arr = mode === 'top' ? topLineBusy : bottomLineBusy;
-        const lines = Math.max(2, Math.floor(layer.clientHeight * 0.45 / FIXED_LANE_H));
+        const lines = Math.max(2, Math.floor(layer.clientHeight * 0.45 / (FIXED_LANE_H * fontScale())));
         for (let i = 0; i < lines; i++) {
-            if (!arr[i] || arr[i] <= start) { arr[i] = start + FIXED_HOLD; return i; }
+            if (!arr[i] || arr[i] <= start) { arr[i] = start + hold; return i; }
         }
         let best = 0;
         for (let i = 1; i < lines; i++) if (arr[i] < arr[best]) best = i;
-        arr[best] = start + FIXED_HOLD;
+        arr[best] = start + hold;
         return best;
     }
 
@@ -772,6 +959,7 @@
     }
 
     function spawn(item, T) {
+        if (!isItemVisible(item)) return;
         if (item.kind === 'advanced') { spawnAdvanced(item, T); return; }
         if (item.kind === 'bas') { spawnBas(item, T); return; }
         if (active.has(item.id)) return;       // idempotent: duplicates are impossible
@@ -790,21 +978,23 @@
             const speed = scrollSpeed(W);
             if ((T - start) * speed >= W + width) { el.remove(); return; }  // already gone
             const lane = pickScrollLane(start, width, W);
-            el.style.top = (lane * SCROLL_LANE_H + 8) + 'px';
+            el.style.top = (lane * SCROLL_LANE_H * fontScale() + 8) + 'px';
             el.style.transform = 'translateX(' + Math.round(W - (T - start) * speed) + 'px)';
             active.set(item.id, { el: el, mode: 'scroll', start: start, speed: speed, width: width, hold: 0 });
         } else {
-            if (T >= start + FIXED_HOLD) return;   // fixed bullet already expired
+            const hold = FIXED_HOLD / speedFactor();
+            if (T >= start + hold) return;   // fixed bullet already expired
             const el = document.createElement('span');
             el.className = 'danmaku-item danmaku-fixed';
             el.textContent = item.content;
             el.style.color = item.color || '#ffffff';
             el.style.fontSize = fontSizePx(item.size) + 'px';
-            const line = pickFixedLine(mode, start);
-            if (mode === 'top') el.style.top = (line * FIXED_LANE_H + 6) + 'px';
-            else el.style.bottom = (line * FIXED_LANE_H + 50) + 'px';
+            const fixedH = FIXED_LANE_H * fontScale();
+            const line = pickFixedLine(mode, start, hold);
+            if (mode === 'top') el.style.top = (line * fixedH + 6) + 'px';
+            else el.style.bottom = (line * fixedH + 50) + 'px';
             layer.appendChild(el);
-            active.set(item.id, { el: el, mode: mode, start: start, speed: 0, width: 0, hold: FIXED_HOLD });
+            active.set(item.id, { el: el, mode: mode, start: start, speed: 0, width: 0, hold: hold });
         }
     }
 
@@ -835,7 +1025,7 @@
         clearActive();
         const W = layer.clientWidth;
         if (W <= 0) { lastRenderT = T; lastUpdateT = -1; return; }
-        let longest = FIXED_HOLD;
+        let longest = FIXED_HOLD / speedFactor();
         danmakuList.forEach(function (item) {
             if (item.kind === 'advanced' && item.effect) {
                 longest = Math.max(longest, Number(item.effect.duration) || 0);
@@ -908,7 +1098,7 @@
     dmToggle.addEventListener('click', function () {
         danmakuOn = !danmakuOn;
         /* hide without deleting: re-enabling keeps every bullet at its exact position */
-        layer.style.visibility = danmakuOn ? 'visible' : 'hidden';
+        layer.classList.toggle('is-hidden', !danmakuOn);
         syncDanmakuToggle();
     });
 
@@ -934,6 +1124,157 @@
     if (dmSize) dmSize.addEventListener('change', syncSizeSelect);
     syncModeSelect();
     syncSizeSelect();
+
+    /* ---------------- danmaku settings popover ---------------- */
+    const settingChecks = [
+        ['dmSetScroll', 'showScroll'], ['dmSetTop', 'showTop'], ['dmSetBottom', 'showBottom'], ['dmSetAdvanced', 'showAdvanced'],
+        ['dmBlockAdvanced', 'blockAdvanced'], ['dmBlockNormal', 'blockNormal']
+    ];
+    const settingRanges = [
+        { range: 'dmSetOpacity', number: 'dmSetOpacityValue', key: 'opacity', min: 0, max: 100 },
+        { range: 'dmSetFontSize', number: 'dmSetFontSizeValue', key: 'fontSize', min: 50, max: 200 },
+        { range: 'dmSetSpeed', number: 'dmSetSpeedValue', key: 'speed', min: 25, max: 300 }
+    ];
+    function syncSettingsForm() {
+        settingChecks.forEach(function (pair) {
+            const el = document.getElementById(pair[0]);
+            if (el) el.checked = !!dmSettings[pair[1]];
+        });
+        settingRanges.forEach(function (cfg) {
+            const range = document.getElementById(cfg.range);
+            const number = document.getElementById(cfg.number);
+            if (range) range.value = String(dmSettings[cfg.key]);
+            if (number) number.value = String(dmSettings[cfg.key]);
+        });
+        if (blockedWordsInput) blockedWordsInput.value = dmSettings.blockedWords;
+    }
+    settingChecks.forEach(function (pair) {
+        const el = document.getElementById(pair[0]);
+        if (!el) return;
+        el.addEventListener('change', function () {
+            dmSettings[pair[1]] = el.checked;
+            notifyDanmakuSettingsChanged();
+        });
+    });
+    settingRanges.forEach(function (cfg) {
+        const range = document.getElementById(cfg.range);
+        const number = document.getElementById(cfg.number);
+        if (!range || !number) return;
+        range.addEventListener('input', function () {
+            dmSettings[cfg.key] = dmSettingNumber(range.value, cfg.min, cfg.max, DM_SETTINGS_DEFAULT[cfg.key]);
+            number.value = String(dmSettings[cfg.key]);
+            notifyDanmakuSettingsChanged();
+        });
+        number.addEventListener('change', function () {
+            if (String(number.value).trim() === '') {
+                number.value = String(dmSettings[cfg.key]);
+                return;
+            }
+            const value = dmSettingNumber(number.value, cfg.min, cfg.max, DM_SETTINGS_DEFAULT[cfg.key]);
+            dmSettings[cfg.key] = value;
+            range.value = String(value);
+            number.value = String(value);
+            notifyDanmakuSettingsChanged();
+        });
+        number.addEventListener('keydown', function (event) {
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                number.blur();
+            }
+        });
+    });
+    let blockedWordsTimer = 0;
+    if (blockedWordsInput) {
+        blockedWordsInput.addEventListener('input', function () {
+            dmSettings.blockedWords = blockedWordsInput.value.slice(0, 2000);
+            saveDanmakuSettings();
+            updateSettingsButtonState();
+            clearTimeout(blockedWordsTimer);
+            blockedWordsTimer = setTimeout(function () { notifyDanmakuSettingsChanged(0); }, 140);
+        });
+    }
+    if (settingsResetBtn) {
+        settingsResetBtn.addEventListener('click', function () {
+            dmSettings = normalizeDanmakuSettings({});
+            syncSettingsForm();
+            notifyDanmakuSettingsChanged(0);
+        });
+    }
+
+    let settingsOpen = false;
+    function positionSettingsPanel() {
+        if (!settingsPanel || settingsPanel.hidden || !settingsBtn) return;
+        const margin = 12;
+        if (window.matchMedia && window.matchMedia('(min-width: 1001px)').matches) {
+            const side = document.getElementById('danmakuSide');
+            const header = document.querySelector('.site-header');
+            const width = Math.min(380, window.innerWidth - margin * 2);
+            const sideLeft = side ? side.getBoundingClientRect().left : (window.innerWidth - width - margin);
+            const left = Math.min(Math.max(margin, sideLeft), window.innerWidth - width - margin);
+            const top = Math.max(margin, (header ? header.getBoundingClientRect().bottom : 92) + 12);
+            settingsPanel.style.width = width + 'px';
+            settingsPanel.style.left = left + 'px';
+            settingsPanel.style.top = top + 'px';
+            settingsPanel.style.maxHeight = Math.max(200, window.innerHeight - top - margin) + 'px';
+            return;
+        }
+        const r = settingsBtn.getBoundingClientRect();
+        const width = Math.min(380, window.innerWidth - margin * 2);
+        const left = Math.min(Math.max(margin, r.left), window.innerWidth - width - margin);
+        const top = r.bottom + 10;
+        settingsPanel.style.width = width + 'px';
+        settingsPanel.style.left = Math.max(margin, left) + 'px';
+        settingsPanel.style.top = top + 'px';
+        settingsPanel.style.maxHeight = Math.max(200, window.innerHeight - top - margin) + 'px';
+    }
+    function openSettingsPanel() {
+        if (!settingsPanel) return;
+        settingsPanel.hidden = false;
+        settingsOpen = true;
+        if (settingsBtn) {
+            settingsBtn.classList.add('active');
+            settingsBtn.setAttribute('aria-expanded', 'true');
+        }
+        positionSettingsPanel();
+    }
+    function closeSettingsPanel(restoreFocus) {
+        if (!settingsPanel || settingsPanel.hidden) return;
+        settingsPanel.hidden = true;
+        settingsOpen = false;
+        if (settingsBtn) {
+            settingsBtn.classList.remove('active');
+            settingsBtn.setAttribute('aria-expanded', 'false');
+            if (restoreFocus) settingsBtn.focus({ preventScroll: true });
+        }
+    }
+    if (settingsBtn && settingsPanel) {
+        settingsBtn.addEventListener('click', function () {
+            if (settingsPanel.hidden) openSettingsPanel(); else closeSettingsPanel(false);
+        });
+    }
+    if (settingsCloseBtn) settingsCloseBtn.addEventListener('click', function () { closeSettingsPanel(true); });
+    if (settingsOpenStudioBtn) {
+        settingsOpenStudioBtn.addEventListener('click', function () {
+            closeSettingsPanel(false);
+            const advancedTab = document.getElementById('dmSideTabAdvanced');
+            if (advancedTab) advancedTab.click();
+        });
+    }
+    document.addEventListener('click', function (event) {
+        if (!settingsPanel || settingsPanel.hidden) return;
+        const target = event.target;
+        if (settingsPanel.contains(target) || (settingsBtn && settingsBtn.contains(target))) return;
+        closeSettingsPanel(false);
+    });
+    document.addEventListener('keydown', function (event) {
+        if (event.key !== 'Escape' || !settingsPanel || settingsPanel.hidden) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        closeSettingsPanel(true);
+    });
+    window.addEventListener('resize', function () { if (settingsOpen) positionSettingsPanel(); });
+    document.addEventListener('scroll', function () { if (settingsOpen) positionSettingsPanel(); }, true);
+    syncSettingsForm();
 
     document.getElementById('danmakuColors').addEventListener('click', function (e) {
         const btn = e.target.closest('.danmaku-color');

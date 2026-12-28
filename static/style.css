@@ -880,6 +880,7 @@ body.profile-modal-open { overflow: hidden; }
     overflow: hidden;
     pointer-events: none;
 }
+.danmaku-layer.is-hidden { opacity: 0 !important; }
 .dm-preview-layer { z-index: 4; }
 .dm-preview-layer[hidden] { display: none !important; }
 .dm-preview-live { pointer-events: none; }
@@ -916,6 +917,94 @@ body.profile-modal-open { overflow: hidden; }
     border-radius: var(--radius);
 }
 .danmaku-bar input[type="text"] { flex: 1 1 170px; min-width: 140px; }
+.dm-settings-wrap { position: relative; flex: 0 0 auto; }
+.dm-settings-popover {
+    position: fixed;
+    z-index: 90;
+    width: min(380px, calc(100vw - 24px));
+    max-height: calc(100vh - 24px);
+    overflow-y: auto;
+    padding: 12px 14px;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--panel);
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
+    color: var(--text);
+}
+.dm-settings-popover[hidden] { display: none !important; }
+.dm-settings-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+.dm-settings-head strong { font-size: 14px; }
+.dm-settings-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 21px;
+    line-height: 1;
+    cursor: pointer;
+}
+.dm-settings-close:hover { background: var(--panel-2); color: var(--text); }
+.dm-settings-section { min-width: 0; margin: 0 0 10px; padding: 8px 10px 10px; border: 1px solid var(--border); border-radius: 11px; }
+.dm-settings-section legend { padding: 0 5px; color: var(--muted); font-size: 11.5px; font-weight: 700; }
+.dm-settings-section legend label { margin: 0; color: inherit; font-size: inherit; }
+.dm-settings-checks { display: flex; flex-wrap: wrap; align-items: center; gap: 7px 14px; }
+.dm-settings-checks .dm-check { font-size: 12.5px !important; }
+.dm-setting-row { display: grid; grid-template-columns: 86px minmax(0, 1fr); align-items: center; gap: 8px; margin: 4px 0 8px; }
+.dm-setting-row > label { margin: 0; color: var(--text); font-size: 12px; }
+.dm-setting-inputs { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.dm-setting-inputs input[type="range"] { flex: 1 1 auto; min-width: 0; margin: 0; accent-color: var(--accent); }
+.dm-setting-number { display: inline-flex; align-items: center; gap: 2px; flex: 0 0 auto; color: var(--muted); font-size: 11px; }
+.dm-settings-popover .dm-setting-number input {
+    width: 52px;
+    min-height: 28px;
+    padding: 3px 5px;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    background: var(--panel-2);
+    color: var(--text);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+    appearance: textfield;
+    -moz-appearance: textfield;
+}
+.dm-setting-number input::-webkit-outer-spin-button,
+.dm-setting-number input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.dm-settings-hint { margin: 6px 0 0; color: var(--muted); font-size: 10.5px; line-height: 1.55; }
+#dmBlockedWords {
+    display: block;
+    width: 100%;
+    min-height: 58px;
+    padding: 7px 9px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--panel-2);
+    color: var(--text);
+    font-size: 12.5px;
+    resize: vertical;
+}
+.dm-settings-scope { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 7px; color: var(--muted); font-size: 11px; }
+.dm-settings-scope .dm-check { font-size: 12px !important; }
+.dm-settings-note { margin: 2px 2px 10px; color: var(--muted); font-size: 11px; line-height: 1.5; }
+.dm-settings-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding-top: 2px; }
+.dm-settings-editor { display: inline-flex; align-items: center; gap: 6px; }
+.dm-settings-editor .ui-icon { width: 15px; height: 15px; }
+#danmakuSettingsBtn.has-custom::before {
+    content: "";
+    position: absolute;
+    top: 5px;
+    right: 5px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+}
 .ui-sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
 .ui-icon { display: block; flex: 0 0 auto; width: 20px; height: 20px; overflow: visible; }
 

@@ -5,7 +5,6 @@
     if (!studio) return;
 
     var $ = function (id) { return document.getElementById(id); };
-    var openBtn = $('openDanmakuStudio');
     var stage = $('dmStudioStage');
     var stageItem = $('dmStudioItem');
     var keyframeList = $('dmKeyframeList');
@@ -236,10 +235,6 @@
         });
         if (sideListPanel) sideListPanel.hidden = advanced;
         studio.hidden = !advanced;
-        if (openBtn) {
-            openBtn.classList.toggle('active', advanced);
-            openBtn.setAttribute('aria-expanded', advanced ? 'true' : 'false');
-        }
         var sideBody = sidePanel ? sidePanel.querySelector('.danmaku-side-body') : null;
         if (sideBody) sideBody.scrollTop = 0;
         syncEditStageVisibility();
@@ -881,7 +876,6 @@
             sideTabList.focus({ preventScroll: true });
         }
     }
-    openBtn.addEventListener('click', function () { enterAdvanced(openBtn); });
     if (sideTabList) sideTabList.addEventListener('click', function () { exitAdvanced(false, false); });
     if (sideTabAdvanced) sideTabAdvanced.addEventListener('click', function () { enterAdvanced(sideTabList); });
     studio.querySelectorAll('[data-dm-studio-close]').forEach(function (el) {

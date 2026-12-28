@@ -49,11 +49,12 @@
     var basFileInput = $('dmBasFile');
     var statusEl = $('dmStudioStatus');
     var sendBtn = $('dmStudioSend');
-    var closeBtn = studio.querySelector('.dm-studio-close');
     var sidePanel = $('danmakuSide');
     var sideTabs = Array.prototype.slice.call(document.querySelectorAll('[data-dm-side-tab]'));
     var sideTabList = $('dmSideTabList');
     var sideTabAdvanced = $('dmSideTabAdvanced');
+    var sideTabInk = sidePanel ? sidePanel.querySelector('.danmaku-side-tabs .dm-tab-ink') : null;
+    var studioTabInk = studio.querySelector('.dm-studio-tabs .dm-tab-ink');
     var sideListPanel = $('dmSideList');
     var sideListItems = $('dmSideListItems');
     var sideListEmpty = $('dmSideListEmpty');
@@ -402,6 +403,24 @@
             sideListItems.appendChild(li);
         });
         if (scroller) scroller.scrollTop = scrollTop;
+        // The count badge changes the list tab's width; keep its sliding
+        // underline aligned after every list refresh (send/delete/login).
+        syncSideTabInk();
+    }
+    function placeTabInk(ink, tab) {
+        if (!ink || !tab) return;
+        ink.style.width = tab.offsetWidth + 'px';
+        ink.style.transform = 'translate3d(' + tab.offsetLeft + 'px, 0, 0)';
+    }
+    function syncSideTabInk() {
+        placeTabInk(sideTabInk, sideTabs.filter(function (tab) { return tab.classList.contains('active'); })[0]);
+    }
+    function syncStudioTabInk() {
+        placeTabInk(studioTabInk, tabs.filter(function (tab) { return tab.classList.contains('active'); })[0]);
+    }
+    function syncTabInks() {
+        syncSideTabInk();
+        syncStudioTabInk();
     }
     function updateSideTabState(mode) {
         var advanced = mode === 'advanced';
@@ -411,6 +430,7 @@
             tab.setAttribute('aria-selected', on ? 'true' : 'false');
             tab.tabIndex = on ? 0 : -1;
         });
+        syncSideTabInk();
         if (sideListPanel) sideListPanel.hidden = advanced;
         studio.hidden = !advanced;
         var sideBody = sidePanel ? sidePanel.querySelector('.danmaku-side-body') : null;
@@ -987,6 +1007,7 @@
             tab.setAttribute('aria-selected', on ? 'true' : 'false');
             tab.tabIndex = on ? 0 : -1;
         });
+        syncStudioTabInk();
         visualPanel.hidden = activeTab !== 'visual';
         basPanel.hidden = activeTab !== 'bas';
         if (activeTab === 'visual') editPreviewSuppressed = false;
@@ -1034,7 +1055,8 @@
         syncKeyframeControls();
         syncBaseLabels();
         renderStudioPreview();
-        if (closeBtn) closeBtn.focus({ preventScroll: true });
+        var activeStudioTab = tabs.filter(function (tab) { return tab.dataset.dmTab === activeTab; })[0];
+        if (activeStudioTab) activeStudioTab.focus({ preventScroll: true });
         if (sidePanel && window.matchMedia && window.matchMedia('(max-width: 1000px)').matches) {
             var header = document.querySelector('.site-header');
             var headerHeight = header ? header.getBoundingClientRect().height : 0;
@@ -1058,9 +1080,6 @@
     }
     if (sideTabList) sideTabList.addEventListener('click', function () { exitAdvanced(false, false); });
     if (sideTabAdvanced) sideTabAdvanced.addEventListener('click', function () { enterAdvanced(sideTabList); });
-    studio.querySelectorAll('[data-dm-studio-close]').forEach(function (el) {
-        el.addEventListener('click', function () { exitAdvanced(true, false); });
-    });
     document.addEventListener('danmaku:updated', renderDanmakuList);
     document.addEventListener('auth:login', function () {
         pendingDeleteId = null;
@@ -1157,15 +1176,20 @@
 
     initDraft();
     updateSideTabState('list');
+    syncStudioTabInk();
     renderDanmakuList();
     syncDanmakuSideHeight();
     if (playerWrap && typeof ResizeObserver !== 'undefined') {
         new ResizeObserver(function () {
             syncDanmakuSideHeight();
+            syncTabInks();
             if (!studio.hidden && activeTab === 'visual' && !previewing && !editPreviewSuppressed) {
                 renderStudioPreview();
             }
         }).observe(playerWrap);
     }
-    window.addEventListener('resize', syncDanmakuSideHeight);
+    window.addEventListener('resize', function () {
+        syncDanmakuSideHeight();
+        syncTabInks();
+    });
 })();

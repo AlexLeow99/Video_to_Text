@@ -2,11 +2,11 @@
 <div class="dm-studio dm-studio-side" id="danmakuStudio" role="tabpanel" aria-labelledby="dmSideTabAdvanced" hidden>
     <section class="dm-studio-card" aria-label="{{T "studio.title"}}" tabindex="-1">
         <div class="dm-studio-tabbar">
-            <div class="dm-studio-tabs" role="tablist" aria-label="{{T "studio.tabs_aria"}}">
-                <button class="dm-studio-tab active" id="dmTabVisual" type="button" role="tab" aria-selected="true" aria-controls="dmPanelVisual" data-dm-tab="visual">{{T "studio.visual_tab"}}</button>
-                <button class="dm-studio-tab" id="dmTabBas" type="button" role="tab" aria-selected="false" aria-controls="dmPanelBas" data-dm-tab="bas">{{T "studio.bas_tab"}}</button>
-            </div>
-            <button class="dm-studio-close" type="button" data-dm-studio-close aria-label="{{T "danmaku_side.back_to_list"}}" title="{{T "danmaku_side.back_to_list"}}">&times;</button>
+        <div class="dm-studio-tabs" role="tablist" aria-label="{{T "studio.tabs_aria"}}">
+            <button class="dm-studio-tab active" id="dmTabVisual" type="button" role="tab" aria-selected="true" aria-controls="dmPanelVisual" data-dm-tab="visual">{{T "studio.visual_tab"}}</button>
+            <button class="dm-studio-tab" id="dmTabBas" type="button" role="tab" aria-selected="false" aria-controls="dmPanelBas" data-dm-tab="bas">{{T "studio.bas_tab"}}</button>
+            <span class="dm-tab-ink" aria-hidden="true"></span>
+        </div>
         </div>
         <div class="dm-studio-panel" id="dmPanelVisual" role="tabpanel" aria-labelledby="dmTabVisual">
             <div class="dm-studio-layout">
@@ -646,6 +646,7 @@
                         {{T "danmaku_side.list_tab"}}<span class="danmaku-side-count" id="dmSideListCount">0</span>
                     </button>
                     <button class="danmaku-side-tab" id="dmSideTabAdvanced" type="button" role="tab" aria-selected="false" aria-controls="danmakuStudio" data-dm-side-tab="advanced" tabindex="-1">{{T "danmaku_side.advanced_tab"}}</button>
+                    <span class="dm-tab-ink" aria-hidden="true"></span>
                 </div>
             </div>
             <div class="danmaku-side-body">

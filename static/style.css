@@ -20,6 +20,13 @@
     --yellow: #ffd166;
     --red: #ff6b6b;
     --radius: 12px;
+    /* Quick, springy motion: Apple-like ease-out but snappier. */
+    --motion-quick: 140ms;
+    --motion-base: 180ms;
+    --motion-tab: 230ms;
+    --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+    --ease-pop: cubic-bezier(0.32, 1.18, 0.46, 1);
+    --ease-tab: cubic-bezier(0.28, 1.08, 0.36, 1);
 }
 
 /* light theme - toggled by the header button (data-theme on <html>) */
@@ -164,11 +171,12 @@ img { max-width: 100%; }
     font-weight: 600;
     font-size: 14px;
     cursor: pointer;
-    transition: background 0.15s ease, opacity 0.15s ease;
+    transition: background 0.15s ease, opacity 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.14s var(--ease-out);
     color: var(--text);
     background: var(--panel-2);
 }
 .btn:hover { opacity: 0.9; color: var(--text); }
+.btn:active:not(:disabled) { transform: scale(0.965); }
 .btn.primary { background: var(--accent); color: var(--on-accent); }
 .btn.primary:hover { background: var(--accent-strong); }
 .btn.soft {
@@ -219,6 +227,7 @@ img { max-width: 100%; }
     object-fit: cover;
     border: 2px solid transparent;
     background: var(--panel-2);
+    transition: border-color 0.16s ease, transform 0.2s var(--ease-out), box-shadow 0.2s ease;
 }
 .avatar-trigger {
     display: flex;
@@ -229,7 +238,10 @@ img { max-width: 100%; }
     border-radius: 50%;
     background: none;
     cursor: pointer;
+    transition: transform 0.15s var(--ease-out);
 }
+.avatar-trigger:hover .avatar { transform: scale(1.045); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent); }
+.avatar-trigger:active { transform: scale(0.95); }
 .avatar-trigger:hover .avatar,
 .avatar-trigger[aria-expanded="true"] .avatar { border-color: var(--accent-ink); }
 .avatar-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
@@ -296,8 +308,6 @@ img { max-width: 100%; }
     overflow-x: hidden;
     overflow-y: auto;
     overscroll-behavior: contain;
-    scrollbar-width: thin;
-    scrollbar-color: var(--border) transparent;
     box-shadow: 0 22px 60px rgba(0, 0, 0, 0.55);
 }
 .account-popover::before { display: none; }
@@ -1389,8 +1399,10 @@ body.profile-modal-open { overflow: hidden; }
     font-size: 21px;
     line-height: 1;
     cursor: pointer;
+    transition: background 0.14s ease, color 0.14s ease, transform 0.14s var(--ease-out);
 }
 .dm-settings-close:hover { background: var(--panel-2); color: var(--text); }
+.dm-settings-close:active { transform: scale(0.9); }
 .dm-settings-section { min-width: 0; margin: 0 0 7px; padding: 6px 9px 7px; border: 1px solid var(--border); border-radius: 10px; }
 .dm-settings-section legend { padding: 0 4px; color: var(--muted); font-size: 11px; font-weight: 700; }
 .dm-settings-section legend label { margin: 0; color: inherit; font-size: inherit; }
@@ -1500,6 +1512,12 @@ body.profile-modal-open { overflow: hidden; }
     cursor: pointer;
     transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
 }
+/* Keep the select/color wrappers free of transforms: a transformed ancestor
+   would form a stacking context and push their open popup behind the video bar. */
+.dm-icon-btn { transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease, transform 0.14s var(--ease-out); }
+.dm-icon-btn:active { transform: scale(0.93); }
+.dm-select-btn svg, .dm-custom-color-btn svg { transition: transform 0.14s var(--ease-out); }
+.dm-select-btn:active svg, .dm-custom-color-btn:active svg { transform: scale(0.86); }
 .dm-icon-btn:hover,
 .dm-icon-select:hover,
 .dm-custom-color:hover {
@@ -2180,9 +2198,10 @@ a.tag-chip:hover { border-color: var(--accent-ink); color: var(--accent-ink); te
     color: var(--text);
     font-size: 16px;
     cursor: pointer;
-    transition: border-color 0.15s ease;
+    transition: border-color 0.15s ease, color 0.15s ease, transform 0.14s var(--ease-out);
 }
 .icon-btn:hover { border-color: var(--accent-ink); color: var(--accent-ink); }
+.icon-btn:active { transform: scale(0.93); }
 .icon-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .icon-btn svg { display: block; width: 19px; height: 19px; }
 .theme-icon-moon { display: none !important; }
@@ -2206,9 +2225,10 @@ a.tag-chip:hover { border-color: var(--accent-ink); color: var(--accent-ink); te
     font-size: 13px;
     font-weight: 500;
     cursor: pointer;
-    transition: border-color 0.15s ease;
+    transition: border-color 0.15s ease, transform 0.14s var(--ease-out);
 }
 .lang-trigger:hover, .lang-menu:focus-within .lang-trigger { border-color: var(--accent-ink); }
+.lang-trigger:active { transform: scale(0.965); }
 .lang-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .lang-trigger .lang-caret { width: 14px; height: 14px; color: var(--muted); transition: transform 0.15s ease; }
 .lang-menu:hover .lang-caret, .lang-menu:focus-within .lang-caret { transform: rotate(180deg); }
@@ -2558,7 +2578,7 @@ a.tag-chip:hover { border-color: var(--accent-ink); color: var(--accent-ink); te
     border-bottom: 1px solid var(--border);
     background: color-mix(in srgb, var(--panel-2) 55%, var(--panel));
 }
-.danmaku-side-tabs { display: flex; align-items: stretch; gap: 2px; padding: 6px 8px 0; overflow-x: auto; }
+.danmaku-side-tabs { position: relative; display: flex; align-items: stretch; gap: 2px; padding: 6px 8px 0; overflow-x: auto; }
 .danmaku-side-tab {
     display: inline-flex;
     flex: 0 0 auto;
@@ -2575,9 +2595,11 @@ a.tag-chip:hover { border-color: var(--accent-ink); color: var(--accent-ink); te
     font-weight: 700;
     white-space: nowrap;
     cursor: pointer;
+    transition: color 0.15s ease, transform 0.14s var(--ease-out);
 }
 .danmaku-side-tab:hover { color: var(--text); }
-.danmaku-side-tab.active { border-bottom-color: var(--accent-ink); color: var(--text); }
+.danmaku-side-tab:active { transform: scale(0.97); }
+.danmaku-side-tab.active { color: var(--text); }
 .danmaku-side-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .danmaku-side-count {
     display: inline-flex;
@@ -2707,31 +2729,11 @@ a.tag-chip:hover { border-color: var(--accent-ink); color: var(--accent-ink); te
 .dm-studio-tabbar {
     display: flex;
     align-items: center;
-    justify-content: space-between;
     gap: 8px;
     padding: 4px 7px 0 12px;
     border-bottom: 1px solid var(--border);
 }
-.dm-studio-close {
-    display: inline-flex;
-    flex: 0 0 auto;
-    align-items: center;
-    justify-content: center;
-    width: 28px;
-    height: 28px;
-    padding: 0;
-    border: 0;
-    border-radius: 50%;
-    background: none;
-    color: var(--muted);
-    font-size: 22px;
-    line-height: 1;
-    margin-bottom: 4px;
-    cursor: pointer;
-}
-.dm-studio-close:hover { background: var(--panel-2); color: var(--text); }
-.dm-studio-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.dm-studio-tabs { display: flex; flex: 1 1 auto; gap: 4px; padding: 0; border-bottom: 0; }
+.dm-studio-tabs { position: relative; display: flex; flex: 1 1 auto; gap: 4px; padding: 0; border-bottom: 0; }
 .dm-studio-tab {
     padding: 8px 10px;
     border: 0;
@@ -2743,10 +2745,25 @@ a.tag-chip:hover { border-color: var(--accent-ink); color: var(--accent-ink); te
     font-size: 12.5px;
     font-weight: 600;
     cursor: pointer;
+    transition: color 0.15s ease, transform 0.14s var(--ease-out);
 }
 .dm-studio-tab:hover { color: var(--text); }
-.dm-studio-tab.active { border-bottom-color: var(--accent-ink); color: var(--accent-ink); }
+.dm-studio-tab:active { transform: scale(0.97); }
+.dm-studio-tab.active { color: var(--accent-ink); }
 .dm-studio-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.dm-tab-ink {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    z-index: 2;
+    width: 0;
+    height: 2px;
+    border-radius: 999px;
+    background: var(--accent-ink);
+    pointer-events: none;
+    transform: translate3d(0, 0, 0);
+    transition: transform var(--motion-tab) var(--ease-tab), width var(--motion-tab) var(--ease-tab);
+}
 .dm-studio-panel { padding: 12px 15px 4px; }
 .dm-studio-layout { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(350px, 0.95fr); gap: 20px; align-items: start; }
 .dm-studio-side .dm-studio-layout { grid-template-columns: 1fr; gap: 14px; }
@@ -3031,4 +3048,137 @@ a.tag-chip:hover { border-color: var(--accent-ink); color: var(--accent-ink); te
     .account-popover .account-segment-btn { min-width: 50px; padding: 4px 8px; font-size: 11.5px; }
     .account-setting-row { gap: 8px; }
     .account-links { padding-top: 6px; }
+}
+
+/* ============================================================
+   Polished scrollbars + quick spring motion
+   ============================================================ */
+/* Slim, arrow-free scrollbars that blend into the dark/light panels. */
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+    min-height: 32px;
+    border: 2px solid transparent;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--muted) 42%, transparent);
+    background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover {
+    background: color-mix(in srgb, var(--accent) 58%, var(--muted));
+    background-clip: padding-box;
+}
+::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+::-webkit-scrollbar-corner { background: transparent; }
+@supports (scrollbar-width: thin) and (not selector(::-webkit-scrollbar)) {
+    * { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--muted) 42%, transparent) transparent; }
+}
+
+@keyframes m-pop-in {
+    from { opacity: 0; transform: translate3d(0, 6px, 0) scale(0.965); }
+    to { opacity: 1; transform: none; }
+}
+@keyframes m-pop-down {
+    from { opacity: 0; transform: translate3d(0, -5px, 0) scale(0.97); }
+    to { opacity: 1; transform: none; }
+}
+@keyframes m-pane-in {
+    from { opacity: 0; transform: translate3d(0, 6px, 0); }
+    to { opacity: 1; transform: none; }
+}
+@keyframes m-slide-left {
+    from { opacity: 0; transform: translate3d(-12px, 0, 0); }
+    to { opacity: 1; transform: none; }
+}
+@keyframes m-slide-right {
+    from { opacity: 0; transform: translate3d(12px, 0, 0); }
+    to { opacity: 1; transform: none; }
+}
+@keyframes m-fade-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+@keyframes m-dialog-in {
+    from { opacity: 0; transform: translate3d(0, 8px, 0) scale(0.965); }
+    to { opacity: 1; transform: none; }
+}
+@keyframes m-toast-in {
+    from { opacity: 0; transform: translate3d(0, -8px, 0) scale(0.97); }
+    to { opacity: 1; transform: none; }
+}
+
+/* Popovers and menus: ~140-190ms, slight spring overshoot, never slow. */
+.dropdown { animation: m-pop-down 170ms var(--ease-pop); transform-origin: top right; }
+.account-popover { animation-duration: var(--motion-base); }
+.dm-settings-popover:not([hidden]) { animation: m-pop-in var(--motion-base) var(--ease-pop); transform-origin: bottom left; }
+.dm-color-popover:not([hidden]) { animation: m-pop-in var(--motion-base) var(--ease-pop); transform-origin: bottom center; }
+.dm-select-menu:not([hidden]) { animation: m-pop-in var(--motion-quick) var(--ease-pop); transform-origin: bottom right; }
+.vctl-menu:not([hidden]) { animation: m-pop-in var(--motion-quick) var(--ease-pop); transform-origin: bottom center; }
+.comment-settings-pop:not([hidden]) { animation: m-pop-down var(--motion-base) var(--ease-pop); transform-origin: top right; }
+.comment-menu:not([hidden]) { animation: m-pop-down var(--motion-quick) var(--ease-pop); transform-origin: top right; }
+.reply-form:not([hidden]) { animation: m-pane-in var(--motion-base) var(--ease-out); }
+.login-modal:not([hidden]) .login-modal-backdrop { animation: m-fade-in var(--motion-base) ease-out; }
+.login-modal:not([hidden]) .login-dialog { animation: m-dialog-in 210ms var(--ease-pop); }
+.toast {
+    animation: m-toast-in 170ms var(--ease-out);
+    transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+/* The danmaku list <-> advanced studio swap and inner tab swaps. */
+.danmaku-side, .danmaku-side-body { overflow-x: clip; }
+.dm-side-list:not([hidden]) { animation: m-slide-left var(--motion-tab) var(--ease-out); }
+.dm-studio:not([hidden]) { animation: m-slide-right var(--motion-tab) var(--ease-out); }
+.dm-studio-panel:not([hidden]) { animation: m-pane-in var(--motion-base) var(--ease-out); }
+
+/* Tactile press feedback on the controls people touch most. */
+.account-popover .account-segment-btn {
+    transition: background 0.18s var(--ease-out), color 0.18s ease, transform 0.13s var(--ease-out);
+}
+.account-popover .account-segment-btn:active { transform: scale(0.955); }
+.account-popover .account-accent-dot:active { transform: scale(0.94); }
+.account-popover .account-link,
+.account-popover .account-logout { transition: background 0.15s ease, color 0.15s ease, transform 0.13s var(--ease-out); }
+.account-popover .account-link:active,
+.account-popover .account-logout:active { transform: scale(0.985); }
+.dm-side-item { transition: background 0.14s ease; }
+.dm-side-item:active { background: color-mix(in srgb, var(--accent) 13%, transparent); }
+.dm-side-delete {
+    transition: color 0.15s ease, background 0.15s ease, transform 0.16s var(--ease-out);
+}
+.dm-side-delete:hover { transform: translateY(-50%) scale(1.08); }
+.dm-side-delete:active { transform: translateY(-50%) scale(0.93); }
+.dm-side-confirm-btn {
+    transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease, transform 0.13s var(--ease-out);
+}
+.dm-side-confirm-btn:active:not(:disabled) { transform: scale(0.95); }
+.dm-menu-item, .vctl-menu-item, .comment-menu-item { transition: background 0.12s ease, color 0.12s ease; }
+.dm-menu-item:active, .vctl-menu-item:active, .comment-menu-item:active { transform: scale(0.985); }
+.reaction-btn { transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease, transform 0.14s var(--ease-out); }
+.reaction-btn:active:not(:disabled) { transform: scale(0.95); }
+.comment-act { transition: color 0.12s ease, background 0.12s ease, transform 0.12s var(--ease-out); }
+.comment-act:active { transform: scale(0.94); }
+.comment-settings-btn { transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease, transform 0.13s var(--ease-out); }
+.comment-settings-btn:active { transform: scale(0.94); }
+.login-dialog-close { transition: background 0.14s ease, color 0.14s ease, transform 0.14s var(--ease-out); }
+.login-dialog-close:active { transform: scale(0.9); }
+
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        animation-delay: 0s !important;
+        scroll-behavior: auto !important;
+    }
+    /* Cancel only the newly added motion transitions; keep ordinary color and
+       tooltip transitions intact so reduced motion does not create a
+       transition on every element (or remove delayed tooltips). */
+    .btn, .icon-btn, .avatar, .avatar-trigger, .lang-trigger, .dm-icon-btn,
+    .dm-select-btn svg, .dm-custom-color-btn svg, .dm-side-item, .dm-side-delete,
+    .dm-side-confirm-btn, .dm-side-tab, .dm-studio-tab, .dm-tab-ink, .dm-menu-item,
+    .vctl-menu-item, .comment-menu-item, .reaction-btn, .comment-act,
+    .comment-settings-btn, .login-dialog-close, .dm-settings-close, .toast,
+    .video-controls, .danmaku-item,
+    .account-popover .account-segment-btn, .account-popover .account-accent-dot,
+    .account-popover .account-link, .account-popover .account-logout {
+        transition-duration: 0.01ms !important;
+    }
 }

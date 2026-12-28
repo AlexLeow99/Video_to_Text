@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"summavox/internal/store"
@@ -132,4 +133,59 @@ func (s *server) handleDanmaku(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, danmakuDTOFrom(*item))
+}
+
+// canDeleteDanmaku decides who may remove a particular bullet: its author, or
+// the owner of the video it belongs to.
+func canDeleteDanmaku(viewer string, record *store.Upload, item *store.Danmaku) bool {
+	if viewer == "" || record == nil || item == nil {
+		return false
+	}
+	if viewer == record.Username {
+		return true
+	}
+	return item.Username != "" && viewer == item.Username
+}
+
+// handleDanmakuDelete removes one danmaku from a video. A signed-in user may
+// delete their own danmaku; the video's owner may delete any danmaku on it.
+func (s *server) handleDanmakuDelete(w http.ResponseWriter, r *http.Request) {
+	user := sessionUser(r)
+	if user == "" {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Please log in first."})
+		return
+	}
+	filename := r.PathValue("filename")
+	record, ok := visibleUploadForAPI(w, r, filename)
+	if !ok {
+		return
+	}
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid danmaku id."})
+		return
+	}
+	item, err := store.DanmakuByID(filename, id)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Could not load danmaku."})
+		return
+	}
+	if item == nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "Danmaku not found."})
+		return
+	}
+	if !canDeleteDanmaku(user, record, item) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "You can only delete your own danmaku or danmaku on your videos."})
+		return
+	}
+	deleted, err := store.DeleteDanmaku(filename, id)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Could not delete danmaku."})
+		return
+	}
+	if !deleted {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "Danmaku not found."})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id})
 }

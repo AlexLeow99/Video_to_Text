@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"summavox/internal/store"
 )
 
 func validAdvancedEffectJSON() []byte {
@@ -111,5 +113,32 @@ then set title {
 	}
 	if _, err := validateBASSource("def text x { content = \"" + strings.Repeat("a", maxBASSourceBytes) + "\" }"); err == nil {
 		t.Error("oversized BAS should be rejected")
+	}
+}
+
+func TestCanDeleteDanmakuPermissions(t *testing.T) {
+	record := &store.Upload{Username: "creator"}
+	aliceItem := &store.Danmaku{Username: "alice"}
+	anonymousItem := &store.Danmaku{Username: ""}
+	cases := []struct {
+		name   string
+		viewer string
+		record *store.Upload
+		item   *store.Danmaku
+		want   bool
+	}{
+		{"video owner can delete anyone", "creator", record, aliceItem, true},
+		{"author can delete own", "alice", record, aliceItem, true},
+		{"other user cannot delete", "bob", record, aliceItem, false},
+		{"guest cannot delete", "", record, aliceItem, false},
+		{"legacy anonymous only owner", "alice", record, anonymousItem, false},
+		{"owner can delete anonymous", "creator", record, anonymousItem, true},
+		{"nil record", "alice", nil, aliceItem, false},
+		{"nil item", "alice", record, nil, false},
+	}
+	for _, tc := range cases {
+		if got := canDeleteDanmaku(tc.viewer, tc.record, tc.item); got != tc.want {
+			t.Errorf("%s: canDeleteDanmaku(%q) = %v, want %v", tc.name, tc.viewer, got, tc.want)
+		}
 	}
 }

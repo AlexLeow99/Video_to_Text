@@ -55,6 +55,7 @@ func New() http.Handler {
 	mux.HandleFunc("GET /api/status/{filename}", s.handleStatus)
 	mux.HandleFunc("GET /api/danmaku/{filename}", s.handleDanmaku)
 	mux.HandleFunc("POST /api/danmaku/{filename}", s.handleDanmaku)
+	mux.HandleFunc("DELETE /api/danmaku/{filename}/{id}", s.handleDanmakuDelete)
 	mux.HandleFunc("GET /api/comments/{filename}", s.handleComments)
 	mux.HandleFunc("POST /api/comments/{filename}", s.handleComments)
 	mux.HandleFunc("POST /api/comments/{filename}/{id}/delete", s.handleCommentDelete)

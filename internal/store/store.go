@@ -785,6 +785,42 @@ func InsertDanmaku(d *Danmaku) error {
 	return nil
 }
 
+// DanmakuByID returns one danmaku scoped to its video. A row belonging to a
+// different video is treated as not found so ids cannot be crossed between
+// uploads.
+func DanmakuByID(filename string, id int64) (*Danmaku, error) {
+	var d Danmaku
+	err := db.QueryRow(
+		`SELECT id, COALESCE(username,''), COALESCE(content,''), COALESCE(color,'#ffffff'),
+		 COALESCE(mode,'scroll'), COALESCE(size,'m'), COALESCE(time,0), COALESCE(created_at,''),
+		 COALESCE(kind,'normal'), COALESCE(effect,''), COALESCE(bas,'')
+		 FROM danmaku WHERE filename = ? AND id = ?`, filename, id).Scan(
+		&d.ID, &d.Username, &d.Content, &d.Color, &d.Mode, &d.Size, &d.Time,
+		&d.CreatedAt, &d.Kind, &d.Effect, &d.Bas)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	d.Filename = filename
+	return &d, nil
+}
+
+// DeleteDanmaku removes one danmaku scoped to its video and reports whether a
+// row was actually removed.
+func DeleteDanmaku(filename string, id int64) (bool, error) {
+	result, err := db.Exec(`DELETE FROM danmaku WHERE filename = ? AND id = ?`, filename, id)
+	if err != nil {
+		return false, err
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return n > 0, nil
+}
+
 // DeleteDanmakuFor removes all danmaku of a video.
 func DeleteDanmakuFor(filename string) {
 	_, _ = db.Exec(`DELETE FROM danmaku WHERE filename = ?`, filename)

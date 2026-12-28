@@ -639,7 +639,7 @@
 
     <aside class="watch-side">
         {{if not $processing}}
-        <section class="danmaku-side" id="danmakuSide" aria-label="{{T "danmaku_side.panel_aria"}}">
+        <section class="danmaku-side" id="danmakuSide" data-owner="{{.targets.Username}}" aria-label="{{T "danmaku_side.panel_aria"}}">
             <div class="danmaku-side-head">
                 <div class="danmaku-side-tabs" role="tablist" aria-label="{{T "danmaku_side.tabs_aria"}}">
                     <button class="danmaku-side-tab active" id="dmSideTabList" type="button" role="tab" aria-selected="true" aria-controls="dmSideList" data-dm-side-tab="list">
@@ -1178,6 +1178,19 @@
         getList: function () { return danmakuList; },
         seek: function (time) {
             if (video && isFinite(Number(time))) video.currentTime = Math.max(0, Number(time));
+        },
+        remove: function (id) {
+            const target = String(id);
+            let index = -1;
+            for (let i = 0; i < danmakuList.length; i++) {
+                if (String(danmakuList[i].id) === target) { index = i; break; }
+            }
+            if (index < 0) return false;
+            danmakuList.splice(index, 1);
+            basCache.clear();
+            rebuildAt(video.currentTime);
+            document.dispatchEvent(new CustomEvent('danmaku:updated'));
+            return true;
         }
     };
 

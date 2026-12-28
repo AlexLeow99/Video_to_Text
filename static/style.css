@@ -2602,7 +2602,7 @@ a.tag-chip:hover { border-color: var(--accent-ink); color: var(--accent-ink); te
     position: sticky;
     top: 0;
     z-index: 1;
-    padding: 8px 12px 6px;
+    padding: 8px 46px 6px 12px;
     border-bottom: 1px solid var(--border);
     background: var(--panel);
     color: var(--muted);
@@ -2612,9 +2612,11 @@ a.tag-chip:hover { border-color: var(--accent-ink); color: var(--accent-ink); te
 }
 .dm-side-items { list-style: none; margin: 0; padding: 0; }
 .dm-side-items li + li { border-top: 1px solid color-mix(in srgb, var(--border) 55%, transparent); }
+.dm-side-row { position: relative; }
+.dm-side-row.is-confirming { background: color-mix(in srgb, var(--red) 7%, transparent); }
 .dm-side-item {
     width: 100%;
-    padding: 8px 12px;
+    padding: 8px 46px 8px 12px;
     border: 0;
     background: none;
     color: var(--text);
@@ -2624,6 +2626,51 @@ a.tag-chip:hover { border-color: var(--accent-ink); color: var(--accent-ink); te
 }
 .dm-side-item:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
 .dm-side-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.dm-side-delete {
+    position: absolute;
+    top: 50%;
+    right: 8px;
+    z-index: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+    transform: translateY(-50%);
+    transition: color 0.15s ease, background 0.15s ease;
+}
+.dm-side-delete:hover { background: color-mix(in srgb, var(--red) 14%, transparent); color: var(--red); }
+.dm-side-delete:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; color: var(--red); }
+.dm-side-delete-icon { display: block; width: 15px; height: 15px; }
+.dm-side-confirm { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; width: 100%; padding: 8px 10px 8px 12px; }
+.dm-side-confirm-text { flex: 1 1 130px; min-width: 0; color: var(--text); font-size: 12.5px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+.dm-side-confirm-btn {
+    flex: 0 0 auto;
+    min-height: 28px;
+    padding: 4px 11px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--panel-2);
+    color: var(--text);
+    font: inherit;
+    font-size: 11.5px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+.dm-side-confirm-btn:hover:not(:disabled) { border-color: var(--accent-ink); color: var(--accent-ink); }
+.dm-side-confirm-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.dm-side-confirm-btn:disabled { opacity: 0.55; cursor: wait; }
+.dm-side-confirm-delete { border-color: var(--red); background: transparent; color: var(--red); }
+.dm-side-confirm-delete:hover:not(:disabled) { border-color: var(--red); background: color-mix(in srgb, var(--red) 14%, transparent); color: var(--red); }
+.dm-side-confirm-cancel { background: transparent; }
 .dm-side-time { color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .dm-side-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 600; }
 .dm-side-kind {

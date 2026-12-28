@@ -82,6 +82,9 @@
     var dragPointerId = null;
     var dragX = 0;
     var dragY = 0;
+    var pendingDeleteId = null;
+    var deletingId = null;
+    var TRASH_ICON = '<svg class="dm-side-delete-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4.5h6V7M6.5 7l.9 12.2h9.2L17.5 7M10 10.5v5.5M14 10.5v5.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
     var BAS_SAMPLE = [
         'def text title {',
@@ -186,44 +189,219 @@
         kind = kind === 'advanced' || kind === 'bas' ? kind : 'normal';
         return T('danmaku_side.kind_' + kind);
     }
+    function viewerCanDeleteDanmaku(item) {
+        var viewer = window.CURRENT_USER || '';
+        if (!viewer || !sidePanel) return false;
+        var owner = sidePanel.getAttribute('data-owner') || '';
+        if (owner && viewer === owner) return true;
+        return !!item.username && viewer === item.username;
+    }
+    function deleteAuthorLabel(item) {
+        return item.username ? '@' + item.username : T('danmaku_side.anonymous');
+    }
+    function deleteConfirmText(item) {
+        return item.username
+            ? TF('danmaku_side.delete_confirm_by', { name: item.username })
+            : T('danmaku_side.delete_confirm');
+    }
+    function deleteAriaLabel(item) {
+        return TF('danmaku_side.delete_aria', { name: deleteAuthorLabel(item), time: fmtListTime(item.time) });
+    }
+    function flashDanmaku(text, isError) {
+        var host = document.querySelector('.toasts');
+        if (!host) {
+            host = document.createElement('div');
+            host.className = 'toasts';
+            document.body.appendChild(host);
+        }
+        var toast = document.createElement('div');
+        toast.className = 'toast' + (isError ? ' error' : '');
+        toast.textContent = text;
+        host.appendChild(toast);
+        window.setTimeout(function () { toast.classList.add('hide'); }, 3000);
+        window.setTimeout(function () { if (toast.parentNode) toast.parentNode.removeChild(toast); }, 4200);
+    }
+    function danmakuRow(id) {
+        if (!sideListItems) return null;
+        var rows = sideListItems.querySelectorAll('.dm-side-row');
+        for (var i = 0; i < rows.length; i++) {
+            if (rows[i].dataset.id === String(id)) return rows[i];
+        }
+        return null;
+    }
+    function beginDelete(item) {
+        if (deletingId) return;
+        pendingDeleteId = String(item.id);
+        renderDanmakuList();
+        var target = sideListItems.querySelector('.dm-side-confirm-delete');
+        if (target) target.focus({ preventScroll: true });
+    }
+    function cancelDelete(id) {
+        if (deletingId) return;
+        pendingDeleteId = null;
+        renderDanmakuList();
+        var row = danmakuRow(id);
+        var target = row ? row.querySelector('.dm-side-delete') : null;
+        if (target) target.focus({ preventScroll: true });
+    }
+    function focusAfterDanmakuDelete(index) {
+        if (!sideListItems) return;
+        var rows = sideListItems.querySelectorAll('.dm-side-item');
+        if (rows.length) {
+            rows[Math.max(0, Math.min(index, rows.length - 1))].focus({ preventScroll: true });
+        } else if (sideTabList) {
+            sideTabList.focus({ preventScroll: true });
+        }
+    }
+    async function confirmDelete(item) {
+        var id = String(item.id);
+        if (deletingId || pendingDeleteId !== id) return;
+        var row = danmakuRow(id);
+        var confirmBtn = row ? row.querySelector('.dm-side-confirm-delete') : null;
+        var cancelBtn = row ? row.querySelector('.dm-side-confirm-cancel') : null;
+        if (!confirmBtn || !cancelBtn) return;
+        deletingId = id;
+        confirmBtn.disabled = true;
+        cancelBtn.disabled = true;
+        confirmBtn.textContent = T('danmaku_side.deleting');
+        var res, data = {};
+        try {
+            res = await fetch('/api/danmaku/' + encodeURIComponent(FILENAME) + '/' + encodeURIComponent(id), { method: 'DELETE' });
+            data = await res.json().catch(function () { return {}; });
+        } catch (err) {
+            deletingId = null;
+            renderDanmakuList();
+            var retry = sideListItems.querySelector('.dm-side-confirm-delete');
+            if (retry) retry.focus({ preventScroll: true });
+            flashDanmaku(T('danmaku_side.delete_failed'), true);
+            return;
+        }
+        if (res.ok || res.status === 404) {
+            var listNow = (window.DanmakuPlayer && window.DanmakuPlayer.getList) ? window.DanmakuPlayer.getList() : [];
+            var index = -1;
+            for (var i = 0; i < listNow.length; i++) {
+                if (String(listNow[i].id) === id) { index = i; break; }
+            }
+            pendingDeleteId = null;
+            deletingId = null;
+            var removed = (window.DanmakuPlayer && window.DanmakuPlayer.remove)
+                ? window.DanmakuPlayer.remove(item.id) : false;
+            if (!removed) renderDanmakuList();
+            focusAfterDanmakuDelete(index < 0 ? 0 : index);
+            flashDanmaku(T('danmaku_side.deleted'));
+            return;
+        }
+        deletingId = null;
+        renderDanmakuList();
+        var again = sideListItems.querySelector('.dm-side-confirm-delete');
+        if (again) again.focus({ preventScroll: true });
+        var message = res.status === 401 ? T('danmaku_side.delete_login')
+            : res.status === 403 ? T('danmaku_side.delete_forbidden')
+            : (data && data.error) || T('danmaku_side.delete_failed');
+        flashDanmaku(message, true);
+    }
     function renderDanmakuList() {
         if (!sideListItems || !sideListCount) return;
         var list = (window.DanmakuPlayer && window.DanmakuPlayer.getList)
             ? window.DanmakuPlayer.getList() : [];
+        if (pendingDeleteId) {
+            var pendingStillThere = false;
+            list.forEach(function (item) {
+                if (String(item.id) === pendingDeleteId && viewerCanDeleteDanmaku(item)) pendingStillThere = true;
+            });
+            if (!pendingStillThere) pendingDeleteId = null;
+        }
+        var scroller = sidePanel ? sidePanel.querySelector('.danmaku-side-body') : null;
+        var scrollTop = scroller ? scroller.scrollTop : 0;
         sideListItems.textContent = '';
         sideListCount.textContent = String(list.length);
         if (sideListEmpty) sideListEmpty.hidden = list.length > 0;
         list.forEach(function (item) {
             var kind = item.kind === 'advanced' || item.kind === 'bas' ? item.kind : 'normal';
+            var id = String(item.id == null ? '' : item.id);
             var li = document.createElement('li');
-            var btn = document.createElement('button');
-            btn.type = 'button';
-            btn.className = 'dm-side-item';
-            btn.dataset.id = String(item.id == null ? '' : item.id);
-            var time = document.createElement('span');
-            time.className = 'dm-side-time';
-            time.textContent = fmtListTime(item.time);
-            var text = document.createElement('span');
-            text.className = 'dm-side-text';
-            text.textContent = danmakuListText(item) || '—';
-            var badge = document.createElement('span');
-            badge.className = 'dm-side-kind kind-' + kind;
-            badge.textContent = danmakuKindLabel(kind);
-            btn.appendChild(time);
-            btn.appendChild(text);
-            btn.appendChild(badge);
-            btn.title = (item.username ? '@' + item.username + ' · ' : '')
-                + TF('danmaku_side.jump', { time: fmtListTime(item.time) });
-            btn.setAttribute('aria-label', text.textContent + ', ' + badge.textContent
-                + ', ' + TF('danmaku_side.jump', { time: fmtListTime(item.time) }));
-            btn.addEventListener('click', function () {
-                if (window.DanmakuPlayer && window.DanmakuPlayer.seek) {
-                    window.DanmakuPlayer.seek(item.time);
+            li.className = 'dm-side-row';
+            li.dataset.id = id;
+            if (pendingDeleteId === id && viewerCanDeleteDanmaku(item)) {
+                li.classList.add('is-confirming');
+                var confirm = document.createElement('div');
+                confirm.className = 'dm-side-confirm';
+                confirm.setAttribute('role', 'group');
+                var promptText = deleteConfirmText(item);
+                confirm.setAttribute('aria-label', promptText);
+                var prompt = document.createElement('span');
+                prompt.className = 'dm-side-confirm-text';
+                prompt.textContent = promptText;
+                var del = document.createElement('button');
+                del.type = 'button';
+                del.className = 'dm-side-confirm-btn dm-side-confirm-delete';
+                del.disabled = deletingId === id;
+                del.textContent = deletingId === id ? T('danmaku_side.deleting') : T('common.delete');
+                del.setAttribute('aria-label', deleteAriaLabel(item));
+                var cancel = document.createElement('button');
+                cancel.type = 'button';
+                cancel.className = 'dm-side-confirm-btn dm-side-confirm-cancel';
+                cancel.disabled = deletingId === id;
+                cancel.textContent = T('common.cancel');
+                confirm.appendChild(prompt);
+                confirm.appendChild(del);
+                confirm.appendChild(cancel);
+                li.appendChild(confirm);
+                del.addEventListener('click', function () { confirmDelete(item); });
+                cancel.addEventListener('click', function () { cancelDelete(id); });
+                confirm.addEventListener('keydown', function (event) {
+                    if (event.key === 'Escape') {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        cancelDelete(id);
+                    }
+                });
+            } else {
+                var btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'dm-side-item';
+                btn.dataset.id = id;
+                var time = document.createElement('span');
+                time.className = 'dm-side-time';
+                time.textContent = fmtListTime(item.time);
+                var text = document.createElement('span');
+                text.className = 'dm-side-text';
+                text.textContent = danmakuListText(item) || '—';
+                var badge = document.createElement('span');
+                badge.className = 'dm-side-kind kind-' + kind;
+                badge.textContent = danmakuKindLabel(kind);
+                btn.appendChild(time);
+                btn.appendChild(text);
+                btn.appendChild(badge);
+                btn.title = (item.username ? '@' + item.username + ' · ' : '')
+                    + TF('danmaku_side.jump', { time: fmtListTime(item.time) });
+                btn.setAttribute('aria-label', text.textContent + ', ' + badge.textContent
+                    + ', ' + TF('danmaku_side.jump', { time: fmtListTime(item.time) }));
+                btn.addEventListener('click', function () {
+                    if (window.DanmakuPlayer && window.DanmakuPlayer.seek) {
+                        window.DanmakuPlayer.seek(item.time);
+                    }
+                });
+                li.appendChild(btn);
+                if (viewerCanDeleteDanmaku(item)) {
+                    var deleteBtn = document.createElement('button');
+                    deleteBtn.type = 'button';
+                    deleteBtn.className = 'dm-side-delete';
+                    deleteBtn.dataset.dmDelete = id;
+                    deleteBtn.title = T('common.delete');
+                    deleteBtn.setAttribute('aria-label', deleteAriaLabel(item));
+                    deleteBtn.innerHTML = TRASH_ICON;
+                    deleteBtn.addEventListener('click', function (event) {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        beginDelete(item);
+                    });
+                    li.appendChild(deleteBtn);
                 }
-            });
-            li.appendChild(btn);
+            }
             sideListItems.appendChild(li);
         });
+        if (scroller) scroller.scrollTop = scrollTop;
     }
     function updateSideTabState(mode) {
         var advanced = mode === 'advanced';
@@ -830,6 +1008,8 @@
     });
 
     function enterAdvanced(trigger) {
+        if (deletingId) return;
+        pendingDeleteId = null;
         if (!CURRENT_USER) {
             if (window.openLoginModal) {
                 window.openLoginModal({
@@ -882,6 +1062,10 @@
         el.addEventListener('click', function () { exitAdvanced(true, false); });
     });
     document.addEventListener('danmaku:updated', renderDanmakuList);
+    document.addEventListener('auth:login', function () {
+        pendingDeleteId = null;
+        renderDanmakuList();
+    });
 
     async function sendStudio() {
         if (!CURRENT_USER) {

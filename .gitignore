@@ -25,3 +25,7 @@ static/uploads/
 
 # Whisper model cache (if placed in-project)
 models/
+
+# Benchmark run artifacts
+benchmarks/run/
+

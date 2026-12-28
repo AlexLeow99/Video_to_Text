@@ -3,6 +3,9 @@ package config
 
 import (
 	"bufio"
+	"crypto/rand"
+	"encoding/base64"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -112,8 +115,16 @@ func Load() {
 		DBPath = filepath.Join(BaseDir, "database.db")
 	}
 	SecretKey = os.Getenv("SECRET_KEY")
-	if SecretKey == "" {
-		SecretKey = "summavox-dev-secret-change-me"
+	if SecretKey == "" || SecretKey == "summavox-dev-secret-change-me" {
+		// Never sign sessions with a publicly known fallback. A random
+		// per-process key is safe for local use; it simply invalidates old
+		// sessions after a restart until SECRET_KEY is configured in .env.
+		key := make([]byte, 32)
+		if _, err := rand.Read(key); err != nil {
+			log.Fatalf("SECRET_KEY is not set and a random key could not be generated: %v", err)
+		}
+		SecretKey = base64.RawURLEncoding.EncodeToString(key)
+		log.Printf("SECRET_KEY is not set; using an ephemeral random key (sessions reset on restart)")
 	}
 	for _, dir := range []string{VideosDir, AudiosDir, SubtitlesDir, ImagesDir, UserDir, CommentsDir} {
 		_ = os.MkdirAll(dir, 0o755)

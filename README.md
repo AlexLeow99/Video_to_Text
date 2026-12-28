@@ -15,6 +15,7 @@ YouTube downloads.
 | ffmpeg conversion / thumbnail / duration | `internal/media/ffmpeg.go` |
 | transcription (cloud API vs local whisper) | `internal/transcribe/transcribe.go` |
 | background job stages, progress numbers | `internal/pipeline/pipeline.go` |
+| profile center, avatar pipeline, password | `internal/web/profile.go`, `internal/web/avatar.go`, `internal/store/profile.go`, `templates/profile.html`, `static/profile.js` |
 | UI texts (English / 简体中文)          | `internal/i18n/i18n.go`      |
 | routes, pages, sessions, JSON APIs     | `internal/web/` (`server.go` = route table) |
 | page markup / JS                       | `templates/` (Go html/template, `layout.html` is the shell) |
@@ -34,6 +35,7 @@ YouTube downloads.
 - **Danmaku (bullet comments)**: live scrolling comments overlaid on the player, with colors and an on/off toggle.
 - **Image / GIF comments**: attach images or animated GIFs to comments (lightbox preview, delete your own comments).
 - **Theme & language settings**: light/dark mode toggle, custom accent color picker, and UI language switch (English / 简体中文).
+- **Profile center**: drag-and-drop or click-to-upload avatar with an offline Canvas cropper (drag/zoom, keyboard + touch), editable display name, private email and bio, password change, video/comment/danmaku activity stats, recent uploads, and quick actions. Avatar handling is fully self-hosted with no CDN dependency.
 - **YouTube import** via yt-dlp, video management, subtitle editing/translation.
 
 ## Build & Run (Windows)
@@ -75,6 +77,8 @@ YouTube downloads.
 
 - The first local transcription downloads the selected Whisper model automatically; `small` is a good CPU default.
 - To skip local models entirely, set `TRANSCRIBE_API_KEY` + `TRANSCRIBE_BASE_URL` + `TRANSCRIBE_MODEL` (see `.env.example`) and transcription runs through the cloud API instead.
+- **Profile/avatar details**: the browser crops locally and uploads a PNG; Go validates and decodes the actual image, center-crops/re-encodes it to a clean 512×512 PNG, and replaces the avatar atomically. Files are addressed by immutable user ID, while legacy `username.png` avatars remain readable. Removed avatars are archived, not deleted. See [docs/profile-redesign.md](docs/profile-redesign.md) for the language/architecture decision and API list.
+- **Session signing key**: if `SECRET_KEY` is missing (or still the old public development fallback), the app generates an ephemeral random key at startup, so sessions reset on restart. Set a strong `SECRET_KEY` in `.env` to keep sessions across restarts. By default the server binds only to `127.0.0.1`; `PORT` changes the port.
 - Processing happens on background goroutines; if you stop the server mid-job, that record may stay "Processing" - delete and re-upload it.
 - Data folders are created automatically under `static/` (`videos`, `audios`, `subtitles`, `images`, `user`, `uploads/comments`).
 - **Your data is preserved across updates**: `database.db` and the `static/` runtime folders are gitignored, so `git pull` / rebuilding the exe never touches them. On every start the app also snapshots `database.db` into `backups/` (newest 10 kept). To restore: stop the app, copy `backups/database-YYYYMMDD-HHMMSS.db` back to `database.db` (copy its `-wal`/`-shm` files too if present), then start again.

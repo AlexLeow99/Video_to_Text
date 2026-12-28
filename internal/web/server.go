@@ -4,6 +4,10 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"summavox/internal/config"
@@ -17,8 +21,7 @@ func New() http.Handler {
 	mux := http.NewServeMux()
 
 	// static files (css/js/languages + runtime media/uploads)
-	mux.Handle("GET /static/",
-		http.StripPrefix("/static/", http.FileServer(http.Dir(config.StaticDir))))
+	mux.Handle("GET /static/", staticFileHandler(config.StaticDir))
 
 	// pages
 	mux.HandleFunc("GET /{$}", s.handleIndex)
@@ -30,7 +33,6 @@ func New() http.Handler {
 	mux.HandleFunc("GET /set-language/{lang}", s.handleSetLanguage)
 	mux.HandleFunc("GET /avatar/{username}", s.handleAvatar)
 	mux.HandleFunc("GET /profile", s.handleProfile)
-	mux.HandleFunc("POST /profile", s.handleProfile)
 	mux.HandleFunc("GET /upload", s.handleUpload)
 	mux.HandleFunc("POST /upload", s.handleUpload)
 	mux.HandleFunc("GET /youtube", s.handleYouTube)
@@ -54,8 +56,43 @@ func New() http.Handler {
 	mux.HandleFunc("POST /api/comments/{filename}", s.handleComments)
 	mux.HandleFunc("POST /api/comments/{filename}/{id}/delete", s.handleCommentDelete)
 	mux.HandleFunc("POST /api/ask/{filename}", s.handleAsk)
+	mux.HandleFunc("POST /api/profile", s.handleProfileUpdate)
+	mux.HandleFunc("POST /api/profile/avatar", s.handleAvatarUpload)
+	mux.HandleFunc("DELETE /api/profile/avatar", s.handleAvatarRemove)
+	mux.HandleFunc("POST /api/profile/password", s.handleProfilePassword)
 
 	return logRequests(mux)
+}
+
+// staticFileHandler serves files only: directories and dot-files (temporary or
+// archived avatars) are never listed or exposed. This keeps /static/user/ from
+// becoming a username list while preserving all existing media URLs.
+func staticFileHandler(root string) http.Handler {
+	files := http.FileServer(http.Dir(root))
+	return http.StripPrefix("/static/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/") || strings.ContainsAny(r.URL.Path, "\\:\x00") {
+			http.NotFound(w, r)
+			return
+		}
+		cleaned := path.Clean("/" + r.URL.Path)
+		relative := strings.TrimPrefix(cleaned, "/")
+		if relative == "" {
+			http.NotFound(w, r)
+			return
+		}
+		for _, part := range strings.Split(relative, "/") {
+			if strings.HasPrefix(part, ".") {
+				http.NotFound(w, r)
+				return
+			}
+		}
+		info, err := os.Stat(filepath.Join(root, filepath.FromSlash(relative)))
+		if err != nil || info.IsDir() {
+			http.NotFound(w, r)
+			return
+		}
+		files.ServeHTTP(w, r)
+	}))
 }
 
 // logRequests is a tiny request logger (method, path, status, duration).

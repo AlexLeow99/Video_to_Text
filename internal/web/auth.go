@@ -5,12 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
-	"encoding/json"
-	"fmt"
-	"html"
 	"net/http"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -128,7 +123,7 @@ func (s *server) handleRegister(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case !usernameRe.MatchString(username):
 		errMsg = T(r, "flash.reg_bad_username")
-	case !emailRe.MatchString(email):
+	case len(email) > maxEmailBytes || !emailRe.MatchString(email):
 		errMsg = T(r, "flash.reg_bad_email")
 	case len(password) < 6:
 		errMsg = T(r, "flash.reg_short_pw")
@@ -176,80 +171,4 @@ func (s *server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	clearSession(w)
 	addFlash(w, r, "message", T(r, "flash.logged_out"))
 	http.Redirect(w, r, "/", http.StatusSeeOther)
-}
-
-func (s *server) handleProfile(w http.ResponseWriter, r *http.Request) {
-	username, ok := requireLogin(w, r)
-	if !ok {
-		return
-	}
-	if r.Method == http.MethodPost {
-		s.handleProfileUpload(w, r, username)
-		return
-	}
-	info, _ := store.UserByUsername(username)
-	renderPage(w, r, "profile", T(r, "nav.profile"), data{
-		"info":         info,
-		"videoCount":   store.CountUploadsByUser(username),
-		"commentCount": store.CountCommentsByUser(username),
-	})
-}
-
-// handleProfileUpload stores a cropped avatar sent as a base64 data URL.
-func (s *server) handleProfileUpload(w http.ResponseWriter, r *http.Request, username string) {
-	var dataURL string
-	if strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
-		var body struct {
-			Image string `json:"image"`
-		}
-		_ = json.NewDecoder(r.Body).Decode(&body)
-		dataURL = body.Image
-	} else {
-		_ = r.ParseForm()
-		dataURL = r.FormValue("croppedImage")
-	}
-	if _, payload, found := strings.Cut(dataURL, ";base64,"); found {
-		dataURL = payload
-	}
-	raw, err := base64.StdEncoding.DecodeString(dataURL)
-	if err != nil || len(raw) < 8 || !isPNG(raw) {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid image data."})
-		return
-	}
-	if err := os.WriteFile(filepath.Join(config.UserDir, username+".png"), raw, 0o644); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Could not save the avatar."})
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
-}
-
-func isPNG(raw []byte) bool {
-	return len(raw) > 8 && raw[0] == 0x89 && raw[1] == 'P' && raw[2] == 'N' && raw[3] == 'G'
-}
-
-// handleAvatar serves the uploaded avatar or a generated SVG initial.
-func (s *server) handleAvatar(w http.ResponseWriter, r *http.Request) {
-	username := r.PathValue("username")
-	if !pathNameRe.MatchString(username) {
-		http.NotFound(w, r)
-		return
-	}
-	path := filepath.Join(config.UserDir, username+".png")
-	if info, err := os.Stat(path); err == nil && !info.IsDir() {
-		http.ServeFile(w, r, path)
-		return
-	}
-	palette := []string{"#fb7299", "#00a1d6", "#7bd88f", "#ffd166", "#c084fc", "#60a5fa"}
-	sum := 0
-	for _, ch := range username {
-		sum += int(ch)
-	}
-	color := palette[sum%len(palette)]
-	letter := strings.ToUpper(username[:1])
-	svg := fmt.Sprintf(`<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96">`+
-		`<rect width="96" height="96" rx="48" fill="%s"/>`+
-		`<text x="48" y="62" font-family="Arial, sans-serif" font-size="42" fill="#ffffff" `+
-		`text-anchor="middle">%s</text></svg>`, color, html.EscapeString(letter))
-	w.Header().Set("Content-Type", "image/svg+xml")
-	_, _ = w.Write([]byte(svg))
 }

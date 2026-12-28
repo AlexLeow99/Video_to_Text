@@ -32,11 +32,13 @@ type Upload struct {
 
 // User mirrors one row of the `users` table.
 type User struct {
-	ID        int64
-	Username  string
-	Email     string
-	Password  string
-	CreatedAt string
+	ID          int64
+	Username    string
+	Email       string
+	Password    string
+	CreatedAt   string
+	DisplayName string
+	Bio         string
 }
 
 // Comment mirrors one row of the `comments` table.
@@ -71,7 +73,9 @@ var schemaStatements = []string{
 		username TEXT UNIQUE NOT NULL,
 		email TEXT,
 		password_hash TEXT NOT NULL,
-		created_at TEXT NOT NULL)`,
+		created_at TEXT NOT NULL,
+		display_name TEXT NOT NULL DEFAULT '',
+		bio TEXT NOT NULL DEFAULT '')`,
 	`CREATE TABLE IF NOT EXISTS uploads (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		filename TEXT UNIQUE NOT NULL,
@@ -93,6 +97,9 @@ var schemaStatements = []string{
 		time REAL NOT NULL, created_at TEXT NOT NULL)`,
 	`CREATE INDEX IF NOT EXISTS idx_comments_filename ON comments(filename)`,
 	`CREATE INDEX IF NOT EXISTS idx_danmaku_filename ON danmaku(filename)`,
+	`CREATE INDEX IF NOT EXISTS idx_uploads_username ON uploads(username, id DESC)`,
+	`CREATE INDEX IF NOT EXISTS idx_comments_username ON comments(username)`,
+	`CREATE INDEX IF NOT EXISTS idx_danmaku_username ON danmaku(username)`,
 }
 
 // Init opens the database, applies the schema and migrates old data.
@@ -127,6 +134,12 @@ func ensureColumns() error {
 		{"progress", "INTEGER DEFAULT 100"},
 		{"stage", "TEXT DEFAULT 'done'"},
 		{"error", "TEXT"},
+	}); err != nil {
+		return err
+	}
+	if err := ensureTableColumns("users", []columnDef{
+		{"display_name", "TEXT NOT NULL DEFAULT ''"},
+		{"bio", "TEXT NOT NULL DEFAULT ''"},
 	}); err != nil {
 		return err
 	}
@@ -328,9 +341,10 @@ func UsernameExists(username string) bool {
 func UserByUsername(username string) (*User, error) {
 	u := &User{}
 	err := db.QueryRow(
-		`SELECT id, COALESCE(username,''), COALESCE(email,''), COALESCE(password_hash,''), COALESCE(created_at,'')
+		`SELECT id, COALESCE(username,''), COALESCE(email,''), COALESCE(password_hash,''), COALESCE(created_at,''),
+		        COALESCE(display_name,''), COALESCE(bio,'')
 		 FROM users WHERE username = ?`, username).
-		Scan(&u.ID, &u.Username, &u.Email, &u.Password, &u.CreatedAt)
+		Scan(&u.ID, &u.Username, &u.Email, &u.Password, &u.CreatedAt, &u.DisplayName, &u.Bio)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}

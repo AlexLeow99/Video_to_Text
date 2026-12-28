@@ -29,11 +29,11 @@ func main() {
 	if err := store.Init(config.DBPath); err != nil {
 		log.Fatalf("database init failed: %v", err)
 	}
-	addr := ":5000"
+	addr := "127.0.0.1:5000"
 	if port := os.Getenv("PORT"); port != "" {
-		addr = ":" + port
+		addr = "127.0.0.1:" + port
 	}
-	log.Printf("SummaVox AI is running on http://127.0.0.1%s", addr)
+	log.Printf("SummaVox AI is running on http://%s", addr)
 	if err := http.ListenAndServe(addr, web.New()); err != nil {
 		log.Fatal(err)
 	}

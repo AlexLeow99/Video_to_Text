@@ -1,81 +1,237 @@
 {{define "content"}}
-<div class="profile-card">
-    <img class="profile-avatar" id="profilePic"
-         src="/avatar/{{.user}}" alt="{{.user}}">
-    <input type="file" id="inputImage" accept="image/*" hidden>
-    <h1>{{.user}}</h1>
-    {{with .info}}
-    {{if .Email}}<p class="muted">{{.Email}}</p>{{end}}
-    {{if .CreatedAt}}<p class="muted">{{T "profile.joined" "date" .CreatedAt}}</p>{{end}}
-    {{end}}
-    <div class="profile-stats">
-        <div><b>{{.videoCount}}</b><span>{{T "profile.videos"}}</span></div>
-        <div><b>{{.commentCount}}</b><span>{{T "profile.comments"}}</span></div>
+<div class="profile-shell" id="profileShell" data-username="{{.user}}">
+    <div class="profile-lead">
+        <span class="profile-kicker">{{T "profile.kicker"}}</span>
+        <span>{{T "profile.intro"}}</span>
     </div>
-    <p class="muted" style="margin-top:14px;">{{T "profile.hint"}}</p>
+
+    <section class="profile-hero" id="profileHero">
+        <div class="profile-hero-body">
+            <div class="avatar-editor" id="avatarEditor">
+                <img class="profile-avatar" id="profileAvatar" src="/avatar/{{.user}}" alt="{{T "profile.avatar_alt"}}" width="148" height="148">
+                <button class="avatar-edit-btn" id="avatarPickIcon" type="button" aria-label="{{T "profile.change_avatar"}}" title="{{T "profile.change_avatar"}}">
+                    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M4 6h3l1.5-2h7L17 6h3a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Zm8 3a5 5 0 1 0 0 10 5 5 0 0 0 0-10Zm0 2a3 3 0 1 1 0 6 3 3 0 0 1 0-6Z"/></svg>
+                </button>
+            </div>
+            <div class="profile-copy">
+                <h1 id="profileName">{{.profileDisplayName}}</h1>
+                <div class="profile-handle">@{{.user}}</div>
+                <p class="profile-bio{{if not .profileBio}} is-empty{{end}}" id="profileBio">{{if .profileBio}}{{.profileBio}}{{else}}{{T "profile.bio_empty"}}{{end}}</p>
+                <div class="profile-meta">
+                    {{if .info.CreatedAt}}
+                    <span class="profile-meta-item">
+                        <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M7 2v2H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-2V2h-2v2H9V2H7Zm12 8v9H5v-9h14ZM5 8V6h14v2H5Z"/></svg>
+                        {{T "profile.joined" "date" .info.CreatedAt}}
+                    </span>
+                    {{end}}
+                    <span class="profile-meta-item" id="profileEmailMeta"{{if not .info.Email}} hidden{{end}}>
+                        <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M3 5h18a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Zm1 2.4V17h16V7.4l-8 5.4-8-5.4ZM5.7 7l6.3 4.25L18.3 7H5.7Z"/></svg>
+                        <span id="profileEmailText">{{.info.Email}}</span>
+                    </span>
+                </div>
+            </div>
+            <div class="profile-hero-actions">
+                <button class="btn primary" id="avatarPickBtn" type="button">{{T "profile.change_avatar"}}</button>
+                <button class="btn ghost avatar-remove-btn" id="avatarRemoveBtn" type="button"{{if not .hasCustomAvatar}} hidden{{end}}>{{T "profile.remove_avatar"}}</button>
+            </div>
+        </div>
+        <div class="profile-hero-foot">
+            <span class="avatar-hint">
+                <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M11 15V5.8L8.4 8.4 7 7l5-5 5 5-1.4 1.4L13 5.8V15h-2Zm-7 2h2v2h12v-2h2v4H4v-4Z"/></svg>
+                {{T "profile.avatar_hint"}}
+            </span>
+            <p class="form-status avatar-status" id="avatarStatus" role="status" aria-live="polite"></p>
+        </div>
+        <div class="profile-drop-overlay" aria-hidden="true">
+            <span>{{T "profile.avatar_drop"}}</span>
+        </div>
+        <input type="file" id="avatarInput" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp" hidden>
+    </section>
+
+    <section class="profile-stats" aria-label="{{T "profile.stats_aria"}}">
+        <div class="profile-stat">
+            <span class="profile-stat-icon" aria-hidden="true">&#9654;</span>
+            <div class="profile-stat-copy">
+                <strong>{{.stats.Videos}}</strong>
+                <span>{{T "profile.videos"}}</span>
+                <small>{{T "profile.ready"}} {{.stats.Ready}} &middot; {{T "profile.processing"}} {{.stats.Processing}} &middot; {{T "profile.failed"}} {{.stats.Failed}}</small>
+            </div>
+        </div>
+        <div class="profile-stat">
+            <span class="profile-stat-icon" aria-hidden="true">&#9201;</span>
+            <div class="profile-stat-copy">
+                <strong>{{.durationLabel}}</strong>
+                <span>{{T "profile.watch_time"}}</span>
+            </div>
+        </div>
+        <div class="profile-stat">
+            <span class="profile-stat-icon" aria-hidden="true">&#128172;</span>
+            <div class="profile-stat-copy">
+                <strong>{{.stats.Comments}}</strong>
+                <span>{{T "profile.comments"}}</span>
+            </div>
+        </div>
+        <div class="profile-stat">
+            <span class="profile-stat-icon" aria-hidden="true">&#10024;</span>
+            <div class="profile-stat-copy">
+                <strong>{{.stats.Danmaku}}</strong>
+                <span>{{T "profile.danmaku"}}</span>
+            </div>
+        </div>
+    </section>
+
+    <div class="profile-columns">
+        <div class="profile-main-column">
+            <section class="profile-panel" id="profileDetails">
+                <div class="profile-panel-head">
+                    <div>
+                        <h2>{{T "profile.details_title"}}</h2>
+                        <p>{{T "profile.details_sub"}}</p>
+                    </div>
+                </div>
+                <form id="profileForm" novalidate>
+                    <div class="form-grid">
+                        <div class="field">
+                            <label for="displayName">{{T "profile.display_name"}}</label>
+                            <input type="text" id="displayName" name="displayName" value="{{.info.DisplayName}}" maxlength="40" autocomplete="name" placeholder="{{T "profile.display_name_placeholder"}}">
+                            <small class="field-hint">{{T "profile.display_name_hint"}}</small>
+                        </div>
+                        <div class="field">
+                            <label for="email">{{T "profile.email"}}</label>
+                            <input type="email" id="email" name="email" value="{{.info.Email}}" maxlength="254" autocomplete="email" required>
+                            <small class="field-hint">{{T "profile.email_private"}}</small>
+                        </div>
+                        <div class="field field-full">
+                            <div class="field-label-row">
+                                <label for="bio">{{T "profile.bio"}}</label>
+                                <span class="char-count" id="bioCount" aria-hidden="true">0 / 180</span>
+                            </div>
+                            <textarea id="bio" name="bio" rows="4" maxlength="180" placeholder="{{T "profile.bio_placeholder"}}">{{.info.Bio}}</textarea>
+                            <small class="field-hint">{{T "profile.bio_hint"}}</small>
+                        </div>
+                        <div class="field">
+                            <label for="username">{{T "profile.username"}}</label>
+                            <input type="text" id="username" value="{{.user}}" readonly aria-readonly="true">
+                            <small class="field-hint">{{T "profile.username_hint"}}</small>
+                        </div>
+                    </div>
+                    <div class="profile-form-actions">
+                        <p class="form-status" id="profileStatus" role="status" aria-live="polite"></p>
+                        <button class="btn primary" id="saveProfileBtn" type="submit">{{T "profile.save"}}</button>
+                    </div>
+                </form>
+            </section>
+
+            <section class="profile-panel" id="recentUploads">
+                <div class="profile-panel-head profile-panel-head-row">
+                    <h2>{{T "profile.recent_title"}}</h2>
+                    <a class="link" href="/manageVideo">{{T "profile.view_all"}} &rarr;</a>
+                </div>
+                {{if .recent}}
+                <div class="recent-list">
+                    {{range .recent}}
+                    <a class="recent-item" href="/player/{{.Filename}}">
+                        <span class="recent-thumb">
+                            <img src="/static/images/{{.Filename}}.png" alt="" loading="lazy" onerror="this.style.display='none'">
+                            <span class="recent-play" aria-hidden="true">&#9654;</span>
+                            {{if ne .Status "ready"}}<span class="recent-badge {{.Status}}">{{if eq .Status "processing"}}{{T "profile.processing"}}{{else}}{{T "profile.failed"}}{{end}}</span>{{end}}
+                        </span>
+                        <span class="recent-copy">
+                            <strong>{{.Title}}</strong>
+                            <small>{{.Date}}</small>
+                        </span>
+                        <span class="recent-arrow" aria-hidden="true">&rsaquo;</span>
+                    </a>
+                    {{end}}
+                </div>
+                {{else}}
+                <div class="recent-empty">
+                    <p>{{T "profile.no_videos"}}</p>
+                    <a class="btn primary small" href="/upload">{{T "index.upload_first"}}</a>
+                </div>
+                {{end}}
+            </section>
+        </div>
+
+        <aside class="profile-side-column">
+            <section class="profile-panel">
+                <div class="profile-panel-head">
+                    <h2>{{T "profile.quick_title"}}</h2>
+                </div>
+                <nav class="quick-actions" aria-label="{{T "profile.quick_title"}}">
+                    <a class="quick-action" href="/upload">
+                        <span class="quick-action-icon" aria-hidden="true">&#8679;</span>
+                        <span>{{T "nav.upload_video"}}</span>
+                        <span class="recent-arrow" aria-hidden="true">&rsaquo;</span>
+                    </a>
+                    <a class="quick-action" href="/youtube">
+                        <span class="quick-action-icon" aria-hidden="true">&#9655;</span>
+                        <span>{{T "nav.upload_youtube"}}</span>
+                        <span class="recent-arrow" aria-hidden="true">&rsaquo;</span>
+                    </a>
+                    <a class="quick-action" href="/manageVideo">
+                        <span class="quick-action-icon" aria-hidden="true">&#9776;</span>
+                        <span>{{T "nav.manage"}}</span>
+                        <span class="recent-arrow" aria-hidden="true">&rsaquo;</span>
+                    </a>
+                </nav>
+            </section>
+
+            <section class="profile-panel" id="profileSecurity">
+                <div class="profile-panel-head">
+                    <h2>{{T "profile.security_title"}}</h2>
+                    <p>{{T "profile.security_sub"}}</p>
+                </div>
+                <form id="passwordForm" novalidate>
+                    <div class="field">
+                        <label for="currentPassword">{{T "profile.current_password"}}</label>
+                        <input type="password" id="currentPassword" name="currentPassword" autocomplete="current-password" required>
+                    </div>
+                    <div class="field">
+                        <label for="newPassword">{{T "profile.new_password"}}</label>
+                        <input type="password" id="newPassword" name="newPassword" autocomplete="new-password" minlength="8" maxlength="128" required>
+                    </div>
+                    <div class="field">
+                        <label for="confirmPassword">{{T "profile.confirm_password"}}</label>
+                        <input type="password" id="confirmPassword" name="confirmPassword" autocomplete="new-password" minlength="8" maxlength="128" required>
+                    </div>
+                    <div class="profile-form-actions profile-form-actions-stack">
+                        <p class="form-status" id="passwordStatus" role="status" aria-live="polite"></p>
+                        <button class="btn primary" id="changePasswordBtn" type="submit">{{T "profile.change_password"}}</button>
+                    </div>
+                </form>
+            </section>
+        </aside>
+    </div>
 </div>
 
-<div class="overlay" id="overlay" hidden></div>
-<div class="crop-modal" id="cropModal" hidden>
-    <img id="croppingImg" alt="crop">
-    <div class="row">
-        <button class="btn primary small" id="cropButton">{{T "common.save"}}</button>
-        <button class="btn ghost small" id="cancelCrop">{{T "common.cancel"}}</button>
-    </div>
+<div class="avatar-modal" id="avatarModal" hidden>
+    <div class="avatar-modal-backdrop" data-avatar-cancel></div>
+    <section class="avatar-dialog" role="dialog" aria-modal="true" aria-labelledby="cropTitle">
+        <div class="avatar-dialog-head">
+            <div>
+                <h2 id="cropTitle">{{T "profile.crop_title"}}</h2>
+                <p>{{T "profile.crop_tip"}}</p>
+            </div>
+            <button class="avatar-dialog-close" type="button" data-avatar-cancel aria-label="{{T "common.cancel"}}">&times;</button>
+        </div>
+        <div class="crop-stage">
+            <canvas id="cropCanvas" class="crop-canvas" width="480" height="480" tabindex="0" aria-label="{{T "profile.crop_canvas"}}"></canvas>
+        </div>
+        <div class="crop-controls">
+            <label for="cropZoom">{{T "profile.crop_zoom"}}</label>
+            <input type="range" id="cropZoom" min="1" max="3" step="0.01" value="1">
+            <button class="link" id="cropReset" type="button">{{T "profile.crop_reset"}}</button>
+        </div>
+        <p class="form-status" id="cropStatus" role="status" aria-live="assertive"></p>
+        <div class="avatar-dialog-actions">
+            <button class="btn ghost" type="button" data-avatar-cancel>{{T "common.cancel"}}</button>
+            <button class="btn primary" id="cropApply" type="button">{{T "profile.crop_apply"}}</button>
+        </div>
+    </section>
 </div>
 {{end}}
 
 {{define "scripts"}}
-<script src="https://unpkg.com/cropperjs/dist/cropper.js"></script>
-<script>
-    const inputImage = document.getElementById('inputImage');
-    const profilePic = document.getElementById('profilePic');
-    const cropModal = document.getElementById('cropModal');
-    const croppingImg = document.getElementById('croppingImg');
-    const overlay = document.getElementById('overlay');
-    let cropper = null;
-
-    profilePic.addEventListener('click', function () { inputImage.click(); });
-
-    inputImage.addEventListener('change', function (e) {
-        const file = e.target.files[0];
-        if (!file) return;
-        const reader = new FileReader();
-        reader.onload = function (ev) {
-            if (cropper) cropper.destroy();
-            croppingImg.src = ev.target.result;
-            cropModal.hidden = false;
-            overlay.hidden = false;
-            cropper = new Cropper(croppingImg, { aspectRatio: 1, viewMode: 1 });
-        };
-        reader.readAsDataURL(file);
-    });
-
-    document.getElementById('cropButton').addEventListener('click', function () {
-        if (!cropper) return;
-        const dataUrl = cropper.getCroppedCanvas({ width: 256, height: 256 }).toDataURL('image/png');
-        fetch('/profile', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ image: dataUrl })
-        }).then(function (res) {
-            if (res.ok) {
-                profilePic.src = dataUrl;
-                closeModal();
-            } else {
-                alert(T('profile.avatar_failed'));
-            }
-        });
-    });
-
-    document.getElementById('cancelCrop').addEventListener('click', closeModal);
-    overlay.addEventListener('click', closeModal);
-
-    function closeModal() {
-        cropModal.hidden = true;
-        overlay.hidden = true;
-        inputImage.value = '';
-        if (cropper) { cropper.destroy(); cropper = null; }
-    }
-</script>
+<script src="/static/profile.js"></script>
 {{end}}

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"summavox/internal/config"
+	"summavox/internal/media"
 	"summavox/internal/store"
 )
 
@@ -105,11 +106,15 @@ func randomHex(n int) string {
 
 // removeUploadFiles deletes every file belonging to a video.
 func removeUploadFiles(filename string) {
+	videoPath := filepath.Join(config.VideosDir, filename+".mp4")
 	for _, path := range []string{
-		filepath.Join(config.VideosDir, filename+".mp4"),
+		videoPath,
 		filepath.Join(config.ImagesDir, filename+".png"),
 		filepath.Join(config.AudiosDir, filename+".wav"),
 	} {
+		_ = os.Remove(path)
+	}
+	for _, path := range media.RenditionFiles(videoPath) {
 		_ = os.Remove(path)
 	}
 	for _, path := range customCoverFiles(filename) {

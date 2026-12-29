@@ -91,7 +91,21 @@ var AllowedImageExts = map[string]bool{
 	".png": true, ".jpg": true, ".jpeg": true, ".gif": true, ".webp": true,
 }
 
-const MaxCommentImageBytes = 8 << 20 // 8 MB
+// Comment image upload guard rails. Comments keep the uploaded bytes as the
+// original, but browsers only load a small thumbnail inline and a compressed
+// high-quality preview in the viewer. Limits are enforced per file, per comment
+// and across the whole multipart request so a client cannot fill memory or disk
+// by sending many huge images at once.
+const (
+	MaxCommentImages       = 9
+	MaxCommentImageBytes   = 5 << 20 // 5 MB per image
+	MaxCommentImagePixels  = 24_000_000
+	CommentThumbMaxSide    = 480
+	CommentThumbQuality    = 74
+	CommentPreviewMaxSide  = 1600
+	CommentPreviewQuality  = 82
+	MaxCommentRequestBytes = MaxCommentImages*MaxCommentImageBytes + 2<<20
+)
 
 // DanmakuColors are the selectable bullet-comment colors.
 var DanmakuColors = []string{"#ffffff", "#fb7299", "#00a1d6", "#ffd166", "#7bd88f", "#c084fc"}

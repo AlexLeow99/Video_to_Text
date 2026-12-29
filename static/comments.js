@@ -356,6 +356,97 @@
         return actions;
     }
 
+    function staticMediaUrl(rel) {
+        rel = String(rel || '');
+        if (!rel) return '';
+        if (rel.charAt(0) === '/' || /^https?:\/\//i.test(rel)) return rel;
+        return '/static/' + rel;
+    }
+
+    // Legacy comments only have c.image. New comments carry all images in
+    // c.images; the server also fills that array for migrated single-image rows.
+    function commentImageList(c) {
+        var images = [];
+        if (Array.isArray(c.images)) {
+            images = c.images.filter(function (image) {
+                return image && (image.thumb || image.preview || image.original);
+            }).map(function (image) {
+                var original = staticMediaUrl(image.original || image.preview || image.thumb);
+                var preview = staticMediaUrl(image.preview || image.original || image.thumb);
+                var thumb = staticMediaUrl(image.thumb || image.preview || image.original);
+                return {
+                    thumb: thumb || preview || original,
+                    preview: preview || thumb || original,
+                    original: original || preview || thumb,
+                    width: Number(image.width) || 0,
+                    height: Number(image.height) || 0,
+                    animated: !!image.animated
+                };
+            });
+        }
+        if (!images.length && c.image) {
+            var legacy = staticMediaUrl(c.image);
+            images = [{ thumb: legacy, preview: legacy, original: legacy, width: 0, height: 0, animated: /\.gif(?:$|\?)/i.test(legacy) }];
+        }
+        return images;
+    }
+
+    function buildCommentImages(c) {
+        var images = commentImageList(c);
+        if (!images.length) return null;
+        var host = el('div', 'comment-images');
+        host.dataset.count = String(images.length);
+        images.forEach(function (image, index) {
+            var button = el('button', 'comment-image-btn');
+            button.type = 'button';
+            button.dataset.galleryIndex = String(index);
+            button.dataset.thumb = image.thumb;
+            button.dataset.preview = image.preview;
+            button.dataset.original = image.original;
+            if (image.width) button.dataset.width = String(image.width);
+            if (image.height) button.dataset.height = String(image.height);
+            if (image.animated) button.dataset.animated = 'true';
+            button.setAttribute('aria-label', TF('comments.image_alt', { index: index + 1 }));
+            var img = el('img', 'comment-thumb');
+            img.src = image.thumb;
+            img.alt = '';
+            img.loading = 'lazy';
+            img.decoding = 'async';
+            if (image.width) img.width = image.width;
+            if (image.height) img.height = image.height;
+            button.appendChild(img);
+            if (image.animated) {
+                var badge = el('span', 'comment-gif-badge', 'GIF');
+                badge.setAttribute('aria-hidden', 'true');
+                button.appendChild(badge);
+            }
+            host.appendChild(button);
+        });
+        return host;
+    }
+
+    function openCommentGallery(button) {
+        var host = button.closest ? button.closest('.comment-images') : null;
+        var buttons = host ? Array.prototype.slice.call(host.querySelectorAll('.comment-image-btn')) : [button];
+        var index = buttons.indexOf(button);
+        if (index < 0) index = 0;
+        var items = buttons.map(function (item) {
+            return {
+                thumb: item.dataset.thumb || '',
+                preview: item.dataset.preview || item.dataset.thumb || '',
+                original: item.dataset.original || item.dataset.preview || item.dataset.thumb || '',
+                width: Number(item.dataset.width) || 0,
+                height: Number(item.dataset.height) || 0,
+                animated: item.dataset.animated === 'true'
+            };
+        });
+        if (typeof window.openImageGallery === 'function') {
+            window.openImageGallery(items, index, button);
+        } else if (window.openLightbox && items[index]) {
+            window.openLightbox(items[index].preview);
+        }
+    }
+
     function buildComment(c) {
         var article = el('article', 'comment' + (c.parent_id ? ' comment-reply' : '') + (c.pinned ? ' comment-pinned' : ''));
         var authorName = c.display_name || c.username || '';
@@ -397,14 +488,8 @@
         main.appendChild(head);
         if (c.reply_to) main.appendChild(el('p', 'comment-reply-to', TF('comments.reply_to', { name: c.reply_to })));
         if (c.content) main.appendChild(el('p', 'comment-content', c.content));
-        if (c.image) {
-            var img = el('img', 'comment-img');
-            img.src = '/static/' + c.image;
-            img.alt = 'comment image';
-            img.loading = 'lazy';
-            img.addEventListener('click', function () { if (window.openLightbox) window.openLightbox(img.src); });
-            main.appendChild(img);
-        }
+        var imagesEl = buildCommentImages(c);
+        if (imagesEl) main.appendChild(imagesEl);
         main.appendChild(buildCommentActions(c));
         if (Array.isArray(c.replies) && c.replies.length) {
             var replies = el('div', 'comment-replies');
@@ -681,42 +766,209 @@
     /* ---------------- listeners ---------------- */
     if (commentForm) {
         var imageInput = document.getElementById('commentImage');
-        var preview = document.getElementById('commentPreview');
-        var fileName = document.getElementById('commentFileName');
-        if (imageInput) {
-            imageInput.addEventListener('change', function () {
-                var file = imageInput.files[0];
-                if (!file) { preview.hidden = true; fileName.textContent = ''; return; }
-                if (file.size > 8 * 1024 * 1024) {
-                    alert(T('comments.image_too_large'));
-                    imageInput.value = '';
-                    return;
-                }
-                preview.src = URL.createObjectURL(file);
-                preview.hidden = false;
-                fileName.textContent = file.name;
+        var pendingHost = document.getElementById('commentPending');
+        var imageCountEl = document.getElementById('commentImageCount');
+        var imageErrorEl = document.getElementById('commentImageError');
+        var pendingImages = [];
+        var dragDepth = 0;
+        var MAX_PENDING_IMAGES = Math.max(1, Number(commentForm.getAttribute('data-max-images')) || 9);
+        var MAX_IMAGE_BYTES = Math.max(1, Number(commentForm.getAttribute('data-max-bytes')) || 5 * 1024 * 1024);
+        var SUPPORTED_TYPES = { 'image/png': 1, 'image/jpeg': 1, 'image/gif': 1, 'image/webp': 1 };
+        var IMAGE_EXTS = { png: 1, jpg: 1, jpeg: 1, gif: 1, webp: 1 };
+        var OTHER_IMAGE_EXTS = { bmp: 1, svg: 1, tif: 1, tiff: 1, heic: 1, heif: 1, avif: 1, ico: 1 };
+
+        function fileType(file) {
+            var type = String((file && file.type) || '').toLowerCase();
+            return type === 'image/jpg' ? 'image/jpeg' : type;
+        }
+        function fileExt(file) {
+            var match = /\.([a-z0-9]+)$/i.exec(String((file && file.name) || ''));
+            return match ? match[1].toLowerCase() : '';
+        }
+        function looksLikeImage(file) {
+            return /^image\//i.test(fileType(file)) || !!IMAGE_EXTS[fileExt(file)] || !!OTHER_IMAGE_EXTS[fileExt(file)];
+        }
+        function supportedImage(file) {
+            var type = fileType(file);
+            if (type) return !!SUPPORTED_TYPES[type];
+            return !!IMAGE_EXTS[fileExt(file)];
+        }
+        function showPendingError(message) {
+            if (!imageErrorEl) {
+                if (message) window.alert(message);
+                return;
+            }
+            imageErrorEl.textContent = message || '';
+            imageErrorEl.hidden = !message;
+        }
+        function clearPendingError() { showPendingError(''); }
+        function renderPending() {
+            if (imageCountEl) {
+                imageCountEl.textContent = pendingImages.length
+                    ? TF('comments.image_count', { current: pendingImages.length, max: MAX_PENDING_IMAGES })
+                    : '';
+            }
+            if (!pendingHost) return;
+            pendingHost.textContent = '';
+            pendingHost.hidden = pendingImages.length === 0;
+            pendingImages.forEach(function (item, index) {
+                var tile = el('div', 'comment-pending-item');
+                var preview = el('img');
+                preview.src = item.url;
+                preview.alt = '';
+                tile.appendChild(preview);
+                var remove = el('button', 'comment-pending-remove', '\u00d7');
+                remove.type = 'button';
+                remove.dataset.pendingRemove = String(index);
+                remove.setAttribute('aria-label', TF('comments.image_remove', { index: index + 1 }));
+                tile.appendChild(remove);
+                pendingHost.appendChild(tile);
             });
         }
+        function clearPendingImages() {
+            pendingImages.forEach(function (item) {
+                if (!item.url) return;
+                try { URL.revokeObjectURL(item.url); } catch (err) {}
+            });
+            pendingImages = [];
+            renderPending();
+        }
+        function addFiles(fileList) {
+            var files = Array.prototype.slice.call(fileList || []);
+            if (!files.length) return;
+            clearPendingError();
+            var accepted = [];
+            var tooLarge = false, unsupported = false, notImage = false, overLimit = false;
+            files.forEach(function (file) {
+                if (!file) return;
+                if (!supportedImage(file)) {
+                    if (looksLikeImage(file)) unsupported = true;
+                    else notImage = true;
+                    return;
+                }
+                if (file.size > MAX_IMAGE_BYTES) { tooLarge = true; return; }
+                if (pendingImages.length + accepted.length >= MAX_PENDING_IMAGES) { overLimit = true; return; }
+                accepted.push(file);
+            });
+            accepted.forEach(function (file) {
+                pendingImages.push({ file: file, url: URL.createObjectURL(file) });
+            });
+            if (accepted.length) renderPending();
+            if (tooLarge) showPendingError(TF('comments.image_too_large', { size: Math.round(MAX_IMAGE_BYTES / (1024 * 1024)) }));
+            else if (unsupported) showPendingError(T('comments.image_invalid'));
+            else if (notImage) showPendingError(T('comments.image_only'));
+            else if (overLimit) {
+                showPendingError(accepted.length
+                    ? TF('comments.image_limit_kept', { count: MAX_PENDING_IMAGES })
+                    : TF('comments.image_limit', { count: MAX_PENDING_IMAGES }));
+            }
+        }
+        function hasFileDrag(event) {
+            var dt = event && event.dataTransfer;
+            if (!dt) return false;
+            if (dt.types) {
+                for (var i = 0; i < dt.types.length; i++) {
+                    if (String(dt.types[i]).toLowerCase() === 'files') return true;
+                }
+            }
+            return !!(dt.files && dt.files.length);
+        }
+        if (imageInput) {
+            imageInput.addEventListener('change', function () {
+                addFiles(imageInput.files);
+                imageInput.value = '';
+            });
+        }
+        if (pendingHost) {
+            pendingHost.addEventListener('click', function (event) {
+                var button = event.target.closest ? event.target.closest('[data-pending-remove]') : null;
+                if (!button) return;
+                var index = Number(button.dataset.pendingRemove);
+                if (!isFinite(index) || index < 0 || index >= pendingImages.length) return;
+                var removed = pendingImages.splice(index, 1)[0];
+                if (removed && removed.url) {
+                    try { URL.revokeObjectURL(removed.url); } catch (err) {}
+                }
+                clearPendingError();
+                renderPending();
+                var focusTarget = pendingImages.length
+                    ? pendingHost.querySelector('[data-pending-remove="' + Math.min(index, pendingImages.length - 1) + '"]')
+                    : document.getElementById('commentText');
+                if (focusTarget) focusTarget.focus({ preventScroll: true });
+            });
+        }
+        // File drags are accepted anywhere on the comment form. Only drags that
+        // actually carry files are intercepted, so dragging text still works.
+        commentForm.addEventListener('dragenter', function (event) {
+            if (!hasFileDrag(event)) return;
+            event.preventDefault();
+            dragDepth++;
+            commentForm.classList.add('is-dragging');
+        });
+        commentForm.addEventListener('dragover', function (event) {
+            if (!hasFileDrag(event)) return;
+            event.preventDefault();
+            try { event.dataTransfer.dropEffect = 'copy'; } catch (err) {}
+            commentForm.classList.add('is-dragging');
+        });
+        commentForm.addEventListener('dragleave', function () {
+            if (!commentForm.classList.contains('is-dragging')) return;
+            dragDepth = Math.max(0, dragDepth - 1);
+            if (dragDepth === 0) commentForm.classList.remove('is-dragging');
+        });
+        commentForm.addEventListener('drop', function (event) {
+            if (!hasFileDrag(event)) return;
+            event.preventDefault();
+            dragDepth = 0;
+            commentForm.classList.remove('is-dragging');
+            var files = event.dataTransfer && event.dataTransfer.files
+                ? Array.prototype.slice.call(event.dataTransfer.files)
+                : [];
+            if (files.length) addFiles(files);
+        });
+        // Pasting a copied image or screenshot adds it to the pending list.
+        // Text-only pastes are left alone so normal text editing is unchanged.
+        commentForm.addEventListener('paste', function (event) {
+            var clipboard = event.clipboardData;
+            if (!clipboard) return;
+            var files = [];
+            if (clipboard.items) {
+                Array.prototype.forEach.call(clipboard.items, function (item) {
+                    if (!item || item.kind !== 'file') return;
+                    var file = item.getAsFile ? item.getAsFile() : null;
+                    if (file) files.push(file);
+                });
+            }
+            if (!files.length && clipboard.files) files = Array.prototype.slice.call(clipboard.files);
+            if (!files.length) return;
+            event.preventDefault();
+            addFiles(files);
+        });
         commentForm.addEventListener('submit', async function (e) {
             e.preventDefault();
             var text = document.getElementById('commentText').value.trim();
-            var file = imageInput ? imageInput.files[0] : null;
-            if (!text && !file) return;
+            if (!text && !pendingImages.length) return;
             var fd = new FormData();
             fd.append('content', text);
-            if (file) fd.append('image', file);
+            pendingImages.forEach(function (item, index) {
+                var name = item.file && item.file.name ? item.file.name : ('pasted-image-' + (index + 1) + '.png');
+                fd.append('images', item.file, name);
+            });
             var submit = commentForm.querySelector('button[type="submit"]');
             if (submit) submit.disabled = true;
             try {
                 var res = await fetch('/api/comments/' + encodeURIComponent(FILENAME), { method: 'POST', body: fd });
                 var data = await res.json().catch(function () { return {}; });
-                if (!res.ok) { alert(data.error || T('comments.post_failed')); return; }
+                if (!res.ok) {
+                    showPendingError(data.error || T('comments.post_failed'));
+                    return;
+                }
                 commentForm.reset();
-                if (preview) preview.hidden = true;
-                if (fileName) fileName.textContent = '';
+                clearPendingImages();
+                clearPendingError();
                 await refreshComments();
             } catch (err) {
-                alert(T('comments.network_retry'));
+                showPendingError(T('comments.network_retry'));
             } finally {
                 if (submit) submit.disabled = false;
             }
@@ -724,6 +976,11 @@
     }
 
     commentList.addEventListener('click', function (event) {
+        var imageButton = event.target.closest ? event.target.closest('.comment-image-btn') : null;
+        if (imageButton && commentList.contains(imageButton)) {
+            openCommentGallery(imageButton);
+            return;
+        }
         var button = event.target.closest ? event.target.closest('[data-comment-action]') : null;
         if (!button || !commentList.contains(button)) return;
         var action = button.dataset.commentAction;

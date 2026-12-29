@@ -69,7 +69,23 @@ func run(p Params) {
 		}
 	}
 
-	store.SetJob(p.Filename, 20, "thumb")
+	// Build lower-resolution renditions in the background. A rendition failure
+	// must not lose an otherwise usable upload; the original stays playable and
+	// the page simply shows no quality choices.
+	store.SetJob(p.Filename, 20, "renditions")
+	var renditionPaths []string
+	if _, height, err := media.ProbeVideoSize(mp4Path); err != nil {
+		log.Printf("probe video size %s: %v", p.Filename, err)
+	} else if heights := media.PlanRenditionHeights(height); len(heights) > 0 {
+		outputs, err := media.GenerateRenditions(mp4Path, heights)
+		if err != nil {
+			log.Printf("generate renditions %s: %v", p.Filename, err)
+		} else {
+			renditionPaths = outputs
+		}
+	}
+
+	store.SetJob(p.Filename, 23, "thumb")
 	_ = media.ExtractThumbnail(mp4Path, filepath.Join(config.ImagesDir, p.Filename+".png"))
 	duration := media.GetDuration(mp4Path)
 
@@ -114,9 +130,11 @@ func run(p Params) {
 
 	// the record may have been deleted while the job was running
 	if !store.FilenameExists(p.Filename) {
-		for _, path := range []string{mp4Path,
+		cleanup := []string{mp4Path,
 			filepath.Join(config.ImagesDir, p.Filename+".png"),
-			wavPath, vttPath} {
+			wavPath, vttPath}
+		cleanup = append(cleanup, renditionPaths...)
+		for _, path := range cleanup {
 			removeIfExists(path)
 		}
 	}

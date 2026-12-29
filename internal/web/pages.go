@@ -77,19 +77,26 @@ func (s *server) handlePlayer(w http.ResponseWriter, r *http.Request) {
 	// A user-written description is always shown. Legacy/AI summaries still
 	// require a usable transcript, matching the earlier grounding rule.
 	showSummary := strings.TrimSpace(record.Summarize) != "" && (hasTranscript || record.SummaryCustom)
+	qualities, initialQuality := videoQualityOptions(r, filename)
 	renderPage(w, r, "player", record.Title+" - "+siteName, data{
-		"filename":      filename,
-		"targets":       record,
-		"records":       related,
-		"languageList":  languageTargets(filename),
-		"comments":      comments,
-		"commentCount":  commentCount,
-		"commentEtag":   commentEtag,
-		"danmakuColors": config.DanmakuColors,
-		"reaction":      reaction,
-		"favorited":     favorited,
-		"hasTranscript": hasTranscript,
-		"showSummary":   showSummary,
+		"filename":            filename,
+		"targets":             record,
+		"records":             related,
+		"languageList":        languageTargets(filename),
+		"comments":            comments,
+		"commentCount":        commentCount,
+		"commentEtag":         commentEtag,
+		"danmakuColors":       config.DanmakuColors,
+		"reaction":            reaction,
+		"favorited":           favorited,
+		"hasTranscript":       hasTranscript,
+		"showSummary":         showSummary,
+		"commentImageLimit":   config.MaxCommentImages,
+		"commentImageBytes":   config.MaxCommentImageBytes,
+		"commentImagePixels":  config.MaxCommentImagePixels,
+		"videoQualities":      qualities,
+		"initialVideoSrc":     initialQuality.Src,
+		"initialQualityLabel": initialQuality.Label,
 	})
 }
 

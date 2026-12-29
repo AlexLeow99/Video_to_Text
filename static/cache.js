@@ -7,7 +7,7 @@
     'use strict';
 
     var CACHE_NAME = 'mikufans-media-v1';
-    var SHELL_CACHE = 'mikufans-offline-shell-v1';
+    var SHELL_CACHE = 'mikufans-offline-shell-v2';
     var SHELL_URL = '/offline';
     var META_KEY = 'mikufans.videoCache.v1';
     var LANG_KEY = 'mikufans.uiLang';
@@ -154,12 +154,14 @@
         list.forEach(function (item) {
             if (!item || typeof item.filename !== 'string' || !item.filename || seen.has(item.filename)) return;
             seen.add(item.filename);
-            out.push({
+            var entry = {
                 filename: item.filename,
                 title: typeof item.title === 'string' && item.title ? item.title : item.filename,
                 size: Number(item.size) > 0 ? Number(item.size) : 0,
                 cachedAt: typeof item.cachedAt === 'string' && item.cachedAt ? item.cachedAt : new Date().toISOString()
-            });
+            };
+            if (typeof item.quality === 'string' && item.quality) entry.quality = item.quality.slice(0, 24);
+            out.push(entry);
         });
         return out;
     }
@@ -351,6 +353,20 @@
 
     // ------------------------------------------------------------ download
 
+    function resolveVideoSrc(filename, src) {
+        var fallback = '/static/videos/' + encodeURIComponent(filename) + '.mp4';
+        if (typeof src !== 'string' || !src) return fallback;
+        try {
+            var url = new URL(src, window.location.origin);
+            if (url.origin === window.location.origin
+                && url.pathname.indexOf('/static/videos/') === 0
+                && /\.mp4$/.test(url.pathname)) {
+                return url.pathname + url.search;
+            }
+        } catch (err) {}
+        return fallback;
+    }
+
     function cacheVideo(filename, title, options) {
         options = options || {};
         if (!filename) return Promise.reject(makeError('invalid', 'Missing filename'));
@@ -360,6 +376,8 @@
         var controller = options.controller || (typeof AbortController !== 'undefined' ? new AbortController() : null);
         var signal = controller ? controller.signal : undefined;
         var titleText = title || filename;
+        var src = resolveVideoSrc(filename, options.src);
+        var quality = typeof options.quality === 'string' ? options.quality.slice(0, 24) : '';
         var busyInfo = { controller: controller, promise: null, loaded: 0, total: 0, percent: null };
         state.busy.set(filename, busyInfo);
         paintCacheButtons(filename);
@@ -398,7 +416,7 @@
                     await cache.delete(key);
                     await cache.delete(cover);
                 }
-                var resp = await fetch('/static/videos/' + encodeURIComponent(filename) + '.mp4', {
+                var resp = await fetch(src, {
                     method: 'GET',
                     cache: 'no-store',
                     credentials: 'same-origin',
@@ -472,6 +490,7 @@
                 if (signal && signal.aborted) throw makeError('canceled', 'Canceled');
 
                 var entry = { filename: filename, title: titleText, size: loaded, cachedAt: new Date().toISOString() };
+                if (quality) entry.quality = quality;
                 if (!entry.size) {
                     try {
                         var stored = await cache.match(key);
@@ -598,6 +617,9 @@
                 size: entrySize(entry),
                 date: formatDate(entry.cachedAt) || txt('library.cached')
             }));
+        if (entry.quality) {
+            meta.textContent = fmt('library.cache_quality_meta', { quality: entry.quality }) + ' · ' + meta.textContent;
+        }
         main.appendChild(title);
         main.appendChild(meta);
 
@@ -901,6 +923,9 @@
         var result = el('div', 'cache-result');
         result.appendChild(el('span', 'cache-state-icon success', '✓'));
         result.appendChild(el('p', 'cache-result-desc', fmt('library.cache_done_desc', { size: entrySize(entry) })));
+        if (entry.quality) {
+            result.appendChild(el('p', 'cache-quality-note muted', fmt('library.cache_quality_meta', { quality: entry.quality })));
+        }
         var note = el('p', 'cache-offline-note');
         note.id = 'cacheOfflineNote';
         result.appendChild(note);
@@ -930,6 +955,9 @@
         result.appendChild(el('p', 'cache-result-desc', fmt('library.cache_exists_desc', {
             size: entrySize(ctx.entry)
         })));
+        if (ctx.entry && ctx.entry.quality) {
+            result.appendChild(el('p', 'cache-quality-note muted', fmt('library.cache_quality_meta', { quality: ctx.entry.quality })));
+        }
         var note = el('p', 'cache-offline-note');
         note.id = 'cacheOfflineNote';
         result.appendChild(note);
@@ -1066,7 +1094,9 @@
         if (state.swState === 'idle') ensureOfflineShell();
         renderProgressState(ctx);
         focusDialog();
-        var task = cacheVideo(ctx.filename, ctx.title, { controller: ctx.controller });
+        var task = cacheVideo(ctx.filename, ctx.title, {
+            controller: ctx.controller, src: ctx.src, quality: ctx.quality
+        });
         ctx.task = task;
         attachTask(ctx, task);
     }
@@ -1151,6 +1181,8 @@
             filename: filename,
             title: title || filename,
             trigger: trigger || document.activeElement || null,
+            src: trigger && trigger.getAttribute ? trigger.getAttribute('data-cache-src') || '' : '',
+            quality: trigger && trigger.getAttribute ? trigger.getAttribute('data-cache-quality') || '' : '',
             phase: 'checking',
             controller: null,
             task: null,
@@ -1272,7 +1304,8 @@
                     filename: entry.filename,
                     title: entry.title,
                     size: entry.size,
-                    cachedAt: entry.cachedAt
+                    cachedAt: entry.cachedAt,
+                    quality: entry.quality || ''
                 };
             });
         },

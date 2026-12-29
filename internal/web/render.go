@@ -46,6 +46,7 @@ func loadTemplate(lang, page string) (*template.Template, error) {
 			}
 			return template.JS(encoded)
 		},
+		"add": func(a, b int) int { return a + b },
 	}
 	tpl := template.New("layout").Funcs(funcs)
 	files := []string{

@@ -184,9 +184,7 @@ func (s *server) handleDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	store.DeleteUpload(filename)
 	removeUploadFiles(filename)
-	for _, rel := range store.DeleteCommentsFor(filename) {
-		_ = os.Remove(filepath.Join(config.StaticDir, filepath.FromSlash(rel)))
-	}
+	removeCommentImagePaths(store.DeleteCommentsFor(filename))
 	store.DeleteDanmakuFor(filename)
 	store.DeleteReactionsFor(filename)
 	store.DeleteFavoritesFor(filename)

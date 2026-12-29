@@ -243,7 +243,25 @@
     &middot;
     <a href="/offline">{{T "library.offline_title"}}</a>
 </footer>
-<div id="lightbox" class="lightbox" hidden><img alt="preview"></div>
+<div id="lightbox" class="lightbox" role="dialog" aria-modal="true" aria-label="{{T "comments.viewer_aria"}}" hidden>
+    <div class="lightbox-backdrop" data-lightbox-close></div>
+    <div class="lightbox-shell" role="document">
+        <button class="lightbox-close" id="lightboxClose" type="button" data-lightbox-close aria-label="{{T "comments.viewer_close"}}">&times;</button>
+        <button class="lightbox-nav lightbox-prev" id="lightboxPrev" type="button" aria-label="{{T "comments.viewer_prev"}}">&lsaquo;</button>
+        <div class="lightbox-stage" id="lightboxStage">
+            <img id="lightboxImg" alt="" decoding="async">
+            <span class="lightbox-loading" id="lightboxLoading" hidden>{{T "comments.viewer_loading"}}</span>
+        </div>
+        <button class="lightbox-nav lightbox-next" id="lightboxNext" type="button" aria-label="{{T "comments.viewer_next"}}">&rsaquo;</button>
+        <div class="lightbox-bar" id="lightboxBar">
+            <span class="lightbox-counter" id="lightboxCounter"></span>
+            <span class="lightbox-mode" id="lightboxMode" role="status" aria-live="polite"></span>
+            <span class="lightbox-gif-hint" id="lightboxGifHint" hidden>{{T "comments.viewer_gif_hint"}}</span>
+            <span class="lightbox-spacer"></span>
+            <button class="btn primary small lightbox-original-btn" id="lightboxOriginalBtn" type="button">{{T "comments.viewer_original"}}</button>
+        </div>
+    </div>
+</div>
 <div class="avatar-modal" id="globalAvatarModal" hidden>
     <div class="avatar-modal-backdrop" data-global-avatar-cancel></div>
     <section class="avatar-dialog" role="dialog" aria-modal="true" aria-labelledby="globalCropTitle">

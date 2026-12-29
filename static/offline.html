@@ -573,8 +573,9 @@ button:focus-visible, a:focus-visible, video:focus-visible {
             back: '返回列表',
             play: '播放',
             playAria: '播放 {title}',
-            cachedOn: '缓存于 {date}',
-            sizeUnknown: '大小未知',
+    cachedOn: '缓存于 {date}',
+    quality: '清晰度：{quality}',
+    sizeUnknown: '大小未知',
             remove: '移除缓存',
             removeConfirmTitle: '移除这个本机缓存？',
             cancel: '取消',
@@ -607,8 +608,9 @@ button:focus-visible, a:focus-visible, video:focus-visible {
             back: 'Back to list',
             play: 'Play',
             playAria: 'Play {title}',
-            cachedOn: 'Cached {date}',
-            sizeUnknown: 'Unknown size',
+    cachedOn: 'Cached {date}',
+    quality: 'Quality: {quality}',
+    sizeUnknown: 'Unknown size',
             remove: 'Remove cache',
             removeConfirmTitle: 'Remove this cache?',
             cancel: 'Cancel',
@@ -686,12 +688,14 @@ button:focus-visible, a:focus-visible, video:focus-visible {
         list.forEach(function (item) {
             if (!item || typeof item.filename !== 'string' || !item.filename || seen.has(item.filename)) return;
             seen.add(item.filename);
-            out.push({
+            var entry = {
                 filename: item.filename,
                 title: typeof item.title === 'string' && item.title ? item.title : item.filename,
                 size: Number(item.size) > 0 ? Number(item.size) : 0,
                 cachedAt: typeof item.cachedAt === 'string' && item.cachedAt ? item.cachedAt : ''
-            });
+            };
+            if (typeof item.quality === 'string' && item.quality) entry.quality = item.quality;
+            out.push(entry);
         });
         return out;
     }
@@ -736,6 +740,7 @@ button:focus-visible, a:focus-visible, video:focus-visible {
     }
     function metaText(entry) {
         var parts = [formatSize(entry.size)];
+        if (entry.quality) parts.unshift(fmt(dict.quality, { quality: entry.quality }));
         var date = formatDate(entry.cachedAt);
         if (date) parts.push(fmt(dict.cachedOn, { date: date }));
         return parts.join(' · ');

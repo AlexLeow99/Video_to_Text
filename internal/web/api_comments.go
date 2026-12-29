@@ -2,10 +2,10 @@ package web
 
 import (
 	"encoding/json"
-	"io"
+	"errors"
+	"log"
+	"mime/multipart"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -14,8 +14,10 @@ import (
 	"summavox/internal/store"
 )
 
-// handleComments lists (GET) or stores (POST) comments, optionally with an
-// image/GIF attachment (multipart field "image").
+// handleComments lists (GET) or stores (POST) comments. A comment can carry up
+// to config.MaxCommentImages images, sent as repeated "images" multipart
+// fields; the legacy single "image" field is still accepted. Originals are kept
+// for explicit viewing while compressed thumb/preview files drive the UI.
 func (s *server) handleComments(w http.ResponseWriter, r *http.Request) {
 	filename := r.PathValue("filename")
 	record, ok := visibleUploadForAPI(w, r, filename)
@@ -47,46 +49,30 @@ func (s *server) handleComments(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Please log in to comment."})
 		return
 	}
-	if err := r.ParseMultipartForm(16 << 20); err != nil && err != http.ErrNotMultipart {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Could not parse the form."})
+	// Cap the whole request before multipart parsing can buffer arbitrary
+	// amounts of image data. ParseMultipartForm then spills large files to
+	// temporary storage, which RemoveAll reclaims before this handler returns.
+	r.Body = http.MaxBytesReader(w, r.Body, config.MaxCommentRequestBytes)
+	if err := r.ParseMultipartForm(8 << 20); err != nil && err != http.ErrNotMultipart {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{
+				"error": T(r, "comments.image_total_too_large", "count", config.MaxCommentImages, "size", config.MaxCommentImageBytes>>20),
+			})
+			return
+		}
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": T(r, "comments.form_invalid")})
 		return
+	}
+	if r.MultipartForm != nil {
+		defer r.MultipartForm.RemoveAll()
 	}
 	content := strings.TrimSpace(r.FormValue("content"))
 	if runes := []rune(content); len(runes) > 500 {
 		content = string(runes[:500])
 	}
-	imageRel := ""
-	file, header, err := r.FormFile("image")
-	if err == nil && header != nil && header.Filename != "" {
-		defer file.Close()
-		ext := strings.ToLower(filepath.Ext(header.Filename))
-		if !config.AllowedImageExts[ext] {
-			writeJSON(w, http.StatusBadRequest,
-				map[string]string{"error": "Only PNG, JPG, GIF or WebP images are allowed."})
-			return
-		}
-		blob, _ := io.ReadAll(io.LimitReader(file, config.MaxCommentImageBytes+1))
-		if len(blob) > config.MaxCommentImageBytes {
-			writeJSON(w, http.StatusBadRequest,
-				map[string]string{"error": "Image is too large (max 8 MB)."})
-			return
-		}
-		if len(blob) == 0 || !validImageBlob(blob) {
-			writeJSON(w, http.StatusBadRequest,
-				map[string]string{"error": "The uploaded file is not a valid image."})
-			return
-		}
-		name := randomHex(16) + ext
-		if err := os.WriteFile(filepath.Join(config.CommentsDir, name), blob, 0o644); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-			return
-		}
-		imageRel = "uploads/comments/" + name
-	}
-	if content == "" && imageRel == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Comment is empty."})
-		return
-	}
+
+	// Validate thread placement before doing any expensive image decoding.
 	parentID, _ := strconv.ParseInt(strings.TrimSpace(r.FormValue("parent_id")), 10, 64)
 	replyTo := strings.TrimSpace(r.FormValue("reply_to"))
 	if parentID > 0 {
@@ -102,11 +88,39 @@ func (s *server) handleComments(w http.ResponseWriter, r *http.Request) {
 		parentID = 0
 		replyTo = ""
 	}
+
+	uploads := commentUploadHeaders(r)
+	if len(uploads) > config.MaxCommentImages {
+		writeJSON(w, http.StatusBadRequest, map[string]string{
+			"error": T(r, "comments.image_limit", "count", config.MaxCommentImages),
+		})
+		return
+	}
+	if content == "" && len(uploads) == 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Comment is empty."})
+		return
+	}
+	images := []store.CommentImage{}
+	var writtenFiles []string
+	if len(uploads) > 0 {
+		saved, written, err := saveCommentImageUploads(uploads)
+		if err != nil {
+			status, message := commentImageError(r, filename, err)
+			writeJSON(w, status, map[string]string{"error": message})
+			return
+		}
+		images, writtenFiles = saved, written
+	}
+	imageRel := ""
+	if len(images) > 0 {
+		imageRel = images[0].Original
+	}
 	comment := &store.Comment{
 		Filename: filename, Username: user, Content: content,
-		Image: imageRel, CreatedAt: store.Now(), ParentID: parentID, ReplyTo: replyTo,
+		Image: imageRel, Images: images, CreatedAt: store.Now(), ParentID: parentID, ReplyTo: replyTo,
 	}
 	if err := store.InsertComment(comment); err != nil {
+		removeFiles(writtenFiles)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
@@ -120,12 +134,52 @@ func (s *server) handleComments(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"id": comment.ID, "filename": filename, "username": user,
 		"display_name": comment.DisplayName,
-		"content":      content, "image": imageRel, "created_at": comment.CreatedAt,
+		"content":      content, "image": imageRel, "images": images, "created_at": comment.CreatedAt,
 		"parent_id": parentID, "reply_to": replyTo, "pinned": false,
 		"likes": 0, "dislikes": 0, "user_reaction": 0,
 		"can_pin": parentID == 0 && user == record.Username, "can_delete": true,
 		"replies": []store.Comment{},
 	})
+}
+
+// commentUploadHeaders gathers image files in display order. New clients send
+// repeated "images" fields; older clients still send one "image" field.
+func commentUploadHeaders(r *http.Request) []*multipart.FileHeader {
+	if r.MultipartForm == nil {
+		return nil
+	}
+	headers := []*multipart.FileHeader{}
+	for _, field := range []string{"images", "image"} {
+		for _, header := range r.MultipartForm.File[field] {
+			if header == nil {
+				continue
+			}
+			if header.Filename == "" && header.Size == 0 {
+				continue
+			}
+			headers = append(headers, header)
+		}
+	}
+	return headers
+}
+
+// commentImageError maps image processing failures to a status code and a
+// localized, user-safe message. Internal write/decode errors are logged and
+// reported generically.
+func commentImageError(r *http.Request, filename string, err error) (int, string) {
+	switch {
+	case errors.Is(err, errCommentImageTooBig):
+		return http.StatusRequestEntityTooLarge,
+			T(r, "comments.image_too_large", "size", config.MaxCommentImageBytes>>20)
+	case errors.Is(err, errCommentImageTooManyPixels):
+		return http.StatusBadRequest,
+			T(r, "comments.image_too_many_pixels", "megapixels", config.MaxCommentImagePixels/1_000_000)
+	case errors.Is(err, errCommentImageInvalid):
+		return http.StatusBadRequest, T(r, "comments.image_invalid")
+	default:
+		log.Printf("comment image processing %s: %v", filename, err)
+		return http.StatusInternalServerError, T(r, "comments.image_process_failed")
+	}
 }
 
 // decorateComments fills the viewer-dependent permission flags used by both
@@ -168,9 +222,7 @@ func (s *server) handleCommentDelete(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	for _, image := range images {
-		_ = os.Remove(filepath.Join(config.StaticDir, filepath.FromSlash(image)))
-	}
+	removeCommentImagePaths(images)
 	if deleted > 0 {
 		s.commentRevs.bump(filename)
 	}

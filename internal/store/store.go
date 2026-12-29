@@ -4,6 +4,7 @@ package store
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
@@ -53,24 +54,37 @@ type User struct {
 	Bio         string
 }
 
+// CommentImage describes one attached image. Thumb and Preview are generated
+// server-side re-encodes used by the inline list and the lightbox; Original is
+// the untouched uploaded file and is only fetched when the viewer asks for it.
+type CommentImage struct {
+	Thumb    string `json:"thumb"`
+	Preview  string `json:"preview"`
+	Original string `json:"original"`
+	Width    int    `json:"width,omitempty"`
+	Height   int    `json:"height,omitempty"`
+	Animated bool   `json:"animated,omitempty"`
+}
+
 // Comment mirrors one row of the `comments` table.
 type Comment struct {
-	ID           int64     `json:"id"`
-	Filename     string    `json:"filename"`
-	Username     string    `json:"username"`
-	DisplayName  string    `json:"display_name,omitempty"`
-	Content      string    `json:"content"`
-	Image        string    `json:"image"`
-	CreatedAt    string    `json:"created_at"`
-	ParentID     int64     `json:"parent_id"`
-	ReplyTo      string    `json:"reply_to"`
-	Pinned       bool      `json:"pinned"`
-	Likes        int       `json:"likes"`
-	Dislikes     int       `json:"dislikes"`
-	UserReaction int       `json:"user_reaction"`
-	CanPin       bool      `json:"can_pin"`
-	CanDelete    bool      `json:"can_delete"`
-	Replies      []Comment `json:"replies"`
+	ID           int64          `json:"id"`
+	Filename     string         `json:"filename"`
+	Username     string         `json:"username"`
+	DisplayName  string         `json:"display_name,omitempty"`
+	Content      string         `json:"content"`
+	Image        string         `json:"image"`
+	Images       []CommentImage `json:"images,omitempty"`
+	CreatedAt    string         `json:"created_at"`
+	ParentID     int64          `json:"parent_id"`
+	ReplyTo      string         `json:"reply_to"`
+	Pinned       bool           `json:"pinned"`
+	Likes        int            `json:"likes"`
+	Dislikes     int            `json:"dislikes"`
+	UserReaction int            `json:"user_reaction"`
+	CanPin       bool           `json:"can_pin"`
+	CanDelete    bool           `json:"can_delete"`
+	Replies      []Comment      `json:"replies"`
 }
 
 // Danmaku mirrors one row of the `danmaku` table.
@@ -116,7 +130,7 @@ var schemaStatements = []string{
 	`CREATE TABLE IF NOT EXISTS comments (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		filename TEXT NOT NULL, username TEXT NOT NULL,
-		content TEXT, image TEXT, created_at TEXT NOT NULL,
+		content TEXT, image TEXT, images TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL,
 		parent_id INTEGER NOT NULL DEFAULT 0,
 		reply_to TEXT NOT NULL DEFAULT '',
 		pinned INTEGER NOT NULL DEFAULT 0)`,
@@ -215,6 +229,7 @@ func ensureColumns() error {
 		{"parent_id", "INTEGER NOT NULL DEFAULT 0"},
 		{"reply_to", "TEXT NOT NULL DEFAULT ''"},
 		{"pinned", "INTEGER NOT NULL DEFAULT 0"},
+		{"images", "TEXT NOT NULL DEFAULT ''"},
 	}); err != nil {
 		return err
 	}
@@ -498,18 +513,102 @@ func CreateUser(username, email, passwordHash, createdAt string) error {
 // ------------------------------------------------------------- comments
 
 const commentCols = `id, COALESCE(filename,''), COALESCE(username,''), COALESCE(content,''),
-	COALESCE(image,''), COALESCE(created_at,''), COALESCE(parent_id,0), COALESCE(reply_to,''),
-	COALESCE(pinned,0)`
+	COALESCE(image,''), COALESCE(images,''), COALESCE(created_at,''), COALESCE(parent_id,0),
+	COALESCE(reply_to,''), COALESCE(pinned,0)`
+
+// normalizeCommentImages fills missing derivative paths with the original for
+// legacy rows and drops empty placeholders. It keeps the display order.
+func normalizeCommentImages(images []CommentImage) []CommentImage {
+	out := make([]CommentImage, 0, len(images))
+	for _, img := range images {
+		img.Original = strings.TrimSpace(img.Original)
+		img.Thumb = strings.TrimSpace(img.Thumb)
+		img.Preview = strings.TrimSpace(img.Preview)
+		if img.Original == "" {
+			img.Original = img.Preview
+		}
+		if img.Original == "" {
+			img.Original = img.Thumb
+		}
+		if img.Original == "" {
+			continue
+		}
+		if img.Preview == "" {
+			img.Preview = img.Original
+		}
+		if img.Thumb == "" {
+			img.Thumb = img.Preview
+		}
+		out = append(out, img)
+	}
+	return out
+}
+
+// decodeCommentImages reads the JSON array and falls back to the legacy single
+// image column for rows written before multi-image support existed.
+func decodeCommentImages(legacy, raw string) []CommentImage {
+	var images []CommentImage
+	if strings.TrimSpace(raw) != "" {
+		if err := json.Unmarshal([]byte(raw), &images); err != nil {
+			images = nil
+		}
+	}
+	images = normalizeCommentImages(images)
+	legacy = strings.TrimSpace(legacy)
+	if len(images) == 0 && legacy != "" {
+		images = []CommentImage{{
+			Thumb: legacy, Preview: legacy, Original: legacy,
+		}}
+	}
+	return images
+}
+
+func encodeCommentImages(images []CommentImage) (string, error) {
+	images = normalizeCommentImages(images)
+	if len(images) == 0 {
+		return "", nil
+	}
+	encoded, err := json.Marshal(images)
+	if err != nil {
+		return "", err
+	}
+	return string(encoded), nil
+}
+
+// commentImagePaths lists every file that belongs to a comment's images. The
+// three variants share no names, while legacy fallbacks point at the same file
+// three times, so callers get a deduplicated list.
+func commentImagePaths(legacy, raw string) []string {
+	paths := []string{}
+	seen := map[string]bool{}
+	add := func(p string) {
+		p = strings.TrimSpace(p)
+		if p == "" || seen[p] {
+			return
+		}
+		seen[p] = true
+		paths = append(paths, p)
+	}
+	add(legacy)
+	for _, img := range decodeCommentImages("", raw) {
+		add(img.Thumb)
+		add(img.Preview)
+		add(img.Original)
+	}
+	return paths
+}
 
 func scanComment(row interface{ Scan(...any) error }) (*Comment, error) {
 	c := &Comment{Replies: []Comment{}}
 	var pinned int
+	var imagesJSON string
 	err := row.Scan(&c.ID, &c.Filename, &c.Username, &c.Content, &c.Image,
-		&c.CreatedAt, &c.ParentID, &c.ReplyTo, &pinned)
+		&imagesJSON, &c.CreatedAt, &c.ParentID, &c.ReplyTo, &pinned)
 	if err != nil {
 		return nil, err
 	}
 	c.Pinned = pinned != 0
+	c.Images = decodeCommentImages(c.Image, imagesJSON)
 	return c, nil
 }
 
@@ -612,16 +711,59 @@ func CountComments(filename string) int {
 
 // InsertComment stores a comment and fills its ID.
 func InsertComment(c *Comment) error {
+	images := normalizeCommentImages(c.Images)
+	if c.Image == "" && len(images) > 0 {
+		c.Image = images[0].Original
+	}
+	imagesJSON, err := encodeCommentImages(images)
+	if err != nil {
+		return err
+	}
 	result, err := db.Exec(
-		`INSERT INTO comments (filename, username, content, image, created_at, parent_id, reply_to)
-		 VALUES (?,?,?,?,?,?,?)`,
-		c.Filename, c.Username, c.Content, c.Image, c.CreatedAt, c.ParentID, c.ReplyTo)
+		`INSERT INTO comments (filename, username, content, image, images, created_at, parent_id, reply_to)
+		 VALUES (?,?,?,?,?,?,?,?)`,
+		c.Filename, c.Username, c.Content, c.Image, imagesJSON, c.CreatedAt, c.ParentID, c.ReplyTo)
 	if err != nil {
 		return err
 	}
 	c.ID, _ = result.LastInsertId()
+	c.Images = images
 	c.DisplayName = DisplayNameForUsername(c.Username)
 	return nil
+}
+
+// ListLegacyCommentImages returns comments that still only have the old single
+// image column. Startup migration uses it to derive compressed variants and
+// fill the new images column without touching the original files.
+func ListLegacyCommentImages() ([]Comment, error) {
+	rows, err := db.Query(
+		`SELECT id, COALESCE(filename,''), COALESCE(image,'') FROM comments
+		  WHERE COALESCE(image,'') != '' AND COALESCE(images,'') = ''
+		  ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var rowsOut []Comment
+	for rows.Next() {
+		var c Comment
+		if err := rows.Scan(&c.ID, &c.Filename, &c.Image); err != nil {
+			return nil, err
+		}
+		rowsOut = append(rowsOut, c)
+	}
+	return rowsOut, rows.Err()
+}
+
+// UpdateCommentImages stores the derived variants for an existing comment.
+// The legacy image column keeps pointing at the unchanged original.
+func UpdateCommentImages(id int64, images []CommentImage) error {
+	encoded, err := encodeCommentImages(images)
+	if err != nil {
+		return err
+	}
+	_, err = db.Exec(`UPDATE comments SET images = ? WHERE id = ?`, encoded, id)
+	return err
 }
 
 // CommentByID fetches a comment scoped to its video or (nil, nil).
@@ -704,35 +846,40 @@ func SetCommentPinned(filename string, id int64, pinned bool) error {
 // DeleteCommentTree removes a comment and its direct replies (including all
 // reactions) and returns the image paths that the caller should unlink.
 func DeleteCommentTree(filename string, id int64) ([]string, int, error) {
-	rows, err := db.Query(`SELECT id, COALESCE(image,'') FROM comments WHERE filename = ? AND parent_id = ?`, filename, id)
+	rows, err := db.Query(`SELECT id, COALESCE(image,''), COALESCE(images,'') FROM comments WHERE filename = ? AND parent_id = ?`, filename, id)
 	if err != nil {
 		return nil, 0, err
 	}
 	ids := []int64{id}
 	images := []string{}
+	seenImages := map[string]bool{}
+	appendImages := func(legacy, raw string) {
+		for _, p := range commentImagePaths(legacy, raw) {
+			if !seenImages[p] {
+				seenImages[p] = true
+				images = append(images, p)
+			}
+		}
+	}
 	for rows.Next() {
 		var childID int64
-		var image string
-		if err := rows.Scan(&childID, &image); err != nil {
+		var image, imagesJSON string
+		if err := rows.Scan(&childID, &image, &imagesJSON); err != nil {
 			rows.Close()
 			return nil, 0, err
 		}
 		ids = append(ids, childID)
-		if image != "" {
-			images = append(images, image)
-		}
+		appendImages(image, imagesJSON)
 	}
 	rows.Close()
-	var ownImage string
-	if err := db.QueryRow(`SELECT COALESCE(image,'') FROM comments WHERE filename = ? AND id = ?`, filename, id).Scan(&ownImage); err != nil {
+	var ownImage, ownImages string
+	if err := db.QueryRow(`SELECT COALESCE(image,''), COALESCE(images,'') FROM comments WHERE filename = ? AND id = ?`, filename, id).Scan(&ownImage, &ownImages); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, 0, nil
 		}
 		return nil, 0, err
 	}
-	if ownImage != "" {
-		images = append(images, ownImage)
-	}
+	appendImages(ownImage, ownImages)
 	tx, err := db.Begin()
 	if err != nil {
 		return nil, 0, err
@@ -765,13 +912,20 @@ func DeleteComment(id int64) {
 // DeleteCommentsFor removes all comments of a video and returns removed image paths.
 func DeleteCommentsFor(filename string) []string {
 	rows, err := db.Query(
-		`SELECT COALESCE(image,'') FROM comments WHERE filename = ? AND COALESCE(image,'') != ''`, filename)
+		`SELECT COALESCE(image,''), COALESCE(images,'') FROM comments
+		  WHERE filename = ? AND (COALESCE(image,'') != '' OR COALESCE(images,'') != '')`, filename)
 	var paths []string
+	seen := map[string]bool{}
 	if err == nil {
 		for rows.Next() {
-			var p string
-			if rows.Scan(&p) == nil {
-				paths = append(paths, p)
+			var legacy, raw string
+			if rows.Scan(&legacy, &raw) == nil {
+				for _, p := range commentImagePaths(legacy, raw) {
+					if !seen[p] {
+						seen[p] = true
+						paths = append(paths, p)
+					}
+				}
 			}
 		}
 		rows.Close()

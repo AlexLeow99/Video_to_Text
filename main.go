@@ -29,6 +29,9 @@ func main() {
 	if err := store.Init(config.DBPath); err != nil {
 		log.Fatalf("database init failed: %v", err)
 	}
+	if migrated, failed := web.MigrateLegacyCommentImages(); migrated > 0 || failed > 0 {
+		log.Printf("comment image migration: %d converted, %d failed", migrated, failed)
+	}
 	addr := "127.0.0.1:5000"
 	if port := os.Getenv("PORT"); port != "" {
 		addr = "127.0.0.1:" + port

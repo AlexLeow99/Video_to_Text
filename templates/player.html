@@ -347,7 +347,7 @@
         <div class="player-wrap">
             <video id="video" playsinline preload="metadata"
                    poster="/cover/{{.filename}}">
-                <source src="/static/videos/{{.filename}}.mp4" type="video/mp4">
+                <source src="{{.initialVideoSrc}}" type="video/mp4">
                 <track label="{{T "player.subtitle_default"}}" kind="subtitles" srclang="def" default
                        src="/static/subtitles/{{.filename}}.vtt">
                 {{range .languageList}}
@@ -382,6 +382,20 @@
                                 aria-label="{{T "player.video_speed"}}" data-tooltip="{{T "player.video_speed"}}"><span id="videoSpeedLabel">1x</span></button>
                         <div class="vctl-menu" id="videoSpeedMenu" role="listbox" aria-label="{{T "player.video_speed"}}" hidden></div>
                     </div>
+                    {{if gt (len .videoQualities) 1}}
+                    <div class="vctl-menu-wrap" id="videoQualityWrap">
+                        <button class="vctl-btn vctl-text vctl-quality-btn" id="videoQualityBtn" type="button"
+                                aria-haspopup="listbox" aria-expanded="false" aria-controls="videoQualityMenu"
+                                aria-label="{{T "player.video_quality"}}" data-tooltip="{{T "player.video_quality"}}"><span id="videoQualityLabel">{{.initialQualityLabel}}</span></button>
+                        <div class="vctl-menu" id="videoQualityMenu" role="listbox" aria-label="{{T "player.video_quality"}}" hidden>
+                            {{range .videoQualities}}
+                            <button type="button" class="vctl-menu-item{{if .Selected}} is-selected{{end}}" role="option"
+                                    data-quality="{{.Height}}" data-quality-label="{{.Label}}" data-src="{{.Src}}"
+                                    aria-selected="{{if .Selected}}true{{else}}false{{end}}">{{.Label}}</button>
+                            {{end}}
+                        </div>
+                    </div>
+                    {{end}}
                     <div class="vctl-menu-wrap" id="videoSubtitleWrap">
                         <button class="vctl-btn vctl-subtitle-btn" id="videoSubtitleBtn" type="button"
                                 aria-haspopup="listbox" aria-expanded="false" aria-controls="videoSubtitleMenu"
@@ -607,6 +621,7 @@
                     </button>
                     <button class="library-btn cache-btn" id="cacheBtn" type="button"
                             data-cache-filename="{{.filename}}" data-cache-title="{{.targets.Title}}"
+                            data-cache-src="{{.initialVideoSrc}}"{{if gt (len .videoQualities) 1}} data-cache-quality="{{.initialQualityLabel}}"{{end}}
                             aria-label="{{T "library.cache_video_aria" "title" .targets.Title}}">
                         <svg class="ui-icon cache-icon-download" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 4v10m0 0 4-4m-4 4-4-4M5 17.5v1.2A1.3 1.3 0 0 0 6.3 20h11.4a1.3 1.3 0 0 0 1.3-1.3v-1.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
                         <svg class="ui-icon cache-icon-check" aria-hidden="true" viewBox="0 0 24 24"><path d="m5 12.5 4.2 4.2L19 6.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -709,15 +724,18 @@
             <button class="comment-new-note" id="commentNewNote" type="button" aria-live="polite" hidden>{{T "comments.new_available"}}</button>
             <button class="comment-blocked-note" id="commentBlockedNote" type="button" hidden></button>
             <p class="muted comment-login-hint" id="commentLoginHint"{{if .user}} hidden{{end}}>{{T "comments.login_hint"}} <button class="link" type="button" data-login-open data-login-focus="commentText">{{T "nav.login"}}</button></p>
-            <form class="comment-form" id="commentForm"{{if not .user}} hidden{{end}}>
+            <form class="comment-form" id="commentForm" data-max-images="{{.commentImageLimit}}" data-max-bytes="{{.commentImageBytes}}" data-max-pixels="{{.commentImagePixels}}"{{if not .user}} hidden{{end}}>
                 <textarea id="commentText" maxlength="500" placeholder="{{T "comments.placeholder"}}"></textarea>
+                <div class="comment-drop-hint" id="commentDropHint" aria-hidden="true">{{T "comments.image_drop"}}</div>
+                <div class="comment-pending" id="commentPending" aria-live="polite" hidden></div>
                 <div class="comment-tools">
                     <label class="btn ghost small" for="commentImage">{{T "comments.add_image"}}</label>
-                    <input type="file" id="commentImage" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
-                    <span class="muted" id="commentFileName"></span>
-                    <img class="comment-preview" id="commentPreview" alt="preview" hidden>
+                    <input type="file" id="commentImage" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden>
+                    <span class="muted comment-image-count" id="commentImageCount"></span>
                     <button class="btn primary small" type="submit" style="margin-left:auto;">{{T "comments.post"}}</button>
                 </div>
+                <p class="comment-image-hint">{{T "comments.image_hint"}}</p>
+                <p class="comment-image-error" id="commentImageError" role="alert" hidden></p>
             </form>
             <div class="comment-list" id="commentList" role="list">
                 {{range .comments}}{{template "commentItem" .}}{{end}}
@@ -1805,9 +1823,21 @@
         </div>
         {{if .ReplyTo}}<p class="comment-reply-to">{{T "comments.reply_to" "name" .ReplyTo}}</p>{{end}}
         {{if .Content}}<p class="comment-content">{{.Content}}</p>{{end}}
-        {{if .Image}}
-        <img class="comment-img" src="/static/{{.Image}}"
-             alt="comment image" loading="lazy" onclick="openLightbox(this.src)">
+        {{if .Images}}
+        <div class="comment-images" data-count="{{len .Images}}">
+            {{range $index, $image := .Images}}
+            <button class="comment-image-btn" type="button"
+                    data-gallery-index="{{$index}}"
+                    data-thumb="/static/{{$image.Thumb}}"
+                    data-preview="/static/{{$image.Preview}}"
+                    data-original="/static/{{$image.Original}}"
+                    data-width="{{$image.Width}}" data-height="{{$image.Height}}"{{if $image.Animated}} data-animated="true"{{end}}
+                    aria-label="{{T "comments.image_alt" "index" (add $index 1)}}">
+                <img class="comment-thumb" src="/static/{{$image.Thumb}}" alt="" loading="lazy" decoding="async"{{if $image.Width}} width="{{$image.Width}}" height="{{$image.Height}}"{{end}}>
+                {{if $image.Animated}}<span class="comment-gif-badge" aria-hidden="true">GIF</span>{{end}}
+            </button>
+            {{end}}
+        </div>
         {{end}}
         <div class="comment-actions">
             <button type="button" class="comment-act comment-like{{if gt .UserReaction 0}} is-active{{end}}" data-comment-action="like" data-id="{{.ID}}" aria-pressed="{{if gt .UserReaction 0}}true{{else}}false{{end}}" aria-label="{{T "comments.like"}}">

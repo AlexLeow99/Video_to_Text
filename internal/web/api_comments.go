@@ -101,16 +101,6 @@ func (s *server) handleComments(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	s.events.publish(filename, map[string]any{
-		"type": "comment-new",
-		"comment": map[string]any{
-			"id": comment.ID, "filename": filename, "username": user,
-			"display_name": comment.DisplayName, "content": content, "image": imageRel,
-			"created_at": comment.CreatedAt, "parent_id": parentID, "reply_to": replyTo,
-			"pinned": false, "likes": 0, "dislikes": 0, "user_reaction": 0,
-			"replies": []store.Comment{},
-		},
-	})
 	writeJSON(w, http.StatusOK, map[string]any{
 		"id": comment.ID, "filename": filename, "username": user,
 		"display_name": comment.DisplayName,
@@ -164,9 +154,6 @@ func (s *server) handleCommentDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, image := range images {
 		_ = os.Remove(filepath.Join(config.StaticDir, filepath.FromSlash(image)))
-	}
-	if deleted > 0 {
-		s.events.publish(filename, map[string]any{"type": "comment-delete", "comment_id": id})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "deleted": deleted})
 }
@@ -228,10 +215,6 @@ func (s *server) handleCommentReact(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	s.events.publish(filename, map[string]any{
-		"type": "comment-reaction", "comment_id": id,
-		"likes": likes, "dislikes": dislikes, "actor": user, "value": value,
-	})
 	writeJSON(w, http.StatusOK, map[string]any{
 		"likes": likes, "dislikes": dislikes, "user_reaction": userReaction,
 	})
@@ -286,11 +269,6 @@ func (s *server) handleCommentPin(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	// Pinning one comment also unpins any previous one; clients apply the new
-	// single-pin state and fall back to a refresh if they do not know the row.
-	s.events.publish(filename, map[string]any{
-		"type": "comment-pin", "comment_id": id, "pinned": body.Pinned,
-	})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id, "pinned": body.Pinned})
 }
 

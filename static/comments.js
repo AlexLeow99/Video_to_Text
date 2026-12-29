@@ -19,8 +19,11 @@
     var commentMenuOpen = false;
     var commentMenuAnchor = null;
     var commentSettingsOpen = false;
-    var commentRefreshTimer = 0;
+    var COMMENTS_POLL_MS = 180000;
+    var commentPollTimer = 0;
     var commentRefreshSeq = 0;
+    var commentsSignature = '';
+    var refreshBtn = document.getElementById('commentRefreshBtn');
 
     function el(tag, className, text) {
         var node = document.createElement(tag);
@@ -38,13 +41,13 @@
         svg.appendChild(use);
         return svg;
     }
-    function showCommentFlash(text) {
+    function showCommentFlash(text, isError) {
         var host = document.querySelector('.toasts');
         if (!host) {
             host = el('div', 'toasts');
             document.body.appendChild(host);
         }
-        var toast = el('div', 'toast', text);
+        var toast = el('div', 'toast' + (isError ? ' error' : ''), text);
         host.appendChild(toast);
         window.setTimeout(function () { toast.classList.add('hide'); }, 3000);
         window.setTimeout(function () { if (toast.parentNode) toast.parentNode.removeChild(toast); }, 4200);
@@ -62,6 +65,7 @@
                 if (Array.isArray(c.replies) && c.replies.length) walk(c.replies);
             });
         })(commentData);
+        commentsSignature = JSON.stringify(commentData);
     }
     function commentById(id) { return commentMap[id]; }
     function commentEl(id) { return document.getElementById('comment-' + id); }
@@ -404,33 +408,7 @@
         });
     }
 
-    /* ---------------- realtime comment updates ---------------- */
-    function applyViewerFlags(c) {
-        c.can_delete = !!CURRENT_USER && (CURRENT_USER === c.username || (!!COMMENT_OWNER && CURRENT_USER === COMMENT_OWNER));
-        c.can_pin = !!CURRENT_USER && !!COMMENT_OWNER && CURRENT_USER === COMMENT_OWNER && !c.parent_id;
-        if (Array.isArray(c.replies)) c.replies.forEach(applyViewerFlags);
-        return c;
-    }
-    function sortTopComments() {
-        commentData.sort(function (a, b) {
-            var pa = a.pinned ? 1 : 0, pb = b.pinned ? 1 : 0;
-            if (pa !== pb) return pb - pa;
-            return Number(b.id) - Number(a.id);
-        });
-    }
-    function orderTopComments() {
-        sortTopComments();
-        var cursor = commentList.firstElementChild;
-        commentData.forEach(function (c) {
-            var node = commentEl(c.id);
-            if (!node) return;
-            if (node === cursor) {
-                cursor = cursor.nextElementSibling;
-                return;
-            }
-            commentList.insertBefore(node, cursor);
-        });
-    }
+    /* ---------------- reply draft helpers ---------------- */
     function captureReplyDraft() {
         if (!openReplyForm) return null;
         var textarea = openReplyForm.querySelector('textarea');
@@ -454,133 +432,6 @@
         textarea.value = draft.text || '';
         try { textarea.setSelectionRange(draft.start, draft.end); } catch (err) {}
         if (draft.focused) textarea.focus({ preventScroll: true });
-    }
-    function scheduleCommentRefresh() {
-        if (commentRefreshTimer) return;
-        commentRefreshTimer = window.setTimeout(function () {
-            commentRefreshTimer = 0;
-            refreshComments({ preserveDraft: true });
-        }, 120);
-    }
-    function handleRealtimeCommentNew(message) {
-        var c = message && message.comment;
-        if (!c || c.id == null || commentMap[c.id]) return;
-        if (!Array.isArray(c.replies)) c.replies = [];
-        applyViewerFlags(c);
-        if (c.parent_id) {
-            var parent = commentMap[c.parent_id];
-            var parentArticle = parent ? commentEl(parent.id) : null;
-            var main = parentArticle ? parentArticle.querySelector(':scope > .comment-main') : null;
-            if (!parent || !main) { scheduleCommentRefresh(); return; }
-            if (!Array.isArray(parent.replies)) parent.replies = [];
-            parent.replies.push(c);
-            parent.replies.sort(function (a, b) { return Number(a.id) - Number(b.id); });
-            commentMap[c.id] = c;
-            var wrap = main.querySelector(':scope > .comment-replies');
-            if (!wrap) {
-                wrap = el('div', 'comment-replies');
-                wrap.setAttribute('role', 'list');
-                if (openReplyForm && openReplyForm.parentNode === main) main.insertBefore(wrap, openReplyForm);
-                else main.appendChild(wrap);
-            }
-            var next = null;
-            Array.prototype.forEach.call(wrap.children, function (node) {
-                if (!next && node.classList.contains('comment') && Number(node.dataset.id) > Number(c.id)) next = node;
-            });
-            wrap.insertBefore(buildComment(c), next);
-            updateCommentCount(1);
-            applyCommentFilters();
-            if (commentMenuOpen) keepCommentMenuPosition();
-            return;
-        }
-        commentMap[c.id] = c;
-        commentData.push(c);
-        commentList.appendChild(buildComment(c));
-        orderTopComments();
-        updateCommentCount(1);
-        applyCommentFilters();
-        if (commentMenuOpen) keepCommentMenuPosition();
-    }
-    function handleRealtimeCommentReaction(message) {
-        var c = commentById(message && message.comment_id);
-        if (!c) { scheduleCommentRefresh(); return; }
-        c.likes = Number(message.likes) || 0;
-        c.dislikes = Number(message.dislikes) || 0;
-        if (message.actor && CURRENT_USER && message.actor === CURRENT_USER) {
-            c.user_reaction = Number(message.value) || 0;
-        }
-        updateCommentReactionDOM(c.id);
-    }
-    function paintCommentPinned(article, pinned) {
-        if (!article) return;
-        article.classList.toggle('comment-pinned', !!pinned);
-        article.dataset.pinned = pinned ? '1' : '0';
-        var head = article.querySelector(':scope > .comment-main > .comment-head');
-        if (!head) return;
-        var badge = head.querySelector('.comment-pin-badge');
-        if (pinned) {
-            if (!badge) {
-                badge = el('span', 'comment-pin-badge', T('comments.pinned'));
-                var date = head.querySelector(':scope > .muted');
-                head.insertBefore(badge, date || null);
-            }
-        } else if (badge) {
-            badge.remove();
-        }
-    }
-    function handleRealtimeCommentPin(message) {
-        var target = commentById(message && message.comment_id);
-        if (!target) { scheduleCommentRefresh(); return; }
-        var targetId = String(target.id);
-        var inTop = commentData.some(function (c) { return String(c.id) === targetId; });
-        if (!inTop) { scheduleCommentRefresh(); return; }
-        var wantPinned = !!message.pinned;
-        var changed = false;
-        var anchorAffected = false;
-        commentData.forEach(function (c) {
-            var next = wantPinned && String(c.id) === targetId;
-            if (!!c.pinned === next) return;
-            c.pinned = next;
-            changed = true;
-            var article = commentEl(c.id);
-            paintCommentPinned(article, next);
-            if (commentMenuOpen && commentMenuAnchor && article && article.contains(commentMenuAnchor)) anchorAffected = true;
-        });
-        if (!changed) return;
-        orderTopComments();
-        if (anchorAffected) closeCommentMenu(false);
-        else if (commentMenuOpen) keepCommentMenuPosition();
-        applyCommentFilters();
-    }
-    function handleRealtimeCommentDelete(message) {
-        var c = commentById(message && message.comment_id);
-        if (!c) return;
-        var node = commentEl(c.id);
-        if (!node) { scheduleCommentRefresh(); return; }
-        var parent = c.parent_id ? commentById(c.parent_id) : null;
-        if (c.parent_id && !parent) { scheduleCommentRefresh(); return; }
-        if (openReplyForm && node.contains(openReplyForm)) closeReplyForm(false);
-        if (commentMenuOpen && commentMenuAnchor && node.contains(commentMenuAnchor)) closeCommentMenu(false);
-        var removed = 1;
-        if (c.parent_id) {
-            parent.replies = (parent.replies || []).filter(function (r) { return String(r.id) !== String(c.id); });
-            if (node.parentNode) node.parentNode.removeChild(node);
-            if (parent.replies.length === 0) {
-                var parentArticle = commentEl(parent.id);
-                var wrap = parentArticle ? parentArticle.querySelector(':scope > .comment-main > .comment-replies') : null;
-                if (wrap && wrap.parentNode) wrap.parentNode.removeChild(wrap);
-            }
-        } else {
-            var replies = Array.isArray(c.replies) ? c.replies : [];
-            removed += replies.length;
-            replies.forEach(function (r) { delete commentMap[r.id]; });
-            commentData = commentData.filter(function (item) { return String(item.id) !== String(c.id); });
-            if (node.parentNode) node.parentNode.removeChild(node);
-        }
-        delete commentMap[c.id];
-        updateCommentCount(-removed);
-        if (commentMenuOpen) keepCommentMenuPosition();
-        applyCommentFilters();
     }
 
     /* ---------------- comment actions ---------------- */
@@ -625,18 +476,19 @@
     async function refreshComments(options) {
         options = options || {};
         var seq = ++commentRefreshSeq;
-        var draft = options.preserveDraft ? captureReplyDraft() : null;
-        closeReplyForm(false);
-        closeCommentMenu(false);
         try {
             var res = await fetch('/api/comments/' + encodeURIComponent(FILENAME), {
                 headers: { 'Accept': 'application/json' }
             });
             if (seq !== commentRefreshSeq) return false;
-            if (!res.ok) { restoreReplyDraft(draft); return false; }
+            if (!res.ok) return false;
             var rows = await res.json();
             if (seq !== commentRefreshSeq) return false;
-            if (!Array.isArray(rows)) { restoreReplyDraft(draft); return false; }
+            if (!Array.isArray(rows)) return false;
+            if (JSON.stringify(rows) === commentsSignature) return true;
+            var draft = options.preserveDraft ? captureReplyDraft() : null;
+            closeReplyForm(false);
+            closeCommentMenu(false);
             setComments(rows);
             commentList.textContent = '';
             commentData.forEach(function (c) { commentList.appendChild(buildComment(c)); });
@@ -645,7 +497,6 @@
             restoreReplyDraft(draft);
             return true;
         } catch (err) {
-            if (seq === commentRefreshSeq) restoreReplyDraft(draft);
             return false;
         }
     }
@@ -849,12 +700,6 @@
         refreshComments();
     });
 
-    document.addEventListener('realtime:comment-new', function (event) { handleRealtimeCommentNew(event.detail || {}); });
-    document.addEventListener('realtime:comment-reaction', function (event) { handleRealtimeCommentReaction(event.detail || {}); });
-    document.addEventListener('realtime:comment-delete', function (event) { handleRealtimeCommentDelete(event.detail || {}); });
-    document.addEventListener('realtime:comment-pin', function (event) { handleRealtimeCommentPin(event.detail || {}); });
-    document.addEventListener('realtime:sync', function () { scheduleCommentRefresh(); });
-
     try {
         var initial = JSON.parse(document.getElementById('commentsData').textContent || '[]');
         setComments(initial);
@@ -863,4 +708,53 @@
         commentCount = Number(section.dataset.count) || 0;
     }
     applyCommentFilters();
+
+    /* Comments refresh about every three minutes, plus an explicit refresh
+       button. Polling pauses while the tab is hidden and catches up on return;
+       unchanged responses leave the DOM (and any open reply draft) untouched. */
+    function scheduleCommentPoll() {
+        if (commentPollTimer) {
+            window.clearTimeout(commentPollTimer);
+            commentPollTimer = 0;
+        }
+        if (document.hidden) return;
+        commentPollTimer = window.setTimeout(async function () {
+            commentPollTimer = 0;
+            await refreshComments({ preserveDraft: true });
+            scheduleCommentPoll();
+        }, COMMENTS_POLL_MS);
+    }
+    async function refreshCommentsNow() {
+        if (!refreshBtn || refreshBtn.disabled) return;
+        if (commentPollTimer) {
+            window.clearTimeout(commentPollTimer);
+            commentPollTimer = 0;
+        }
+        refreshBtn.disabled = true;
+        refreshBtn.classList.add('is-busy');
+        refreshBtn.setAttribute('aria-busy', 'true');
+        var ok = false;
+        try {
+            ok = await refreshComments({ preserveDraft: true });
+        } finally {
+            refreshBtn.disabled = false;
+            refreshBtn.classList.remove('is-busy');
+            refreshBtn.removeAttribute('aria-busy');
+        }
+        showCommentFlash(ok ? T('comments.refreshed') : T('comments.refresh_failed'), !ok);
+        scheduleCommentPoll();
+    }
+    if (refreshBtn) refreshBtn.addEventListener('click', refreshCommentsNow);
+    document.addEventListener('visibilitychange', function () {
+        if (document.hidden) {
+            if (commentPollTimer) {
+                window.clearTimeout(commentPollTimer);
+                commentPollTimer = 0;
+            }
+            return;
+        }
+        refreshComments({ preserveDraft: true });
+        scheduleCommentPoll();
+    });
+    scheduleCommentPoll();
 })();

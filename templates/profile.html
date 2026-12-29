@@ -1,10 +1,5 @@
 {{define "content"}}
 <div class="profile-shell" id="profileShell" data-username="{{.user}}">
-    <div class="profile-lead">
-        <span class="profile-kicker">{{T "profile.kicker"}}</span>
-        <span>{{T "profile.intro"}}</span>
-    </div>
-
     <section class="profile-hero" id="profileHero">
         <div class="profile-hero-body">
             <div class="avatar-editor" id="avatarEditor">
@@ -35,13 +30,7 @@
                 <button class="btn ghost avatar-remove-btn" id="avatarRemoveBtn" type="button"{{if not .hasCustomAvatar}} hidden{{end}}>{{T "profile.remove_avatar"}}</button>
             </div>
         </div>
-        <div class="profile-hero-foot">
-            <span class="avatar-hint">
-                <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M11 15V5.8L8.4 8.4 7 7l5-5 5 5-1.4 1.4L13 5.8V15h-2Zm-7 2h2v2h12v-2h2v4H4v-4Z"/></svg>
-                {{T "profile.avatar_hint"}}
-            </span>
-            <p class="form-status avatar-status" id="avatarStatus" role="status" aria-live="polite"></p>
-        </div>
+        <p class="form-status avatar-status" id="avatarStatus" role="status" aria-live="polite"></p>
         <div class="profile-drop-overlay" aria-hidden="true">
             <span>{{T "profile.avatar_drop"}}</span>
         </div>
@@ -82,46 +71,6 @@
 
     <div class="profile-columns">
         <div class="profile-main-column">
-            <section class="profile-panel" id="profileDetails">
-                <div class="profile-panel-head">
-                    <div>
-                        <h2>{{T "profile.details_title"}}</h2>
-                        <p>{{T "profile.details_sub"}}</p>
-                    </div>
-                </div>
-                <form id="profileForm" novalidate>
-                    <div class="form-grid">
-                        <div class="field">
-                            <label for="displayName">{{T "profile.display_name"}}</label>
-                            <input type="text" id="displayName" name="displayName" value="{{.info.DisplayName}}" maxlength="40" autocomplete="name" placeholder="{{T "profile.display_name_placeholder"}}">
-                            <small class="field-hint">{{T "profile.display_name_hint"}}</small>
-                        </div>
-                        <div class="field">
-                            <label for="email">{{T "profile.email"}}</label>
-                            <input type="email" id="email" name="email" value="{{.info.Email}}" maxlength="254" autocomplete="email" required>
-                            <small class="field-hint">{{T "profile.email_private"}}</small>
-                        </div>
-                        <div class="field field-full">
-                            <div class="field-label-row">
-                                <label for="bio">{{T "profile.bio"}}</label>
-                                <span class="char-count" id="bioCount" aria-hidden="true">0 / 180</span>
-                            </div>
-                            <textarea id="bio" name="bio" rows="4" maxlength="180" placeholder="{{T "profile.bio_placeholder"}}">{{.info.Bio}}</textarea>
-                            <small class="field-hint">{{T "profile.bio_hint"}}</small>
-                        </div>
-                        <div class="field">
-                            <label for="username">{{T "profile.username"}}</label>
-                            <input type="text" id="username" value="{{.user}}" readonly aria-readonly="true">
-                            <small class="field-hint">{{T "profile.username_hint"}}</small>
-                        </div>
-                    </div>
-                    <div class="profile-form-actions">
-                        <p class="form-status" id="profileStatus" role="status" aria-live="polite"></p>
-                        <button class="btn primary" id="saveProfileBtn" type="submit">{{T "profile.save"}}</button>
-                    </div>
-                </form>
-            </section>
-
             <section class="profile-panel" id="recentUploads">
                 <div class="profile-panel-head profile-panel-head-row">
                     <h2>{{T "profile.recent_title"}}</h2>
@@ -174,35 +123,93 @@
                         <span>{{T "nav.manage"}}</span>
                         <span class="recent-arrow" aria-hidden="true">&rsaquo;</span>
                     </a>
+                    <button class="quick-action" id="quickEditProfile" type="button" data-profile-dialog="profile">
+                        <span class="quick-action-icon" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="m4 20 4.4-1 10.8-10.8a2.1 2.1 0 0 0-3-3L5.4 16 4 20ZM14.7 6.7l2.5 2.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                        </span>
+                        <span>{{T "profile.quick_edit"}}</span>
+                        <span class="recent-arrow" aria-hidden="true">&rsaquo;</span>
+                    </button>
+                    <button class="quick-action" id="quickChangePassword" type="button" data-profile-dialog="password">
+                        <span class="quick-action-icon" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5M12 14.5v2.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                        </span>
+                        <span>{{T "profile.quick_password"}}</span>
+                        <span class="recent-arrow" aria-hidden="true">&rsaquo;</span>
+                    </button>
                 </nav>
-            </section>
-
-            <section class="profile-panel" id="profileSecurity">
-                <div class="profile-panel-head">
-                    <h2>{{T "profile.security_title"}}</h2>
-                    <p>{{T "profile.security_sub"}}</p>
-                </div>
-                <form id="passwordForm" novalidate>
-                    <div class="field">
-                        <label for="currentPassword">{{T "profile.current_password"}}</label>
-                        <input type="password" id="currentPassword" name="currentPassword" autocomplete="current-password" required>
-                    </div>
-                    <div class="field">
-                        <label for="newPassword">{{T "profile.new_password"}}</label>
-                        <input type="password" id="newPassword" name="newPassword" autocomplete="new-password" minlength="8" maxlength="128" required>
-                    </div>
-                    <div class="field">
-                        <label for="confirmPassword">{{T "profile.confirm_password"}}</label>
-                        <input type="password" id="confirmPassword" name="confirmPassword" autocomplete="new-password" minlength="8" maxlength="128" required>
-                    </div>
-                    <div class="profile-form-actions profile-form-actions-stack">
-                        <p class="form-status" id="passwordStatus" role="status" aria-live="polite"></p>
-                        <button class="btn primary" id="changePasswordBtn" type="submit">{{T "profile.change_password"}}</button>
-                    </div>
-                </form>
             </section>
         </aside>
     </div>
+</div>
+
+<div class="avatar-modal profile-dialog-modal" id="profileEditModal" hidden>
+    <div class="avatar-modal-backdrop" data-profile-dialog-close></div>
+    <section class="avatar-dialog profile-dialog" role="dialog" aria-modal="true" aria-labelledby="profileEditTitle">
+        <div class="avatar-dialog-head">
+            <div>
+                <h2 id="profileEditTitle">{{T "profile.quick_edit"}}</h2>
+            </div>
+            <button class="avatar-dialog-close" type="button" data-profile-dialog-close aria-label="{{T "common.cancel"}}">&times;</button>
+        </div>
+        <form id="profileForm" novalidate>
+            <div class="form-grid">
+                <div class="field">
+                    <label for="displayName">{{T "profile.display_name"}}</label>
+                    <input type="text" id="displayName" name="displayName" value="{{.info.DisplayName}}" maxlength="40" autocomplete="name" placeholder="{{T "profile.display_name_placeholder"}}">
+                </div>
+                <div class="field">
+                    <label for="email">{{T "profile.email"}}</label>
+                    <input type="email" id="email" name="email" value="{{.info.Email}}" maxlength="254" autocomplete="email" required>
+                </div>
+                <div class="field field-full">
+                    <div class="field-label-row">
+                        <label for="bio">{{T "profile.bio"}}</label>
+                        <span class="char-count" id="bioCount" aria-hidden="true">0 / 180</span>
+                    </div>
+                    <textarea id="bio" name="bio" rows="4" maxlength="180" placeholder="{{T "profile.bio_placeholder"}}">{{.info.Bio}}</textarea>
+                </div>
+                <div class="field">
+                    <label for="username">{{T "profile.username"}}</label>
+                    <input type="text" id="username" value="{{.user}}" readonly aria-readonly="true">
+                </div>
+            </div>
+            <div class="profile-form-actions">
+                <p class="form-status" id="profileStatus" role="status" aria-live="polite"></p>
+                <button class="btn primary" id="saveProfileBtn" type="submit">{{T "profile.save"}}</button>
+            </div>
+        </form>
+    </section>
+</div>
+
+<div class="avatar-modal profile-dialog-modal" id="passwordModal" hidden>
+    <div class="avatar-modal-backdrop" data-profile-dialog-close></div>
+    <section class="avatar-dialog profile-dialog profile-dialog-narrow" role="dialog" aria-modal="true" aria-labelledby="passwordTitle">
+        <div class="avatar-dialog-head">
+            <div>
+                <h2 id="passwordTitle">{{T "profile.quick_password"}}</h2>
+            </div>
+            <button class="avatar-dialog-close" type="button" data-profile-dialog-close aria-label="{{T "common.cancel"}}">&times;</button>
+        </div>
+        <form id="passwordForm" novalidate>
+            <div class="field">
+                <label for="currentPassword">{{T "profile.current_password"}}</label>
+                <input type="password" id="currentPassword" name="currentPassword" autocomplete="current-password" required>
+            </div>
+            <div class="field">
+                <label for="newPassword">{{T "profile.new_password"}}</label>
+                <input type="password" id="newPassword" name="newPassword" autocomplete="new-password" minlength="8" maxlength="128" required>
+            </div>
+            <div class="field">
+                <label for="confirmPassword">{{T "profile.confirm_password"}}</label>
+                <input type="password" id="confirmPassword" name="confirmPassword" autocomplete="new-password" minlength="8" maxlength="128" required>
+            </div>
+            <div class="profile-form-actions profile-form-actions-stack">
+                <p class="form-status" id="passwordStatus" role="status" aria-live="polite"></p>
+                <button class="btn primary" id="changePasswordBtn" type="submit">{{T "profile.change_password"}}</button>
+            </div>
+        </form>
+    </section>
 </div>
 
 <div class="avatar-modal" id="avatarModal" hidden>

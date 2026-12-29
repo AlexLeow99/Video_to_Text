@@ -251,6 +251,18 @@
         chooseAvatarFile(files[0]);
     });
     window.addEventListener('blur', clearDragState);
+    // The header avatar is a drop target on every signed-in page; on the
+    // profile page it routes into this same crop dialog.
+    window.profileAvatarDropHandler = function (file) {
+        clearDragState();
+        if (!avatarModal.hidden) return false;
+        if (!file) {
+            setStatus(avatarStatus, T('profile.choose_image'), 'error');
+            return false;
+        }
+        chooseAvatarFile(file);
+        return true;
+    };
 
     cropCanvas.addEventListener('pointerdown', function (event) {
         if (!cropImage || cropSaving || (event.pointerType === 'mouse' && event.button !== 0)) return;
@@ -518,6 +530,79 @@
         } finally {
             passwordSaving = false;
             setBusy(changePasswordBtn, false);
+        }
+    });
+
+    /* ---------------------------------------------------- quick-action dialogs */
+    var profileDialogs = {
+        profile: document.getElementById('profileEditModal'),
+        password: document.getElementById('passwordModal')
+    };
+    var openProfileDialog = null;
+    var profileDialogReturnFocus = null;
+
+    function closeProfileDialog(restoreFocus) {
+        if (!openProfileDialog) return;
+        var modal = openProfileDialog;
+        openProfileDialog = null;
+        modal.hidden = true;
+        if (!avatarModal || avatarModal.hidden) document.body.classList.remove('profile-modal-open');
+        var target = profileDialogReturnFocus;
+        profileDialogReturnFocus = null;
+        if (restoreFocus && target && document.contains(target) && target.focus) {
+            target.focus({ preventScroll: true });
+        }
+    }
+
+    function openProfileDialogByName(name, trigger) {
+        var modal = profileDialogs[name];
+        if (!modal) return;
+        if (avatarModal && !avatarModal.hidden) return;
+        if (openProfileDialog) closeProfileDialog(false);
+        profileDialogReturnFocus = trigger || document.activeElement || null;
+        openProfileDialog = modal;
+        if (name === 'profile') setStatus(profileStatus, '', '');
+        else setStatus(passwordStatus, '', '');
+        modal.hidden = false;
+        document.body.classList.add('profile-modal-open');
+        var first = modal.querySelector('input:not([readonly]):not([disabled]), textarea:not([disabled])')
+            || modal.querySelector('button:not([disabled])');
+        if (first) first.focus({ preventScroll: true });
+    }
+
+    document.querySelectorAll('[data-profile-dialog]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            openProfileDialogByName(btn.getAttribute('data-profile-dialog'), btn);
+        });
+    });
+    Object.keys(profileDialogs).forEach(function (name) {
+        var modal = profileDialogs[name];
+        if (!modal) return;
+        modal.querySelectorAll('[data-profile-dialog-close]').forEach(function (el) {
+            el.addEventListener('click', function () { closeProfileDialog(true); });
+        });
+    });
+    document.addEventListener('keydown', function (event) {
+        if (!openProfileDialog) return;
+        if (event.key === 'Escape') {
+            event.preventDefault();
+            event.stopPropagation();
+            closeProfileDialog(true);
+            return;
+        }
+        if (event.key !== 'Tab') return;
+        var focusable = Array.prototype.slice.call(
+            openProfileDialog.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')
+        ).filter(function (el) { return el.getClientRects().length > 0; });
+        if (!focusable.length) return;
+        var first = focusable[0];
+        var last = focusable[focusable.length - 1];
+        if (event.shiftKey && (document.activeElement === first || !openProfileDialog.contains(document.activeElement))) {
+            event.preventDefault();
+            last.focus();
+        } else if (!event.shiftKey && (document.activeElement === last || !openProfileDialog.contains(document.activeElement))) {
+            event.preventDefault();
+            first.focus();
         }
     });
 })();

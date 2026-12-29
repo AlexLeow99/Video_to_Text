@@ -245,6 +245,9 @@ img { max-width: 100%; }
 .avatar-trigger:hover .avatar,
 .avatar-trigger[aria-expanded="true"] .avatar { border-color: var(--accent-ink); }
 .avatar-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.avatar-trigger.avatar-drop-over { outline: 3px dashed var(--accent); outline-offset: 3px; }
+.avatar-trigger.avatar-drop-over .avatar { transform: scale(1.08); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 24%, transparent); }
+.avatar-trigger.avatar-uploading { opacity: 0.6; cursor: progress; }
 
 .dropdown {
     display: none;
@@ -798,6 +801,7 @@ label { display: block; margin-bottom: 4px; font-size: 13px; color: var(--muted)
 }
 .avatar-hint { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12.5px; }
 .avatar-status { margin: 0; }
+.profile-hero > .avatar-status { margin: 10px 2px 0; }
 .profile-drop-overlay {
     position: absolute;
     inset: 0;
@@ -946,6 +950,17 @@ label { display: block; margin-bottom: 4px; font-size: 13px; color: var(--muted)
 }
 .quick-action .recent-arrow { margin-left: auto; font-size: 19px; }
 .quick-action:hover .recent-arrow { color: var(--accent-ink); }
+button.quick-action {
+    width: 100%;
+    border: 0;
+    background: transparent;
+    font: inherit;
+    font-size: 13.5px;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+}
+button.quick-action:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* offline avatar cropper */
 .avatar-modal { position: fixed; inset: 0; z-index: 600; display: flex; align-items: center; justify-content: center; padding: 20px; }
@@ -1000,6 +1015,11 @@ label { display: block; margin-bottom: 4px; font-size: 13px; color: var(--muted)
 .crop-controls .link { flex: 0 0 auto; font-size: 12.5px; white-space: nowrap; }
 .avatar-dialog .form-status { margin-bottom: 2px; }
 .avatar-dialog-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 10px; }
+.profile-dialog { width: min(600px, 100%); }
+.profile-dialog.profile-dialog-narrow { width: min(440px, 100%); }
+.profile-dialog .avatar-dialog-head { margin-bottom: 12px; }
+.profile-dialog .form-grid { margin-bottom: 2px; }
+.profile-dialog .profile-form-actions { margin-top: 6px; }
 body.profile-modal-open { overflow: hidden; }
 
 /* in-place login dialog */

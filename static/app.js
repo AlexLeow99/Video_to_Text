@@ -881,3 +881,128 @@ window.initBlockedWordsEditor = function (options) {
         focus: function () { inputEl.focus({ preventScroll: true }); }
     };
 };
+
+/* Small top-center toast usable from any page-level helper. */
+window.showAppToast = function (message, isError) {
+    if (!message) return;
+    var host = document.querySelector('.toasts');
+    if (!host) {
+        host = document.createElement('div');
+        host.className = 'toasts';
+        document.body.appendChild(host);
+    }
+    var toast = document.createElement('div');
+    toast.className = 'toast' + (isError ? ' error' : '');
+    toast.textContent = message;
+    host.appendChild(toast);
+    window.setTimeout(function () { toast.classList.add('hide'); }, 4500);
+    window.setTimeout(function () { if (toast.parentNode) toast.parentNode.removeChild(toast); }, 5200);
+};
+
+/* Drag an image onto the top-right header avatar to change it. On the profile
+   page this routes into the same avatar crop dialog; elsewhere a quick upload
+   is sent straight to the normalizing avatar endpoint. */
+(function initHeaderAvatarDragDrop() {
+    function bindHeaderAvatarDrop() {
+        var trigger = document.querySelector('#navUser .avatar-trigger');
+        if (!trigger || trigger.dataset.avatarDropReady === '1') return;
+        trigger.dataset.avatarDropReady = '1';
+        var depth = 0;
+        function hasFiles(event) {
+            var dt = event.dataTransfer;
+            if (!dt || !dt.types) return false;
+            for (var i = 0; i < dt.types.length; i++) {
+                if (dt.types[i] === 'Files') return true;
+            }
+            return false;
+        }
+        function clear() {
+            depth = 0;
+            trigger.classList.remove('avatar-drop-over');
+        }
+        function toastError(key) {
+            if (window.showAppToast) window.showAppToast(window.T(key), true);
+        }
+        trigger.addEventListener('dragenter', function (event) {
+            if (!hasFiles(event) || trigger.classList.contains('avatar-uploading')) return;
+            event.preventDefault();
+            depth += 1;
+            trigger.classList.add('avatar-drop-over');
+        });
+        trigger.addEventListener('dragover', function (event) {
+            if (!hasFiles(event) || trigger.classList.contains('avatar-uploading')) return;
+            event.preventDefault();
+            event.stopPropagation();
+            try { event.dataTransfer.dropEffect = 'copy'; } catch (err) {}
+            trigger.classList.add('avatar-drop-over');
+        });
+        trigger.addEventListener('dragleave', function () {
+            depth = Math.max(0, depth - 1);
+            if (depth === 0) trigger.classList.remove('avatar-drop-over');
+        });
+        trigger.addEventListener('drop', function (event) {
+            if (!hasFiles(event)) return;
+            event.preventDefault();
+            event.stopPropagation();
+            clear();
+            if (trigger.classList.contains('avatar-uploading')) return;
+            var files = event.dataTransfer.files;
+            if (!files || files.length !== 1) {
+                toastError('profile.choose_image');
+                return;
+            }
+            var file = files[0];
+            if (window.profileAvatarDropHandler) {
+                window.profileAvatarDropHandler(file);
+                return;
+            }
+            var allowedType = /^image\/(png|jpeg|jpg|gif|webp)$/i.test(file.type || '')
+                || (!file.type && /\.(png|jpe?g|gif|webp)$/i.test(file.name || ''));
+            if (!allowedType) {
+                toastError('profile.avatar_unsupported');
+                return;
+            }
+            if (file.size > 8 * 1024 * 1024) {
+                toastError('profile.avatar_drop_limit');
+                return;
+            }
+            trigger.classList.add('avatar-uploading');
+            var form = new FormData();
+            form.append('avatar', file, file.name || 'avatar.png');
+            fetch('/api/profile/avatar', {
+                method: 'POST',
+                body: form,
+                credentials: 'same-origin',
+                headers: { 'Accept': 'application/json' }
+            }).then(function (response) {
+                return response.json().catch(function () { return null; }).then(function (data) {
+                    if (!response.ok) {
+                        throw new Error((data && data.error) || window.T('profile.avatar_failed'));
+                    }
+                    return data || {};
+                });
+            }).then(function (data) {
+                var url = data.avatar_url || '';
+                if (url) {
+                    document.querySelectorAll('[data-auth-avatar]').forEach(function (img) { img.src = url; });
+                }
+                if (window.refreshAccountIdentity) {
+                    window.refreshAccountIdentity(window.CURRENT_USER || '', url);
+                }
+                if (window.showAppToast) window.showAppToast(window.T('profile.avatar_saved'), false);
+            }).catch(function (err) {
+                if (window.showAppToast) {
+                    window.showAppToast((err && err.message) || window.T('profile.avatar_failed'), true);
+                }
+            }).finally(function () {
+                trigger.classList.remove('avatar-uploading');
+            });
+        });
+        window.addEventListener('blur', clear);
+    }
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', bindHeaderAvatarDrop);
+    } else {
+        bindHeaderAvatarDrop();
+    }
+})();

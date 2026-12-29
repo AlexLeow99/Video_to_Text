@@ -16,8 +16,8 @@ func TestFavoritesStoreLifecycleAndVisibility(t *testing.T) {
 		}
 	})
 	for _, u := range []*Upload{
-		{Filename: "pub1", Title: "Public One", Username: "alice", Status: "ready", Progress: 100, Stage: "done"},
-		{Filename: "pub2", Title: "Public Two", Username: "bob", Status: "ready", Progress: 100, Stage: "done"},
+		{Filename: "pub1", Title: "Public One", Username: "alice", Status: "ready", Progress: 100, Stage: "done", Published: true},
+		{Filename: "pub2", Title: "Public Two", Username: "bob", Status: "ready", Progress: 100, Stage: "done", Published: true},
 		{Filename: "hidden", Title: "Alice Draft", Username: "alice", Status: "ready", Progress: 100, Stage: "done"},
 		{Filename: "proc", Title: "Processing", Username: "alice", Status: "processing", Progress: 40, Stage: "converting"},
 	} {

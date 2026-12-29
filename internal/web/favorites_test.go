@@ -146,18 +146,13 @@ func seedFavoriteUpload(t *testing.T, filename, title, owner string, ready, publ
 	t.Helper()
 	u := &store.Upload{
 		Filename: filename, Title: title, Username: owner,
-		Status: "ready", Progress: 100, Stage: "done",
+		Status: "ready", Progress: 100, Stage: "done", Published: published,
 	}
 	if !ready {
 		u.Status, u.Progress, u.Stage = "processing", 35, "converting"
 	}
 	if err := store.InsertUpload(u); err != nil {
 		t.Fatalf("insert %s: %v", filename, err)
-	}
-	if !published {
-		if err := store.SetPublished(filename, false); err != nil {
-			t.Fatalf("unpublish %s: %v", filename, err)
-		}
 	}
 }
 

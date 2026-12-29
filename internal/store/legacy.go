@@ -64,7 +64,7 @@ func migrateLegacy() {
 					Duration: duration, Summarize: record["summarize"],
 					SummaryLang: firstNonEmpty(record["summaryLang"], record["summary_language"]),
 					Source:      source, SourceURL: sourceURL,
-					Status: "ready", Progress: 100, Stage: "done",
+					Status: "ready", Progress: 100, Stage: "done", Published: true,
 				}
 				if !FilenameExists(filename) {
 					_ = InsertUpload(u)

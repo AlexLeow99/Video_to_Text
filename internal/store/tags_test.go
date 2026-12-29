@@ -16,7 +16,7 @@ func TestUpdateTagsPersistsAndSearchFindsTags(t *testing.T) {
 			db = nil
 		}
 	})
-	if err := InsertUpload(&Upload{Filename: "tagged", Title: "Tagged", Username: "alice", Status: "ready", Progress: 100, Stage: "done"}); err != nil {
+	if err := InsertUpload(&Upload{Filename: "tagged", Title: "Tagged", Username: "alice", Status: "ready", Progress: 100, Stage: "done", Published: true}); err != nil {
 		t.Fatal(err)
 	}
 	UpdateTags("tagged", []string{"#Music Video", "PumpIt", "music video", "", "C++"})

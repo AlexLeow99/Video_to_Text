@@ -563,6 +563,29 @@
 
         <h1 class="watch-title">{{.targets.Title}}</h1>
 
+        {{if and .user (eq .user .targets.Username) (eq .targets.Status "ready") (not .targets.Published)}}
+        <section class="publish-banner" id="ownerPublishBanner" aria-labelledby="ownerPublishTitle">
+            <div class="publish-banner-copy">
+                <span class="publish-banner-icon" aria-hidden="true">
+                    <svg class="ui-icon" viewBox="0 0 24 24"><use href="#i-eye"></use></svg>
+                </span>
+                <div>
+                    <strong id="ownerPublishTitle">{{T "player.publish_ready_title"}}</strong>
+                    <p>{{T "player.publish_ready_hint"}}</p>
+                </div>
+            </div>
+            <form class="publish-banner-form" action="/manageVideo/publish" method="post">
+                <input type="hidden" name="filename" value="{{.filename}}">
+                <input type="hidden" name="published" value="1">
+                <input type="hidden" name="next" value="/player/{{.filename}}">
+                <button class="btn primary small" id="publishVideoBtn" type="submit">
+                    <svg class="btn-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="2.6" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
+                    {{T "player.publish_now"}}
+                </button>
+            </form>
+        </section>
+        {{end}}
+
         <div class="watch-engagement">
             <div class="watch-engagement-main">
                 <div class="reaction-group" aria-label="{{T "player.reaction_aria"}}">

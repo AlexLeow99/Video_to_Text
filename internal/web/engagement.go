@@ -107,8 +107,20 @@ func (s *server) handleReaction(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// publishRedirectTarget returns where the publish toggle should land. Only the
+// video's own preview and the manage list are accepted, so a hidden "next"
+// field can never turn this endpoint into an open redirect.
+func publishRedirectTarget(r *http.Request, filename string) string {
+	next := strings.TrimSpace(r.FormValue("next"))
+	if next == "/player/"+filename || next == "/manageVideo" {
+		return next
+	}
+	return "/manageVideo"
+}
+
 // handlePublish toggles public listing. It is a normal form POST from the
-// owner's manage page, with the same login + ownership checks as delete.
+// owner's manage page or preview page, with the same login + ownership checks
+// as delete.
 func (s *server) handlePublish(w http.ResponseWriter, r *http.Request) {
 	user, ok := requireLogin(w, r)
 	if !ok {
@@ -124,10 +136,11 @@ func (s *server) handlePublish(w http.ResponseWriter, r *http.Request) {
 	if !owned {
 		return
 	}
+	target := publishRedirectTarget(r, filename)
 	publish := r.FormValue("published") == "1"
 	if publish && record.Status != "ready" {
 		addFlash(w, r, "error", T(r, "flash.publish_not_ready"))
-		http.Redirect(w, r, "/manageVideo", http.StatusSeeOther)
+		http.Redirect(w, r, target, http.StatusSeeOther)
 		return
 	}
 	if err := store.SetPublished(filename, publish); err != nil {
@@ -137,7 +150,7 @@ func (s *server) handlePublish(w http.ResponseWriter, r *http.Request) {
 		}
 		log.Printf("publish toggle %s: %v", filename, err)
 		addFlash(w, r, "error", T(r, "flash.publish_failed"))
-		http.Redirect(w, r, "/manageVideo", http.StatusSeeOther)
+		http.Redirect(w, r, target, http.StatusSeeOther)
 		return
 	}
 	if publish {
@@ -145,5 +158,5 @@ func (s *server) handlePublish(w http.ResponseWriter, r *http.Request) {
 	} else {
 		addFlash(w, r, "message", T(r, "flash.video_unpublished"))
 	}
-	http.Redirect(w, r, "/manageVideo", http.StatusSeeOther)
+	http.Redirect(w, r, target, http.StatusSeeOther)
 }

@@ -353,14 +353,20 @@ func UploadsByUser(username string) ([]Upload, error) {
 		`SELECT `+uploadCols+` FROM uploads WHERE username = ? ORDER BY id DESC`, username)
 }
 
-// InsertUpload stores a new upload row and fills its ID.
+// InsertUpload stores a new upload row and fills its ID. Published is written
+// explicitly: new uploads leave it false until the owner publishes, while
+// legacy migration can pass true to preserve old visibility.
 func InsertUpload(u *Upload) error {
+	published := 0
+	if u.Published {
+		published = 1
+	}
 	result, err := db.Exec(
 		`INSERT INTO uploads (filename, title, username, date, model, language,
-			duration, summarize, summary_lang, source, source_url, status, progress, stage, error)
-		 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			duration, summarize, summary_lang, source, source_url, status, progress, stage, error, published)
+		 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		u.Filename, u.Title, u.Username, u.Date, u.Model, u.Language, u.Duration,
-		u.Summarize, u.SummaryLang, u.Source, u.SourceURL, u.Status, u.Progress, u.Stage, u.Error)
+		u.Summarize, u.SummaryLang, u.Source, u.SourceURL, u.Status, u.Progress, u.Stage, u.Error, published)
 	if err != nil {
 		return err
 	}
@@ -381,14 +387,16 @@ func SetJob(filename string, progress int, stage string) {
 		progress, stage, filename)
 }
 
-// FinishUpload marks a job ready and stores its final metadata.
+// FinishUpload marks a job ready and stores its final metadata. A processed
+// upload always finishes unpublished; the owner publishes it explicitly. This
+// also keeps jobs that were already running during an upgrade private.
 func FinishUpload(filename, title string, duration float64, summary, aiError string) {
 	if len(aiError) > 500 {
 		aiError = aiError[:500]
 	}
 	_, _ = db.Exec(
 		`UPDATE uploads SET title = ?, duration = ?, summarize = ?, summary_custom = 0, status = 'ready',
-			progress = 100, stage = 'done', error = ? WHERE filename = ?`,
+			progress = 100, stage = 'done', error = ?, published = 0 WHERE filename = ?`,
 		title, duration, summary, aiError, filename)
 }
 

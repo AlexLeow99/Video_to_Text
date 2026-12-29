@@ -16,7 +16,7 @@ func TestEngagementViewsPublishAndReactionRules(t *testing.T) {
 		}
 	})
 	for _, u := range []*Upload{
-		{Filename: "published", Title: "Published", Username: "alice", Status: "ready", Progress: 100, Stage: "done"},
+		{Filename: "published", Title: "Published", Username: "alice", Status: "ready", Progress: 100, Stage: "done", Published: true},
 		{Filename: "failed", Title: "Failed", Username: "alice", Status: "failed", Progress: 10, Stage: "failed"},
 	} {
 		if err := InsertUpload(u); err != nil {
@@ -25,7 +25,7 @@ func TestEngagementViewsPublishAndReactionRules(t *testing.T) {
 	}
 	got, err := UploadByFilename("published")
 	if err != nil || got == nil || !got.Published || got.Views != 0 {
-		t.Fatalf("legacy/new rows should default to published with 0 views: %+v err=%v", got, err)
+		t.Fatalf("explicitly published rows should keep their flag with 0 views: %+v err=%v", got, err)
 	}
 	for i := 1; i <= 2; i++ {
 		views, err := IncrementViews("published")

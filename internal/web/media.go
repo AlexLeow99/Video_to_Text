@@ -87,6 +87,7 @@ func (s *server) handleUpload(w http.ResponseWriter, r *http.Request) {
 		Filename: filename, Title: title, Username: user, Date: store.Now(),
 		Model: model, Language: videoLanguage, SummaryLang: summaryLang,
 		Source: "upload", Status: "processing", Progress: 0, Stage: "queued",
+		Published: false, // keep new uploads private until the owner publishes
 	}
 	if err := store.InsertUpload(record); err != nil {
 		_ = os.Remove(rawPath)
@@ -157,7 +158,7 @@ func (s *server) handleYouTube(w http.ResponseWriter, r *http.Request) {
 		Filename: filename, Title: title, Username: user, Date: store.Now(),
 		Model: model, Language: videoLanguage, SummaryLang: summaryLang,
 		Source: "youtube", SourceURL: url, Status: "processing",
-		Progress: 0, Stage: "queued",
+		Progress: 0, Stage: "queued", Published: false,
 	}
 	if err := store.InsertUpload(record); err != nil {
 		addFlash(w, r, "error", err.Error())

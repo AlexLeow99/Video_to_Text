@@ -4226,3 +4226,77 @@ body.cache-modal-open { overflow: hidden; }
     }
     .card-action-btn:hover, .favorite-card:hover { transform: none; }
 }
+
+/* ============================================================
+   Manual publishing: uploads stay private until the owner clicks Publish
+   ============================================================ */
+
+.publish-private-note {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    margin: 14px 0 16px;
+    padding: 10px 13px;
+    border: 1px solid color-mix(in srgb, var(--accent) 36%, var(--border));
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--accent) 8%, var(--panel));
+    color: var(--text);
+    font-size: 13px;
+    line-height: 1.6;
+}
+.publish-private-note svg {
+    flex: 0 0 auto;
+    width: 18px;
+    height: 18px;
+    margin-top: 1px;
+    color: var(--accent-ink);
+}
+
+.publish-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 16px;
+    margin: 0 0 12px;
+    padding: 12px 14px;
+    border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border));
+    border-radius: 14px;
+    background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 12%, var(--panel)), color-mix(in srgb, var(--panel) 88%, transparent));
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.07);
+}
+.publish-banner-copy {
+    display: flex;
+    flex: 1 1 320px;
+    align-items: flex-start;
+    gap: 10px;
+    min-width: 0;
+}
+.publish-banner-icon {
+    display: grid;
+    flex: 0 0 auto;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+    color: var(--accent-ink);
+}
+.publish-banner-icon .ui-icon { width: 18px; height: 18px; }
+.publish-banner-copy strong { display: block; font-size: 14px; line-height: 1.4; }
+.publish-banner-copy p { margin: 2px 0 0; color: var(--muted); font-size: 12.5px; line-height: 1.6; }
+.publish-banner-form { flex: 0 0 auto; }
+.publish-banner-form .btn { min-height: 36px; }
+.publish-banner-form .btn-icon { width: 15px; height: 15px; }
+
+@media (max-width: 620px) {
+    .publish-private-note { margin: 12px 0 14px; padding: 9px 11px; font-size: 12.5px; }
+    .publish-banner { align-items: stretch; padding: 11px 12px; }
+    .publish-banner-copy { flex-basis: 100%; }
+    .publish-banner-form { flex: 1 1 100%; }
+    .publish-banner-form .btn { width: 100%; }
+}
+@media (max-width: 380px) {
+    .publish-banner-copy { gap: 8px; }
+    .publish-banner-icon { width: 30px; height: 30px; }
+}

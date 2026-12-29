@@ -34,6 +34,7 @@
                     <div class="cover-controls">
                         <input type="file" id="coverFile" name="cover" class="cover-file-input" accept="image/png,image/jpeg,image/webp,image/gif" required>
                         <label for="coverFile" class="btn soft small cover-pick">{{T "edit.cover_choose"}}</label>
+                        <button class="btn ghost small cover-adjust" id="coverAdjustBtn" type="button">{{T "edit.cover_adjust"}}</button>
                         <button class="btn primary small" id="coverSaveBtn" type="submit" disabled>{{T "edit.cover_save"}}</button>
                         <span class="muted cover-filename" id="coverFileName">{{T "edit.cover_none"}}</span>
                         <span class="cover-error" id="coverError" role="alert" hidden></span>
@@ -111,6 +112,34 @@
             </div>
         </form>
     </div>
+</div>
+
+<div class="avatar-modal cover-crop-modal" id="coverCropModal" hidden>
+    <div class="avatar-modal-backdrop" data-cover-cancel></div>
+    <section class="avatar-dialog cover-crop-dialog" role="dialog" aria-modal="true" aria-labelledby="coverCropTitle">
+        <div class="avatar-dialog-head">
+            <div>
+                <h2 id="coverCropTitle">{{T "edit.cover_crop_title"}}</h2>
+                <p>{{T "edit.cover_crop_tip"}}</p>
+            </div>
+            <button class="avatar-dialog-close" type="button" data-cover-cancel aria-label="{{T "common.cancel"}}">&times;</button>
+        </div>
+        <div class="crop-stage cover-crop-stage">
+            <canvas id="coverCropCanvas" class="crop-canvas cover-crop-canvas" width="1280" height="720" tabindex="0" aria-label="{{T "edit.cover_crop_canvas"}}"></canvas>
+            <div class="cover-crop-grid" aria-hidden="true"></div>
+        </div>
+        <div class="crop-controls cover-crop-controls">
+            <label for="coverCropZoom">{{T "edit.cover_crop_zoom"}}</label>
+            <input type="range" id="coverCropZoom" min="1" max="3" step="0.01" value="1">
+            <span class="cover-zoom-value" id="coverCropZoomValue">100%</span>
+            <button class="link" id="coverCropReset" type="button">{{T "edit.cover_crop_reset"}}</button>
+        </div>
+        <p class="form-status" id="coverCropStatus" role="status" aria-live="polite"></p>
+        <div class="avatar-dialog-actions">
+            <button class="btn ghost" type="button" data-cover-cancel>{{T "common.cancel"}}</button>
+            <button class="btn primary" id="coverCropApply" type="button">{{T "edit.cover_crop_apply"}}</button>
+        </div>
+    </section>
 </div>
 
 <div class="loading-overlay" id="loadingOverlay" hidden>
@@ -211,45 +240,327 @@
         });
     }
 
-    (function initCoverPreview() {
+    (function initCoverEditor() {
         const fileInput = document.getElementById('coverFile');
         const preview = document.getElementById('coverPreview');
         const saveBtn = document.getElementById('coverSaveBtn');
+        const adjustBtn = document.getElementById('coverAdjustBtn');
         const nameEl = document.getElementById('coverFileName');
         const errorEl = document.getElementById('coverError');
-        if (!fileInput || !preview || !saveBtn) return;
+        const form = document.getElementById('coverForm');
+        const modal = document.getElementById('coverCropModal');
+        const canvas = document.getElementById('coverCropCanvas');
+        const zoomRange = document.getElementById('coverCropZoom');
+        const zoomValue = document.getElementById('coverCropZoomValue');
+        const cropReset = document.getElementById('coverCropReset');
+        const cropApply = document.getElementById('coverCropApply');
+        const cropStatus = document.getElementById('coverCropStatus');
+        if (!fileInput || !preview || !saveBtn || !form || !modal || !canvas) return;
+
         const initialSrc = preview.getAttribute('src') || '';
-        let objectUrl = '';
-        function resetSelection(messageKey) {
-            if (objectUrl) { URL.revokeObjectURL(objectUrl); objectUrl = ''; }
-            fileInput.value = '';
-            preview.src = initialSrc;
-            saveBtn.disabled = true;
-            if (nameEl) nameEl.textContent = T('edit.cover_none');
-            if (errorEl) {
-                errorEl.hidden = !messageKey;
-                errorEl.textContent = messageKey ? T(messageKey) : '';
+        const TARGET_ASPECT = 16 / 9;
+        const MAX_COVER_BYTES = 8 * 1024 * 1024;
+        const CROP_W = 1280, CROP_H = 720;
+        let pendingFile = null;
+        let pendingUrl = '';
+        let pendingName = '';
+        let cropImage = null;
+        let cropSourceUrl = '';
+        let cropOpenedFromPicker = false;
+        let cropState = { zoom: 1, x: 0, y: 0 };
+        let cropDragging = false;
+        let cropPointerId = null;
+        let cropLastX = 0, cropLastY = 0;
+        let modalReturnFocus = null;
+        let cropSaving = false;
+
+        function setError(key) {
+            if (!errorEl) return;
+            errorEl.hidden = !key;
+            errorEl.textContent = key ? T(key) : '';
+        }
+        function setCropStatus(key) {
+            if (!cropStatus) return;
+            cropStatus.textContent = key ? T(key) : '';
+            cropStatus.classList.toggle('is-error', !!key);
+        }
+        function assignInputFile(file) {
+            try {
+                const dt = new DataTransfer();
+                if (file) dt.items.add(file);
+                fileInput.files = dt.files;
+            } catch (err) {
+                if (!file) fileInput.value = '';
             }
         }
-        fileInput.addEventListener('change', function () {
-            if (errorEl) { errorEl.hidden = true; errorEl.textContent = ''; }
-            if (objectUrl) { URL.revokeObjectURL(objectUrl); objectUrl = ''; }
-            const file = fileInput.files && fileInput.files[0];
-            if (!file) {
+        function releasePendingUrl() {
+            if (pendingUrl) { URL.revokeObjectURL(pendingUrl); pendingUrl = ''; }
+        }
+        function renderPendingState() {
+            if (pendingFile) {
+                preview.src = pendingUrl || initialSrc;
+                saveBtn.disabled = false;
+                if (nameEl) nameEl.textContent = pendingName || pendingFile.name;
+            } else {
                 preview.src = initialSrc;
                 saveBtn.disabled = true;
                 if (nameEl) nameEl.textContent = T('edit.cover_none');
-                return;
             }
+            if (adjustBtn) adjustBtn.disabled = !preview.getAttribute('src');
+        }
+
+        /* ---- 16:9 cover crop stage ---- */
+        function cropDims() {
+            const iw = cropImage.naturalWidth || cropImage.width || 1;
+            const ih = cropImage.naturalHeight || cropImage.height || 1;
+            const aspect = iw / ih;
+            let baseW = 1, baseH = 1;
+            if (aspect >= TARGET_ASPECT) baseW = aspect / TARGET_ASPECT;
+            else baseH = TARGET_ASPECT / aspect;
+            return { w: baseW * cropState.zoom, h: baseH * cropState.zoom };
+        }
+        function clampCrop() {
+            const dims = cropDims();
+            const maxX = Math.max(0, (dims.w - 1) / 2);
+            const maxY = Math.max(0, (dims.h - 1) / 2);
+            cropState.x = Math.max(-maxX, Math.min(maxX, cropState.x));
+            cropState.y = Math.max(-maxY, Math.min(maxY, cropState.y));
+        }
+        function drawCrop(ctx, W, H) {
+            const dims = cropDims();
+            ctx.setTransform(1, 0, 0, 1, 0, 0);
+            ctx.clearRect(0, 0, W, H);
+            ctx.setTransform(W, 0, 0, H, 0, 0);
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = 'high';
+            ctx.drawImage(cropImage, 0.5 + cropState.x - dims.w / 2, 0.5 + cropState.y - dims.h / 2, dims.w, dims.h);
+        }
+        function renderCrop() {
+            if (!cropImage) return;
+            clampCrop();
+            const ctx = canvas.getContext('2d');
+            if (!ctx) { setCropStatus('edit.cover_unreadable'); return; }
+            drawCrop(ctx, canvas.width, canvas.height);
+            if (zoomValue) zoomValue.textContent = Math.round(cropState.zoom * 100) + '%';
+            if (zoomRange && document.activeElement !== zoomRange) zoomRange.value = String(cropState.zoom);
+        }
+        function setCropZoom(z) {
+            if (!cropImage) return;
+            cropState.zoom = Math.max(1, Math.min(3, z));
+            if (zoomRange) zoomRange.value = String(cropState.zoom);
+            renderCrop();
+        }
+        function resetCrop() {
+            cropState = { zoom: 1, x: 0, y: 0 };
+            if (zoomRange) zoomRange.value = '1';
+            renderCrop();
+        }
+        function closeCropper(restoreFocus) {
+            if (modal.hidden) return;
+            const returnTarget = modalReturnFocus;
+            modal.hidden = true;
+            document.body.classList.remove('cover-crop-open');
+            if (cropSourceUrl) { URL.revokeObjectURL(cropSourceUrl); cropSourceUrl = ''; }
+            cropImage = null;
+            cropDragging = false;
+            cropPointerId = null;
+            cropOpenedFromPicker = false;
+            modalReturnFocus = null;
+            if (restoreFocus && returnTarget && returnTarget.focus) returnTarget.focus({ preventScroll: true });
+        }
+        function openCropper(image, sourceUrl, opener, fromPicker) {
+            cropImage = image;
+            cropSourceUrl = sourceUrl || '';
+            cropOpenedFromPicker = !!fromPicker;
+            cropState = { zoom: 1, x: 0, y: 0 };
+            if (zoomRange) zoomRange.value = '1';
+            if (zoomValue) zoomValue.textContent = '100%';
+            setCropStatus('');
+            modalReturnFocus = opener || adjustBtn || null;
+            modal.hidden = false;
+            document.body.classList.add('cover-crop-open');
+            renderCrop();
+            if (canvas.focus) canvas.focus({ preventScroll: true });
+        }
+        function cancelCropper() {
+            if (cropSaving || modal.hidden) return;
+            const fromPicker = cropOpenedFromPicker;
+            const returnTarget = modalReturnFocus;
+            closeCropper(false);
+            if (fromPicker) {
+                assignInputFile(pendingFile);
+                renderPendingState();
+            }
+            setError('');
+            if (returnTarget && returnTarget.focus) returnTarget.focus({ preventScroll: true });
+        }
+        function openCoverFromFile(file) {
+            if (!file) { assignInputFile(pendingFile); renderPendingState(); return; }
+            setError('');
             const allowedType = /^image\/(png|jpeg|gif|webp)$/i.test(file.type || '')
                 || /\.(png|jpe?g|gif|webp)$/i.test(file.name || '');
-            if (!allowedType) { resetSelection('edit.cover_invalid_type'); return; }
-            if (file.size > 8 * 1024 * 1024) { resetSelection('edit.cover_too_large'); return; }
-            objectUrl = URL.createObjectURL(file);
-            preview.src = objectUrl;
-            saveBtn.disabled = false;
-            if (nameEl) nameEl.textContent = file.name;
+            if (!allowedType) {
+                assignInputFile(pendingFile);
+                renderPendingState();
+                setError('edit.cover_invalid_type');
+                return;
+            }
+            if (file.size > MAX_COVER_BYTES) {
+                assignInputFile(pendingFile);
+                renderPendingState();
+                setError('edit.cover_too_large');
+                return;
+            }
+            const url = URL.createObjectURL(file);
+            const img = new Image();
+            img.onload = function () { openCropper(img, url, adjustBtn, true); };
+            img.onerror = function () {
+                URL.revokeObjectURL(url);
+                assignInputFile(pendingFile);
+                renderPendingState();
+                setError('edit.cover_unreadable');
+            };
+            img.src = url;
+        }
+        function openCoverAdjust() {
+            if (!preview.getAttribute('src')) return;
+            setError('');
+            const img = new Image();
+            img.onload = function () { openCropper(img, '', adjustBtn, false); };
+            img.onerror = function () { setError('edit.cover_unreadable'); };
+            img.src = preview.currentSrc || preview.src;
+        }
+        function exportCropBlob() {
+            return new Promise(function (resolve, reject) {
+                try {
+                    const out = document.createElement('canvas');
+                    out.width = CROP_W;
+                    out.height = CROP_H;
+                    const ctx = out.getContext('2d');
+                    if (!ctx) { reject(new Error('no canvas')); return; }
+                    drawCrop(ctx, CROP_W, CROP_H);
+                    out.toBlob(function (blob) {
+                        if (blob) resolve(blob);
+                        else reject(new Error('could not encode cover'));
+                    }, 'image/png');
+                } catch (err) { reject(err); }
+            });
+        }
+
+        fileInput.addEventListener('change', function () {
+            const file = fileInput.files && fileInput.files[0];
+            if (!file) { assignInputFile(pendingFile); renderPendingState(); return; }
+            openCoverFromFile(file);
         });
+        if (adjustBtn) adjustBtn.addEventListener('click', openCoverAdjust);
+        zoomRange.addEventListener('input', function () {
+            const value = parseFloat(zoomRange.value);
+            cropState.zoom = Math.max(1, Math.min(3, isFinite(value) ? value : 1));
+            renderCrop();
+        });
+        cropReset.addEventListener('click', resetCrop);
+        canvas.addEventListener('pointerdown', function (event) {
+            if (!cropImage || cropSaving || (event.pointerType === 'mouse' && event.button !== 0)) return;
+            event.preventDefault();
+            cropDragging = true;
+            cropPointerId = event.pointerId;
+            cropLastX = event.clientX;
+            cropLastY = event.clientY;
+            if (canvas.setPointerCapture) {
+                try { canvas.setPointerCapture(event.pointerId); } catch (err) {}
+            }
+            canvas.focus({ preventScroll: true });
+        });
+        canvas.addEventListener('pointermove', function (event) {
+            if (!cropDragging || event.pointerId !== cropPointerId || !cropImage) return;
+            const rect = canvas.getBoundingClientRect();
+            if (!rect.width || !rect.height) return;
+            cropState.x += (event.clientX - cropLastX) / rect.width;
+            cropState.y += (event.clientY - cropLastY) / rect.height;
+            cropLastX = event.clientX;
+            cropLastY = event.clientY;
+            renderCrop();
+        });
+        function endCropDrag(event) {
+            if (!cropDragging || (event && cropPointerId !== null && event.pointerId !== cropPointerId)) return;
+            cropDragging = false;
+            if (canvas.releasePointerCapture && cropPointerId !== null) {
+                try { canvas.releasePointerCapture(cropPointerId); } catch (err) {}
+            }
+            cropPointerId = null;
+        }
+        canvas.addEventListener('pointerup', endCropDrag);
+        canvas.addEventListener('pointercancel', endCropDrag);
+        canvas.addEventListener('lostpointercapture', function () { cropDragging = false; cropPointerId = null; });
+        canvas.addEventListener('keydown', function (event) {
+            if (!cropImage || cropSaving) return;
+            const step = event.shiftKey ? 0.08 : 0.025;
+            let handled = true;
+            if (event.key === 'ArrowLeft') cropState.x -= step;
+            else if (event.key === 'ArrowRight') cropState.x += step;
+            else if (event.key === 'ArrowUp') cropState.y -= step;
+            else if (event.key === 'ArrowDown') cropState.y += step;
+            else handled = false;
+            if (handled) { event.preventDefault(); renderCrop(); }
+        });
+        canvas.addEventListener('wheel', function (event) {
+            if (!cropImage || cropSaving) return;
+            event.preventDefault();
+            setCropZoom(cropState.zoom + (event.deltaY < 0 ? 0.08 : -0.08));
+        }, { passive: false });
+        modal.querySelectorAll('[data-cover-cancel]').forEach(function (el) {
+            el.addEventListener('click', cancelCropper);
+        });
+        document.addEventListener('keydown', function (event) {
+            if (modal.hidden) return;
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                event.stopPropagation();
+                cancelCropper();
+                return;
+            }
+            if (event.key !== 'Tab') return;
+            const focusable = Array.prototype.slice.call(
+                modal.querySelectorAll('button:not([disabled]), input:not([disabled]), [tabindex="0"]')
+            ).filter(function (el) { return el.getClientRects().length > 0; });
+            if (!focusable.length) return;
+            const first = focusable[0];
+            const last = focusable[focusable.length - 1];
+            if (event.shiftKey && (document.activeElement === first || !modal.contains(document.activeElement))) {
+                event.preventDefault();
+                last.focus();
+            } else if (!event.shiftKey && (document.activeElement === last || !modal.contains(document.activeElement))) {
+                event.preventDefault();
+                first.focus();
+            }
+        });
+        cropApply.addEventListener('click', async function () {
+            if (!cropImage || cropSaving) return;
+            cropSaving = true;
+            cropApply.disabled = true;
+            setCropStatus('');
+            try {
+                const blob = await exportCropBlob();
+                const cropped = new File([blob], 'cover-cropped.png', { type: 'image/png' });
+                releasePendingUrl();
+                pendingFile = cropped;
+                pendingUrl = URL.createObjectURL(blob);
+                pendingName = cropped.name;
+                assignInputFile(cropped);
+                setError('');
+                renderPendingState();
+                closeCropper(false);
+                if (saveBtn && !saveBtn.disabled) saveBtn.focus({ preventScroll: true });
+            } catch (err) {
+                setCropStatus('edit.cover_unreadable');
+            } finally {
+                cropSaving = false;
+                cropApply.disabled = false;
+            }
+        });
+
+        assignInputFile(null);
+        renderPendingState();
     })();
 
     document.querySelectorAll('button[formaction]').forEach(function (btn) {

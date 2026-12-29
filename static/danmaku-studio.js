@@ -444,7 +444,12 @@
             sidePanel.style.height = '';
             return;
         }
-        var h = Math.round(playerWrap.getBoundingClientRect().height);
+        // While the scroll-away mini player is active the player is fixed;
+        // align the side panel to the placeholder that preserves its slot.
+        var measure = playerWrap;
+        var miniSpacer = document.getElementById('playerMiniSpacer');
+        if (miniSpacer && miniSpacer.dataset.active === 'true') measure = miniSpacer;
+        var h = Math.round(measure.getBoundingClientRect().height);
         sidePanel.style.height = h > 0 ? h + 'px' : '';
     }
     function setStatus(text, kind) {

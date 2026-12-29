@@ -306,6 +306,18 @@
     <symbol id="i-fullscreen-exit" viewBox="0 0 24 24">
         <path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
     </symbol>
+    <symbol id="i-mini-restore" viewBox="0 0 24 24">
+        <rect x="3.5" y="8.5" width="11.5" height="12" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.8"/>
+        <path d="M13.5 9.5 20 3M14.5 3H20v5.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="i-grip" viewBox="0 0 24 24">
+        <circle cx="9" cy="6" r="1.6" fill="currentColor"/>
+        <circle cx="15" cy="6" r="1.6" fill="currentColor"/>
+        <circle cx="9" cy="12" r="1.6" fill="currentColor"/>
+        <circle cx="15" cy="12" r="1.6" fill="currentColor"/>
+        <circle cx="9" cy="18" r="1.6" fill="currentColor"/>
+        <circle cx="15" cy="18" r="1.6" fill="currentColor"/>
+    </symbol>
     <symbol id="i-pip" viewBox="0 0 24 24">
         <rect x="2.8" y="4.5" width="18.4" height="15" rx="2.4" fill="none" stroke="currentColor" stroke-width="1.8"/>
         <rect x="11.5" y="11" width="7.8" height="5.6" rx="1.2" fill="currentColor"/>
@@ -331,6 +343,7 @@
             <p class="muted" style="margin-top:12px;">{{T "player.processing_hint"}}</p>
         </div>
         {{else}}
+        <div class="player-mini-spacer" id="playerMiniSpacer" aria-hidden="true"></div>
         <div class="player-wrap">
             <video id="video" playsinline preload="metadata"
                    poster="/cover/{{.filename}}">
@@ -392,6 +405,20 @@
                             aria-label="{{T "player.video_fullscreen"}}" data-tooltip="{{T "player.video_fullscreen"}}">
                         <svg class="ui-icon vctl-fs-enter" aria-hidden="true"><use href="#i-fullscreen"></use></svg>
                         <svg class="ui-icon vctl-fs-exit" aria-hidden="true"><use href="#i-fullscreen-exit"></use></svg>
+                    </button>
+                </div>
+            </div>
+            <div class="mini-player-ui" id="miniPlayerUi" role="region" aria-label="{{T "player.mini_player"}}" hidden>
+                <button class="mini-player-grip" id="miniMoveBtn" type="button" data-mini-drag="true" aria-label="{{T "player.mini_move"}}" title="{{T "player.mini_drag_hint"}}">
+                    <svg class="ui-icon" aria-hidden="true"><use href="#i-grip"></use></svg>
+                </button>
+                <div class="mini-player-actions" id="miniPlayerActions">
+                    <button class="mini-player-btn mini-player-play" id="miniPlayBtn" type="button" aria-label="{{T "player.video_play"}}" title="{{T "player.video_play"}}">
+                        <svg class="ui-icon mini-play-icon" aria-hidden="true"><use href="#i-play"></use></svg>
+                        <svg class="ui-icon mini-pause-icon" aria-hidden="true"><use href="#i-pause"></use></svg>
+                    </button>
+                    <button class="mini-player-btn" id="miniRestoreBtn" type="button" aria-label="{{T "player.mini_restore"}}" title="{{T "player.mini_restore"}}">
+                        <svg class="ui-icon" aria-hidden="true"><use href="#i-mini-restore"></use></svg>
                     </button>
                 </div>
             </div>
@@ -946,13 +973,16 @@
     let bottomLineBusy = [];
     let lastRenderT = -1;
     let lastUpdateT = -1;
+    let layerScale = 1;
+
+    function layerFontScale() { return fontScale() * layerScale; }
 
     function fontSizePx(size) {
         const base = size === 's' ? 17 : (size === 'l' ? 28 : 22);
-        return base * fontScale();
+        return base * layerFontScale();
     }
     function scrollSpeed(W) {
-        return Math.max(110, W / 8) * speedFactor();   // crossing the player takes ~8s at 100%
+        return Math.max(110 * layerScale, W / 8) * speedFactor();   // crossing the player takes ~8s at 100%
     }
     function lowerBound(T) {
         let lo = 0, hi = danmakuList.length;
@@ -983,7 +1013,7 @@
     }
 
     function pickScrollLane(start, width, W) {
-        const laneH = SCROLL_LANE_H * fontScale();
+        const laneH = SCROLL_LANE_H * layerFontScale();
         const lanes = Math.max(2, Math.floor(layer.clientHeight / laneH));
         const speed = scrollSpeed(W);
         for (let i = 0; i < lanes; i++) {
@@ -998,7 +1028,7 @@
     }
     function pickFixedLine(mode, start, hold) {
         const arr = mode === 'top' ? topLineBusy : bottomLineBusy;
-        const lines = Math.max(2, Math.floor(layer.clientHeight * 0.45 / (FIXED_LANE_H * fontScale())));
+        const lines = Math.max(2, Math.floor(layer.clientHeight * 0.45 / (FIXED_LANE_H * layerFontScale())));
         for (let i = 0; i < lines; i++) {
             if (!arr[i] || arr[i] <= start) { arr[i] = start + hold; return i; }
         }
@@ -1118,7 +1148,7 @@
             const speed = scrollSpeed(W);
             if ((T - start) * speed >= W + width) { el.remove(); return; }  // already gone
             const lane = pickScrollLane(start, width, W);
-            el.style.top = (lane * SCROLL_LANE_H * fontScale() + 8) + 'px';
+            el.style.top = (lane * SCROLL_LANE_H * layerFontScale() + 8 * layerScale) + 'px';
             el.style.transform = 'translateX(' + Math.round(W - (T - start) * speed) + 'px)';
             active.set(item.id, { el: el, mode: 'scroll', start: start, speed: speed, width: width, hold: 0 });
         } else {
@@ -1129,10 +1159,10 @@
             el.textContent = item.content;
             el.style.color = item.color || '#ffffff';
             el.style.fontSize = fontSizePx(item.size) + 'px';
-            const fixedH = FIXED_LANE_H * fontScale();
+            const fixedH = FIXED_LANE_H * layerFontScale();
             const line = pickFixedLine(mode, start, hold);
-            if (mode === 'top') el.style.top = (line * fixedH + 6) + 'px';
-            else el.style.bottom = (line * fixedH + 50) + 'px';
+            if (mode === 'top') el.style.top = (line * fixedH + 6 * layerScale) + 'px';
+            else el.style.bottom = (line * fixedH + 50 * layerScale) + 'px';
             layer.appendChild(el);
             active.set(item.id, { el: el, mode: mode, start: start, speed: 0, width: 0, hold: hold });
         }
@@ -1241,6 +1271,13 @@
         getList: function () { return danmakuList; },
         add: addDanmaku,
         refresh: refreshDanmakuList,
+        getScale: function () { return layerScale; },
+        setScale: function (scale) {
+            const next = Math.max(0.5, Math.min(1, Number(scale) || 1));
+            if (Math.abs(next - layerScale) < 0.005) return;
+            layerScale = next;
+            rebuildAt(video ? video.currentTime : 0);
+        },
         seek: function (time) {
             if (video && isFinite(Number(time))) video.currentTime = Math.max(0, Number(time));
         },
@@ -1680,6 +1717,7 @@
 </script>
 <script src="{{asset "danmaku-studio.js"}}"></script>
 <script src="{{asset "player-controls.js"}}"></script>
+<script src="{{asset "player-mini.js"}}"></script>
 <script src="{{asset "comments.js"}}"></script>
 {{else}}
 <script>

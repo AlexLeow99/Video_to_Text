@@ -103,6 +103,13 @@ func staticFileHandler(root string) http.Handler {
 			http.NotFound(w, r)
 			return
 		}
+		switch strings.ToLower(path.Ext(relative)) {
+		case ".js", ".css":
+			// The templates add a mtime version query; no-cache also makes
+			// ordinary refreshes revalidate these assets instead of running
+			// a stale script against freshly deployed HTML.
+			w.Header().Set("Cache-Control", "no-cache")
+		}
 		files.ServeHTTP(w, r)
 	}))
 }

@@ -701,7 +701,7 @@
 {{define "scripts"}}
 {{$processing := ne .targets.Status "ready"}}
 {{if not $processing}}
-<script src="/static/danmaku-fx.js"></script>
+<script src="{{asset "danmaku-fx.js"}}"></script>
 <script>
     const FILENAME = {{js .filename}};
 
@@ -1580,9 +1580,9 @@
         }
     });
 </script>
-<script src="/static/danmaku-studio.js"></script>
-<script src="/static/player-controls.js"></script>
-<script src="/static/comments.js"></script>
+<script src="{{asset "danmaku-studio.js"}}"></script>
+<script src="{{asset "player-controls.js"}}"></script>
+<script src="{{asset "comments.js"}}"></script>
 {{else}}
 <script>
     const FILENAME = {{js .filename}};

@@ -8,7 +8,9 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -28,6 +30,15 @@ func loadTemplate(lang, page string) (*template.Template, error) {
 	}
 	funcs := template.FuncMap{
 		"T": func(k string, pairs ...any) string { return i18n.T(lang, k, pairs...) },
+		"asset": func(name string) string {
+			// Version CSS/JS URLs by their file modification time so a normal
+			// refresh after a deployment never keeps a stale script cached.
+			base := filepath.Base(name)
+			if info, err := os.Stat(filepath.Join(config.StaticDir, base)); err == nil {
+				return "/static/" + base + "?v=" + strconv.FormatInt(info.ModTime().UnixNano(), 36)
+			}
+			return "/static/" + base
+		},
 		"js": func(v any) template.JS {
 			encoded, err := json.Marshal(v)
 			if err != nil {

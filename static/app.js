@@ -956,47 +956,11 @@ window.showAppToast = function (message, isError) {
                 window.profileAvatarDropHandler(file);
                 return;
             }
-            var allowedType = /^image\/(png|jpeg|jpg|gif|webp)$/i.test(file.type || '')
-                || (!file.type && /\.(png|jpe?g|gif|webp)$/i.test(file.name || ''));
-            if (!allowedType) {
-                toastError('profile.avatar_unsupported');
+            if (window.openGlobalAvatarCropper) {
+                window.openGlobalAvatarCropper(file, trigger);
                 return;
             }
-            if (file.size > 8 * 1024 * 1024) {
-                toastError('profile.avatar_drop_limit');
-                return;
-            }
-            trigger.classList.add('avatar-uploading');
-            var form = new FormData();
-            form.append('avatar', file, file.name || 'avatar.png');
-            fetch('/api/profile/avatar', {
-                method: 'POST',
-                body: form,
-                credentials: 'same-origin',
-                headers: { 'Accept': 'application/json' }
-            }).then(function (response) {
-                return response.json().catch(function () { return null; }).then(function (data) {
-                    if (!response.ok) {
-                        throw new Error((data && data.error) || window.T('profile.avatar_failed'));
-                    }
-                    return data || {};
-                });
-            }).then(function (data) {
-                var url = data.avatar_url || '';
-                if (url) {
-                    document.querySelectorAll('[data-auth-avatar]').forEach(function (img) { img.src = url; });
-                }
-                if (window.refreshAccountIdentity) {
-                    window.refreshAccountIdentity(window.CURRENT_USER || '', url);
-                }
-                if (window.showAppToast) window.showAppToast(window.T('profile.avatar_saved'), false);
-            }).catch(function (err) {
-                if (window.showAppToast) {
-                    window.showAppToast((err && err.message) || window.T('profile.avatar_failed'), true);
-                }
-            }).finally(function () {
-                trigger.classList.remove('avatar-uploading');
-            });
+            toastError('profile.avatar_failed');
         });
         window.addEventListener('blur', clear);
     }
@@ -1004,5 +968,262 @@ window.showAppToast = function (message, isError) {
         document.addEventListener('DOMContentLoaded', bindHeaderAvatarDrop);
     } else {
         bindHeaderAvatarDrop();
+    }
+})();
+
+/* Update every visible/known avatar after a successful header upload. */
+window.applyUploadedAvatar = function (url) {
+    if (!url) return;
+    document.querySelectorAll('[data-auth-avatar]').forEach(function (img) { img.src = url; });
+    if (window.refreshAccountIdentity) {
+        window.refreshAccountIdentity(window.CURRENT_USER || '', url);
+    }
+};
+
+/* Global avatar cropper used when an image is dropped on the top-right avatar
+   outside the profile page. Mirrors the profile-page crop dialog: square
+   preview, drag/keyboard positioning, 1x-3x zoom, reset, cancel and save. */
+(function initGlobalAvatarCropper() {
+    function bindGlobalAvatarCropper() {
+        var modal = document.getElementById('globalAvatarModal');
+        if (!modal || modal.dataset.cropReady === '1') return;
+        modal.dataset.cropReady = '1';
+        var canvas = document.getElementById('globalCropCanvas');
+        var zoom = document.getElementById('globalCropZoom');
+        var resetBtn = document.getElementById('globalCropReset');
+        var applyBtn = document.getElementById('globalCropApply');
+        var statusEl = document.getElementById('globalCropStatus');
+        if (!canvas || !zoom || !resetBtn || !applyBtn) return;
+        var MAX_BYTES = 20 * 1024 * 1024;
+        var MAX_PIXELS = 60000000;
+        var OUTPUT = 512;
+        var image = null;
+        var objectURL = '';
+        var state = { zoom: 1, x: 0, y: 0 };
+        var dragging = false;
+        var pointerId = null;
+        var lastX = 0, lastY = 0;
+        var saving = false;
+        var returnFocus = null;
+
+        function txt(key) { return window.T ? window.T(key) : key; }
+        function toast(key, isError) {
+            if (window.showAppToast) window.showAppToast(txt(key), isError);
+        }
+        function setStatus(text, kind) {
+            if (!statusEl) return;
+            statusEl.textContent = text || '';
+            statusEl.classList.remove('is-success', 'is-error');
+            if (kind === 'success' || kind === 'error') statusEl.classList.add('is-' + kind);
+        }
+        function dims() {
+            if (!image) return { w: 1, h: 1 };
+            var aspect = image.naturalWidth / image.naturalHeight;
+            var baseW = aspect >= 1 ? aspect : 1;
+            var baseH = aspect >= 1 ? 1 : 1 / aspect;
+            return { w: baseW * state.zoom, h: baseH * state.zoom };
+        }
+        function clamp() {
+            var d = dims();
+            var maxX = Math.max(0, (d.w - 1) / 2);
+            var maxY = Math.max(0, (d.h - 1) / 2);
+            state.x = Math.max(-maxX, Math.min(maxX, state.x));
+            state.y = Math.max(-maxY, Math.min(maxY, state.y));
+        }
+        function draw(ctx, size) {
+            var d = dims();
+            ctx.save();
+            ctx.setTransform(1, 0, 0, 1, 0, 0);
+            ctx.clearRect(0, 0, size, size);
+            ctx.setTransform(size, 0, 0, size, 0, 0);
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = 'high';
+            ctx.drawImage(image, 0.5 + state.x - d.w / 2, 0.5 + state.y - d.h / 2, d.w, d.h);
+            ctx.restore();
+        }
+        function render() {
+            if (!image) return;
+            clamp();
+            var ctx = canvas.getContext('2d');
+            if (!ctx) { setStatus(txt('profile.avatar_unreadable'), 'error'); return; }
+            draw(ctx, canvas.width);
+        }
+        function reset() {
+            state = { zoom: 1, x: 0, y: 0 };
+            zoom.value = '1';
+            render();
+        }
+        function release() {
+            if (objectURL) {
+                URL.revokeObjectURL(objectURL);
+                objectURL = '';
+            }
+            image = null;
+            dragging = false;
+            pointerId = null;
+        }
+        function unlockBodyIfIdle() {
+            if (!document.querySelector('.avatar-modal:not([hidden]), .profile-dialog-modal:not([hidden])')) {
+                document.body.classList.remove('profile-modal-open');
+            }
+        }
+        function close(restore) {
+            if (modal.hidden) return;
+            modal.hidden = true;
+            release();
+            unlockBodyIfIdle();
+            var target = returnFocus;
+            returnFocus = null;
+            if (restore && target && document.contains(target) && target.focus) {
+                target.focus({ preventScroll: true });
+            }
+        }
+        window.openGlobalAvatarCropper = function (file, opener) {
+            if (!file || saving) return;
+            setStatus('', '');
+            var allowed = /^image\/(png|jpeg|jpg|gif|webp)$/i.test(file.type || '')
+                || (!file.type && /\.(png|jpe?g|gif|webp)$/i.test(file.name || ''));
+            if (!allowed) { toast('profile.avatar_unsupported', true); return; }
+            if (file.size > MAX_BYTES) { toast('profile.avatar_too_large', true); return; }
+            var url = URL.createObjectURL(file);
+            var img = new Image();
+            img.onload = function () {
+                if (!img.naturalWidth || !img.naturalHeight || img.naturalWidth * img.naturalHeight > MAX_PIXELS) {
+                    URL.revokeObjectURL(url);
+                    toast('profile.avatar_unreadable', true);
+                    return;
+                }
+                image = img;
+                objectURL = url;
+                state = { zoom: 1, x: 0, y: 0 };
+                zoom.value = '1';
+                returnFocus = opener || document.activeElement || null;
+                modal.hidden = false;
+                document.body.classList.add('profile-modal-open');
+                render();
+                canvas.focus({ preventScroll: true });
+            };
+            img.onerror = function () {
+                URL.revokeObjectURL(url);
+                toast('profile.avatar_unreadable', true);
+            };
+            img.src = url;
+        };
+
+        zoom.addEventListener('input', function () {
+            var value = parseFloat(zoom.value);
+            state.zoom = Math.max(1, Math.min(3, isFinite(value) ? value : 1));
+            render();
+        });
+        resetBtn.addEventListener('click', reset);
+        canvas.addEventListener('pointerdown', function (event) {
+            if (!image || saving || (event.pointerType === 'mouse' && event.button !== 0)) return;
+            event.preventDefault();
+            dragging = true;
+            pointerId = event.pointerId;
+            lastX = event.clientX;
+            lastY = event.clientY;
+            if (canvas.setPointerCapture) {
+                try { canvas.setPointerCapture(event.pointerId); } catch (err) {}
+            }
+            canvas.focus({ preventScroll: true });
+        });
+        canvas.addEventListener('pointermove', function (event) {
+            if (!dragging || event.pointerId !== pointerId || !image) return;
+            var rect = canvas.getBoundingClientRect();
+            if (!rect.width || !rect.height) return;
+            state.x += (event.clientX - lastX) / rect.width;
+            state.y += (event.clientY - lastY) / rect.height;
+            lastX = event.clientX;
+            lastY = event.clientY;
+            render();
+        });
+        function endDrag(event) {
+            if (!dragging || (event && pointerId !== null && event.pointerId !== pointerId)) return;
+            dragging = false;
+            if (canvas.releasePointerCapture && pointerId !== null) {
+                try { canvas.releasePointerCapture(pointerId); } catch (err) {}
+            }
+            pointerId = null;
+        }
+        canvas.addEventListener('pointerup', endDrag);
+        canvas.addEventListener('pointercancel', endDrag);
+        canvas.addEventListener('lostpointercapture', function () { dragging = false; pointerId = null; });
+        canvas.addEventListener('keydown', function (event) {
+            if (!image || saving) return;
+            var step = event.shiftKey ? 0.08 : 0.025;
+            var handled = true;
+            if (event.key === 'ArrowLeft') state.x -= step;
+            else if (event.key === 'ArrowRight') state.x += step;
+            else if (event.key === 'ArrowUp') state.y -= step;
+            else if (event.key === 'ArrowDown') state.y += step;
+            else handled = false;
+            if (handled) { event.preventDefault(); render(); }
+        });
+        modal.querySelectorAll('[data-global-avatar-cancel]').forEach(function (el) {
+            el.addEventListener('click', function () { close(true); });
+        });
+        document.addEventListener('keydown', function (event) {
+            if (modal.hidden) return;
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                event.stopPropagation();
+                close(true);
+                return;
+            }
+            if (event.key !== 'Tab') return;
+            var focusable = Array.prototype.slice.call(
+                modal.querySelectorAll('button:not([disabled]), input:not([disabled]), [tabindex="0"]')
+            ).filter(function (el) { return el.getClientRects().length > 0; });
+            if (!focusable.length) return;
+            var first = focusable[0], last = focusable[focusable.length - 1];
+            if (event.shiftKey && (document.activeElement === first || !modal.contains(document.activeElement))) {
+                event.preventDefault();
+                last.focus();
+            } else if (!event.shiftKey && (document.activeElement === last || !modal.contains(document.activeElement))) {
+                event.preventDefault();
+                first.focus();
+            }
+        });
+        applyBtn.addEventListener('click', async function () {
+            if (!image || saving) return;
+            saving = true;
+            applyBtn.disabled = true;
+            setStatus(txt('profile.saving_avatar'), '');
+            try {
+                var output = document.createElement('canvas');
+                output.width = OUTPUT;
+                output.height = OUTPUT;
+                var ctx = output.getContext('2d');
+                if (!ctx) throw new Error(txt('profile.avatar_unreadable'));
+                draw(ctx, OUTPUT);
+                var blob = await new Promise(function (resolve) { output.toBlob(resolve, 'image/png'); });
+                if (!blob) throw new Error(txt('profile.avatar_failed'));
+                var form = new FormData();
+                form.append('avatar', blob, 'avatar.png');
+                var response = await fetch('/api/profile/avatar', {
+                    method: 'POST',
+                    body: form,
+                    credentials: 'same-origin',
+                    headers: { 'Accept': 'application/json' }
+                });
+                var data = null;
+                try { data = await response.json(); } catch (err) {}
+                if (!response.ok) throw new Error((data && data.error) || txt('profile.avatar_failed'));
+                if (window.applyUploadedAvatar) window.applyUploadedAvatar(data && data.avatar_url);
+                close(true);
+                if (window.showAppToast) window.showAppToast(txt('profile.avatar_saved'), false);
+            } catch (err) {
+                setStatus((err && err.message) || txt('profile.avatar_failed'), 'error');
+            } finally {
+                saving = false;
+                applyBtn.disabled = false;
+            }
+        });
+    }
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', bindGlobalAvatarCropper);
+    } else {
+        bindGlobalAvatarCropper();
     }
 })();

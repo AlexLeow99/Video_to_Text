@@ -149,7 +149,7 @@
 {{end}}
 
 {{define "scripts"}}
-<script src="/static/subtitle-preview.js"></script>
+<script src="{{asset "subtitle-preview.js"}}"></script>
 <script>
     const overlay = document.getElementById('loadingOverlay');
     const loadingTip = overlay ? overlay.querySelector('.loading-tip') : null;

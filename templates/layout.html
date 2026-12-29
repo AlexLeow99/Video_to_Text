@@ -6,7 +6,7 @@
     <title>{{.title}}</title>
     <link rel="icon" type="image/svg+xml" href="/static/miku-logo.svg">
     <meta name="theme-color" content="#0d2c37">
-    <link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="{{asset "style.css"}}">
     <script>
         (function () {
             function accentRgb(hex) {
@@ -237,6 +237,31 @@
     <a href="https://github.com/AlexLeow99/Video_to_Text">github.com/AlexLeow99/Video_to_Text</a>
 </footer>
 <div id="lightbox" class="lightbox" hidden><img alt="preview"></div>
+<div class="avatar-modal" id="globalAvatarModal" hidden>
+    <div class="avatar-modal-backdrop" data-global-avatar-cancel></div>
+    <section class="avatar-dialog" role="dialog" aria-modal="true" aria-labelledby="globalCropTitle">
+        <div class="avatar-dialog-head">
+            <div>
+                <h2 id="globalCropTitle">{{T "profile.crop_title"}}</h2>
+                <p>{{T "profile.crop_tip"}}</p>
+            </div>
+            <button class="avatar-dialog-close" type="button" data-global-avatar-cancel aria-label="{{T "common.cancel"}}">&times;</button>
+        </div>
+        <div class="crop-stage">
+            <canvas id="globalCropCanvas" class="crop-canvas" width="480" height="480" tabindex="0" aria-label="{{T "profile.crop_canvas"}}"></canvas>
+        </div>
+        <div class="crop-controls">
+            <label for="globalCropZoom">{{T "profile.crop_zoom"}}</label>
+            <input type="range" id="globalCropZoom" min="1" max="3" step="0.01" value="1">
+            <button class="link" id="globalCropReset" type="button">{{T "profile.crop_reset"}}</button>
+        </div>
+        <p class="form-status" id="globalCropStatus" role="status" aria-live="assertive"></p>
+        <div class="avatar-dialog-actions">
+            <button class="btn ghost" type="button" data-global-avatar-cancel>{{T "common.cancel"}}</button>
+            <button class="btn primary" id="globalCropApply" type="button">{{T "profile.crop_apply"}}</button>
+        </div>
+    </section>
+</div>
 <div class="login-modal" id="loginModal" hidden>
     <div class="login-modal-backdrop" data-login-close></div>
     <section class="login-dialog" role="dialog" aria-modal="true" aria-labelledby="loginModalTitle" tabindex="-1">
@@ -290,7 +315,7 @@
 </div>
 <script>window.I18N = {{.i18nJSON}};</script>
 <script>window.CURRENT_USER = {{js .user}};</script>
-<script src="/static/app.js"></script>
+<script src="{{asset "app.js"}}"></script>
 {{template "scripts" .}}
 </body>
 </html>{{end}}

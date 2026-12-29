@@ -36,6 +36,7 @@ func New() http.Handler {
 	mux.HandleFunc("GET /set-language/{lang}", s.handleSetLanguage)
 	mux.HandleFunc("GET /avatar/{username}", s.handleAvatar)
 	mux.HandleFunc("GET /profile", s.handleProfile)
+	mux.HandleFunc("GET /favorites", s.handleFavorites)
 	mux.HandleFunc("GET /u/{username}", s.handlePublicProfile)
 	mux.HandleFunc("GET /upload", s.handleUpload)
 	mux.HandleFunc("POST /upload", s.handleUpload)
@@ -56,6 +57,8 @@ func New() http.Handler {
 	mux.HandleFunc("POST /delete", s.handleDelete)
 	mux.HandleFunc("GET /player/{filename}", s.handlePlayer)
 	mux.HandleFunc("GET /cover/{filename}", s.handleCover)
+	mux.HandleFunc("GET /offline", s.handleOfflinePage)
+	mux.HandleFunc("GET /sw.js", s.handleServiceWorker)
 
 	// JSON APIs
 	mux.HandleFunc("GET /api/status/{filename}", s.handleStatus)
@@ -76,6 +79,9 @@ func New() http.Handler {
 	mux.HandleFunc("GET /api/users/{username}/preview", s.handlePublicProfilePreview)
 	mux.HandleFunc("GET /api/videos/{filename}/reaction", s.handleReaction)
 	mux.HandleFunc("POST /api/videos/{filename}/reaction", s.handleReaction)
+	mux.HandleFunc("GET /api/favorites", s.handleFavoritesList)
+	mux.HandleFunc("GET /api/videos/{filename}/favorite", s.handleFavorite)
+	mux.HandleFunc("POST /api/videos/{filename}/favorite", s.handleFavorite)
 
 	return logRequests(withSessionRefresh(mux))
 }

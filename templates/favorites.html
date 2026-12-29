@@ -1,0 +1,94 @@
+{{define "content"}}
+<div class="library-page" id="favoritesPage">
+    <header class="library-head">
+        <div class="library-head-copy">
+            <h1>{{T "library.title"}}</h1>
+            <p class="muted">{{T "library.subtitle"}}</p>
+        </div>
+        <a class="btn ghost small library-discover" href="/">{{T "library.discover"}} &rarr;</a>
+    </header>
+
+    <section class="library-section" aria-labelledby="favoritesHeading">
+        <div class="library-section-head">
+            <h2 id="favoritesHeading" tabindex="-1">{{T "library.favorites_title"}} <span class="favorites-count" id="favoritesCount">{{T "library.favorites_count" "count" .favoriteCount}}</span></h2>
+        </div>
+        <div class="favorites-grid" id="favoritesGrid"{{if not .favorites}} hidden{{end}}>
+            {{range .favorites}}
+            <article class="favorite-card" data-favorite-card="{{.Filename}}">
+                <a class="favorite-cover" href="/player/{{.Filename}}" aria-label="{{T "library.play"}} {{.Title}}">
+                    <img src="/cover/{{.Filename}}" alt="{{.Title}}" loading="lazy">
+                    <span class="favorite-play" aria-hidden="true">
+                        <svg viewBox="0 0 24 24"><path d="M8 5.4v13.2L19 12 8 5.4Z" fill="currentColor"/></svg>
+                    </span>
+                    {{if not .Published}}<span class="chip yellow favorite-unpublished">{{T "player.unpublished_badge"}}</span>{{end}}
+                </a>
+                <div class="favorite-body">
+                    <a class="favorite-title" href="/player/{{.Filename}}">{{.Title}}</a>
+                    <div class="favorite-meta">
+                        {{if .Username}}
+                        <span class="favorite-uploader">
+                            <img class="avatar" src="/avatar/{{.Username}}" alt="" loading="lazy">
+                            <span>{{or .DisplayName .Username}}</span>
+                        </span>
+                        {{end}}
+                        <span>{{.Date}}</span>
+                        <span><strong>{{.Views}}</strong> {{T "player.views"}}</span>
+                    </div>
+                    <div class="favorite-actions">
+                        <a class="btn primary small" href="/player/{{.Filename}}">
+                            <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.4v13.2L19 12 8 5.4Z" fill="currentColor"/></svg>
+                            <span>{{T "library.play"}}</span>
+                        </a>
+                        <button class="btn ghost small favorite-toggle" type="button"
+                                data-favorite-filename="{{.Filename}}" data-favorite-title="{{.Title}}"
+                                data-label-on="library.remove_favorite" data-label-off="library.favorite"
+                                aria-pressed="true"
+                                aria-label="{{T "library.toggle_aria" "action" (T "library.remove_favorite") "title" .Title}}">
+                            <svg class="ui-icon fav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3.6 2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8L12 3.6Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+                            <span data-favorite-label>{{T "library.remove_favorite"}}</span>
+                        </button>
+                        <button class="btn ghost small cache-btn" type="button"
+                                data-cache-filename="{{.Filename}}" data-cache-title="{{.Title}}"
+                                aria-label="{{T "library.cache_video_aria" "title" .Title}}">
+                            <svg class="ui-icon cache-icon-download" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v10m0 0 4-4m-4 4-4-4M5 17.5v1.2A1.3 1.3 0 0 0 6.3 20h11.4a1.3 1.3 0 0 0 1.3-1.3v-1.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                            <svg class="ui-icon cache-icon-check" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.2 4.2L19 6.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                            <span data-cache-label>{{T "library.cache"}}</span>
+                        </button>
+                    </div>
+                </div>
+            </article>
+            {{end}}
+        </div>
+        <div class="library-empty favorites-empty" id="favoriteEmptyState"{{if .favorites}} hidden{{end}}>
+            <span class="library-empty-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="m12 3.6 2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8L12 3.6Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+            </span>
+            <h2>{{T "library.empty_title"}}</h2>
+            <p class="muted">{{T "library.empty_hint"}}</p>
+            <a class="btn primary" href="/">{{T "library.discover"}}</a>
+        </div>
+    </section>
+
+    <section class="library-section cache-storage-section" id="localCacheSection" aria-labelledby="localCacheHeading">
+        <div class="library-section-head">
+            <div>
+                <h2 id="localCacheHeading" tabindex="-1">{{T "library.cache_storage_title"}}</h2>
+                <p class="muted library-section-note">{{T "library.cache_storage_hint"}}</p>
+            </div>
+            <a class="btn ghost small" href="/offline">{{T "library.cache_open_offline"}}</a>
+        </div>
+        <div class="cache-manager-summary-row">
+            <p class="cache-manager-summary" id="cacheManagerSummary" role="status" aria-live="polite">{{T "library.cache_storage_loading"}}</p>
+            <p class="cache-storage-free muted" id="cacheStorageFree"></p>
+        </div>
+        <div class="cache-manager" id="cacheManager" aria-busy="true">
+            <p class="cache-manager-loading muted">{{T "library.cache_storage_loading"}}</p>
+        </div>
+    </section>
+</div>
+{{end}}
+
+{{define "scripts"}}
+<script src="{{asset "favorites.js"}}"></script>
+<script src="{{asset "cache.js"}}"></script>
+{{end}}

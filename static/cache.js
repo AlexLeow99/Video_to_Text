@@ -1,0 +1,1301 @@
+/* Browser-local video cache: streams /static/videos/<name>.mp4 into Cache
+   Storage with progress and cancellation, records metadata in localStorage,
+   paints every cache button, renders the "On this device" manager on the
+   favorites page, and prepares the Service Worker offline shell. Nothing here
+   uploads video bytes or asks the server to cache/transcode anything. */
+(function () {
+    'use strict';
+
+    var CACHE_NAME = 'mikufans-media-v1';
+    var SHELL_CACHE = 'mikufans-offline-shell-v1';
+    var SHELL_URL = '/offline';
+    var META_KEY = 'mikufans.videoCache.v1';
+    var LANG_KEY = 'mikufans.uiLang';
+    var VIDEO_PREFIX = '/__mikufans_cache__/video/';
+    var COVER_PREFIX = '/__mikufans_cache__/cover/';
+    var SW_TIMEOUT_MS = 8000;
+
+    var hasCacheApi = typeof window.caches !== 'undefined'
+        && typeof window.Response !== 'undefined'
+        && typeof window.Headers !== 'undefined'
+        && typeof window.ReadableStream !== 'undefined';
+
+    var state = {
+        supported: hasCacheApi && window.isSecureContext !== false,
+        entries: [],
+        map: new Map(),
+        busy: new Map(),
+        swState: 'idle',
+        swPromise: null,
+        readyPromise: Promise.resolve()
+    };
+    var modal = null;
+    var current = null;
+    var confirming = null;
+
+    // ------------------------------------------------------------ small helpers
+
+    function txt(key, fallback) {
+        return window.T ? window.T(key, fallback) : (fallback || key);
+    }
+    function fmt(key, params, fallback) {
+        return window.TF ? window.TF(key, params, fallback) : txt(key, fallback);
+    }
+    function toast(message, isError) {
+        if (window.showAppToast) {
+            window.showAppToast(message, !!isError);
+            return;
+        }
+        var host = document.querySelector('.toasts');
+        if (!host) {
+            host = document.createElement('div');
+            host.className = 'toasts';
+            document.body.appendChild(host);
+        }
+        var node = document.createElement('div');
+        node.className = 'toast' + (isError ? ' error' : '');
+        node.textContent = message;
+        host.appendChild(node);
+        window.setTimeout(function () { node.classList.add('hide'); }, 4500);
+        window.setTimeout(function () { if (node.parentNode) node.parentNode.removeChild(node); }, 5200);
+    }
+    function el(tag, className, text) {
+        var node = document.createElement(tag);
+        if (className) node.className = className;
+        if (text != null) node.textContent = text;
+        return node;
+    }
+    function makeError(code, message, cause) {
+        var err = new Error(message || code);
+        err.code = code;
+        if (cause) err.cause = cause;
+        return err;
+    }
+    function normalizeError(err, signal) {
+        if (err && err.code) return err;
+        if ((signal && signal.aborted) || (err && err.name === 'AbortError')) {
+            return makeError('canceled', 'Caching canceled', err);
+        }
+        if (err && (err.name === 'QuotaExceededError' || err.code === 22 || err.name === 'NS_ERROR_DOM_QUOTA_REACHED')) {
+            return makeError('quota', 'Not enough browser storage', err);
+        }
+        if (err && err.name === 'TypeError') return makeError('network', 'Network error', err);
+        return makeError('unknown', (err && err.message) || 'Cache failed', err);
+    }
+    function uiLang() {
+        var lang = (document.documentElement.lang || 'en').toLowerCase();
+        return lang.indexOf('zh') === 0 ? 'zh' : 'en';
+    }
+    function rememberLang() {
+        try { window.localStorage.setItem(LANG_KEY, uiLang()); } catch (err) {}
+    }
+    function offlineUrl(filename) {
+        return '/offline?video=' + encodeURIComponent(filename) + '&lang=' + encodeURIComponent(uiLang());
+    }
+    function videoKey(filename) {
+        return new URL(VIDEO_PREFIX + encodeURIComponent(filename), window.location.origin).href;
+    }
+    function coverKey(filename) {
+        return new URL(COVER_PREFIX + encodeURIComponent(filename), window.location.origin).href;
+    }
+    function shellKey() {
+        return new URL(SHELL_URL, window.location.origin).href;
+    }
+    function bytesText(value) {
+        var n = Number(value);
+        if (!isFinite(n) || n < 0) return txt('library.cache_unknown_size');
+        if (n === 0) return '0 B';
+        var units = ['B', 'KB', 'MB', 'GB', 'TB'];
+        var unit = 0;
+        var size = n;
+        while (size >= 1024 && unit < units.length - 1) {
+            size /= 1024;
+            unit += 1;
+        }
+        var digits = size >= 100 || unit === 0 ? 0 : 1;
+        try {
+            return size.toLocaleString(uiLang() === 'zh' ? 'zh-CN' : 'en-US', {
+                maximumFractionDigits: digits,
+                minimumFractionDigits: 0
+            }) + ' ' + units[unit];
+        } catch (err) {
+            return size.toFixed(digits) + ' ' + units[unit];
+        }
+    }
+    function entrySize(entry) {
+        return entry && Number(entry.size) > 0 ? bytesText(entry.size) : txt('library.cache_unknown_size');
+    }
+    function formatDate(value) {
+        var date = new Date(value);
+        if (!value || isNaN(date.getTime())) return '';
+        try {
+            return date.toLocaleDateString(uiLang() === 'zh' ? 'zh-CN' : 'en-US', {
+                year: 'numeric', month: 'short', day: 'numeric'
+            });
+        } catch (err) {
+            return date.toISOString().slice(0, 10);
+        }
+    }
+
+    // ------------------------------------------------------------ metadata + keys
+
+    function readMeta() {
+        var list = [];
+        try {
+            var raw = window.localStorage.getItem(META_KEY);
+            if (!raw) return [];
+            var parsed = JSON.parse(raw);
+            list = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.entries) ? parsed.entries : []);
+        } catch (err) {
+            return [];
+        }
+        var seen = new Set();
+        var out = [];
+        list.forEach(function (item) {
+            if (!item || typeof item.filename !== 'string' || !item.filename || seen.has(item.filename)) return;
+            seen.add(item.filename);
+            out.push({
+                filename: item.filename,
+                title: typeof item.title === 'string' && item.title ? item.title : item.filename,
+                size: Number(item.size) > 0 ? Number(item.size) : 0,
+                cachedAt: typeof item.cachedAt === 'string' && item.cachedAt ? item.cachedAt : new Date().toISOString()
+            });
+        });
+        return out;
+    }
+    function saveMeta(entries) {
+        try {
+            window.localStorage.setItem(META_KEY, JSON.stringify({ version: 1, entries: entries }));
+            return true;
+        } catch (err) {
+            return false;
+        }
+    }
+    function rebuildMap() {
+        state.map = new Map();
+        state.entries.forEach(function (entry) { state.map.set(entry.filename, entry); });
+    }
+
+    // ------------------------------------------------------------ button painting
+
+    function cacheButtons(filename) {
+        var all = Array.prototype.slice.call(document.querySelectorAll('[data-cache-filename]'));
+        if (!filename) return all;
+        return all.filter(function (btn) { return btn.getAttribute('data-cache-filename') === filename; });
+    }
+    function paintCacheButton(btn) {
+        var filename = btn.getAttribute('data-cache-filename');
+        if (!filename) return;
+        var entry = state.map.get(filename);
+        var busy = state.busy.get(filename);
+        var title = btn.getAttribute('data-cache-title') || filename;
+        var label = btn.querySelector('[data-cache-label]');
+        var aria;
+
+        btn.classList.toggle('is-cached', !!entry);
+        btn.classList.toggle('is-caching', !!busy && !entry);
+        btn.removeAttribute('aria-busy');
+        if (entry) {
+            if (label) label.textContent = txt('library.cached');
+            aria = fmt('library.cached_aria', { title: title });
+        } else if (busy) {
+            btn.setAttribute('aria-busy', 'true');
+            if (label) {
+                label.textContent = busy.percent == null
+                    ? txt('library.caching')
+                    : fmt('library.caching_pct', { percent: busy.percent });
+            }
+            aria = fmt('library.caching_aria', { title: title });
+        } else {
+            if (label) label.textContent = txt('library.cache');
+            aria = fmt('library.cache_video_aria', { title: title });
+        }
+        btn.setAttribute('aria-label', aria);
+        if (!label) btn.setAttribute('title', aria);
+    }
+    function paintCacheButtons(filename) {
+        cacheButtons(filename).forEach(paintCacheButton);
+    }
+    function paintAllCacheButtons() {
+        paintCacheButtons(null);
+    }
+
+    // ------------------------------------------------------------ cache storage
+
+    function cacheContains(filename) {
+        if (!state.supported) return Promise.resolve(false);
+        return caches.open(CACHE_NAME).then(function (cache) {
+            return cache.match(videoKey(filename));
+        }).then(function (res) {
+            return !!res;
+        }).catch(function () {
+            return state.map.has(filename);
+        });
+    }
+
+    function reconcileEntries() {
+        if (!state.supported) {
+            state.entries = [];
+            rebuildMap();
+            return Promise.resolve();
+        }
+        return caches.open(CACHE_NAME).then(function (cache) {
+            var meta = readMeta();
+            var checks = meta.map(function (entry) {
+                return cache.match(videoKey(entry.filename)).then(function (res) {
+                    return res ? entry : null;
+                }, function () {
+                    return entry;
+                });
+            });
+            return Promise.all(checks).then(function (results) {
+                var kept = results.filter(Boolean);
+                state.entries = kept;
+                rebuildMap();
+                if (kept.length !== meta.length) saveMeta(kept);
+                return cache.keys().then(function (requests) {
+                    var known = new Set(kept.map(function (entry) { return entry.filename; }));
+                    var removals = [];
+                    requests.forEach(function (req) {
+                        var pathname = new URL(req.url).pathname;
+                        var encoded;
+                        var filename;
+                        if (pathname.indexOf(VIDEO_PREFIX) === 0) {
+                            encoded = pathname.slice(VIDEO_PREFIX.length);
+                            try { filename = decodeURIComponent(encoded); } catch (err) { filename = encoded; }
+                            if (!known.has(filename)) {
+                                removals.push(req);
+                                removals.push(coverKey(filename));
+                            }
+                        } else if (pathname.indexOf(COVER_PREFIX) === 0) {
+                            encoded = pathname.slice(COVER_PREFIX.length);
+                            try { filename = decodeURIComponent(encoded); } catch (err) { filename = encoded; }
+                            if (!known.has(filename)) removals.push(req);
+                        }
+                    });
+                    return Promise.all(removals.map(function (key) {
+                        return cache.delete(key).catch(function () {});
+                    }));
+                });
+            });
+        }).catch(function (err) {
+            if (window.console && console.warn) console.warn('cache reconcile failed', err);
+            state.entries = readMeta();
+            rebuildMap();
+        });
+    }
+
+    // ------------------------------------------------------------ offline shell
+
+    function ensureOfflineShell() {
+        if (state.swPromise) return state.swPromise;
+        if (!('serviceWorker' in navigator) || window.isSecureContext === false) {
+            state.swState = 'unsupported';
+            state.swPromise = Promise.resolve(false);
+            return state.swPromise;
+        }
+        state.swState = 'pending';
+        state.swPromise = (async function () {
+            try {
+                await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+                await Promise.race([
+                    navigator.serviceWorker.ready,
+                    new Promise(function (resolve, reject) {
+                        window.setTimeout(function () { reject(new Error('Offline page preparation timed out')); }, SW_TIMEOUT_MS);
+                    })
+                ]);
+                var cache = await caches.open(SHELL_CACHE);
+                var cached = await cache.match(shellKey());
+                if (!cached) {
+                    var res = await fetch(shellKey(), { cache: 'no-store' });
+                    if (!res.ok) throw new Error('Offline page HTTP ' + res.status);
+                    await cache.put(shellKey(), res.clone());
+                }
+                state.swState = 'ready';
+                return true;
+            } catch (err) {
+                if (window.console && console.warn) console.warn('offline shell unavailable', err);
+                state.swState = 'failed';
+                return false;
+            }
+        })();
+        state.swPromise.then(function () {
+            updateOpenDialogNote();
+        });
+        return state.swPromise;
+    }
+
+    function swNoteState() {
+        if (!('serviceWorker' in navigator) || window.isSecureContext === false) return 'unsupported';
+        return state.swState;
+    }
+    function applyOfflineNote(note) {
+        if (!note) return;
+        var sw = swNoteState();
+        if (sw === 'ready') {
+            note.className = 'cache-offline-note is-ready';
+            note.textContent = txt('library.cache_offline_ready');
+        } else if (sw === 'pending' || sw === 'idle') {
+            note.className = 'cache-offline-note';
+            note.textContent = txt('library.cache_offline_pending');
+        } else {
+            note.className = 'cache-offline-note is-warning';
+            note.textContent = txt('library.cache_offline_warn');
+        }
+    }
+    function updateOpenDialogNote() {
+        if (!current || !modal) return;
+        if (current.phase !== 'done' && current.phase !== 'exists') return;
+        applyOfflineNote(modal.bodyEl.querySelector('#cacheOfflineNote'));
+    }
+
+    // ------------------------------------------------------------ download
+
+    function cacheVideo(filename, title, options) {
+        options = options || {};
+        if (!filename) return Promise.reject(makeError('invalid', 'Missing filename'));
+        if (!state.supported) return Promise.reject(makeError('unsupported', txt('library.cache_unsupported')));
+        if (state.busy.has(filename)) return state.busy.get(filename).promise;
+
+        var controller = options.controller || (typeof AbortController !== 'undefined' ? new AbortController() : null);
+        var signal = controller ? controller.signal : undefined;
+        var titleText = title || filename;
+        var busyInfo = { controller: controller, promise: null, loaded: 0, total: 0, percent: null };
+        state.busy.set(filename, busyInfo);
+        paintCacheButtons(filename);
+
+        var lastPainted = 0;
+        var lastPercent = -1;
+        function emitProgress(loaded, total, force) {
+            var now = Date.now();
+            var percent = total > 0 ? Math.min(100, Math.floor(loaded * 100 / total)) : null;
+            if (!force && now - lastPainted < 80 && percent === lastPercent) return;
+            lastPainted = now;
+            lastPercent = percent;
+            busyInfo.loaded = loaded;
+            busyInfo.total = total;
+            busyInfo.percent = percent;
+            paintCacheButtons(filename);
+            document.dispatchEvent(new CustomEvent('cache:progress', {
+                detail: { filename: filename, loaded: loaded, total: total, percent: percent }
+            }));
+        }
+
+        var task = (async function () {
+            var key = videoKey(filename);
+            var cover = coverKey(filename);
+            var cache = null;
+            var reader = null;
+            try {
+                ensureOfflineShell();
+                cache = await caches.open(CACHE_NAME);
+                var existing = await cache.match(key);
+                if (existing) {
+                    var existingEntry = state.map.get(filename);
+                    if (existingEntry) {
+                        return { filename: filename, entry: existingEntry, alreadyCached: true, offlineReady: state.swState === 'ready' };
+                    }
+                    await cache.delete(key);
+                    await cache.delete(cover);
+                }
+                var resp = await fetch('/static/videos/' + encodeURIComponent(filename) + '.mp4', {
+                    method: 'GET',
+                    cache: 'no-store',
+                    credentials: 'same-origin',
+                    signal: signal
+                });
+                if (!resp.ok) throw makeError('http', 'HTTP ' + resp.status);
+                var contentType = (resp.headers.get('Content-Type') || '').toLowerCase();
+                if (resp.status !== 200 || (contentType && contentType.indexOf('video/') !== 0) || !resp.body) {
+                    throw makeError('invalid', 'Unexpected video response');
+                }
+                var total = Number(resp.headers.get('Content-Length')) || 0;
+                if (total > 0 && navigator.storage && navigator.storage.estimate) {
+                    try {
+                        var estimate = await navigator.storage.estimate();
+                        var available = (Number(estimate.quota) || 0) - (Number(estimate.usage) || 0);
+                        if (available > 0 && total > available) {
+                            try { await resp.body.cancel(); } catch (err) {}
+                            throw makeError('quota', 'Not enough browser storage');
+                        }
+                    } catch (estimateErr) {
+                        if (estimateErr && estimateErr.code === 'quota') throw estimateErr;
+                    }
+                }
+                emitProgress(0, total, true);
+                reader = resp.body.getReader();
+                var loaded = 0;
+                var stream = new ReadableStream({
+                    pull: async function (streamController) {
+                        try {
+                            var chunk = await reader.read();
+                            if (chunk.done) {
+                                streamController.close();
+                                return;
+                            }
+                            loaded += chunk.value.byteLength;
+                            emitProgress(loaded, total, false);
+                            streamController.enqueue(chunk.value);
+                        } catch (readErr) {
+                            streamController.error(readErr);
+                        }
+                    },
+                    cancel: function (reason) {
+                        try { reader.cancel(reason); } catch (err) {}
+                    }
+                });
+                var headers = new Headers();
+                headers.set('Content-Type', contentType || 'video/mp4');
+                await cache.put(new Request(key), new Response(stream, { status: 200, statusText: 'OK', headers: headers }));
+                emitProgress(loaded, total, true);
+                if (signal && signal.aborted) throw makeError('canceled', 'Canceled');
+
+                // The cover is optional; a failure here must not discard a
+                // successfully cached video.
+                try {
+                    var coverResp = await fetch('/cover/' + encodeURIComponent(filename), {
+                        cache: 'no-store',
+                        credentials: 'same-origin',
+                        signal: signal
+                    });
+                    if (coverResp.ok) {
+                        var coverBlob = await coverResp.blob();
+                        if (coverBlob.size > 0 && coverBlob.size <= 8 * 1024 * 1024) {
+                            var coverHeaders = new Headers();
+                            coverHeaders.set('Content-Type', coverResp.headers.get('Content-Type') || 'image/png');
+                            await cache.put(new Request(cover), new Response(coverBlob, { status: 200, headers: coverHeaders }));
+                        }
+                    }
+                } catch (coverErr) {
+                    if (coverErr && coverErr.name === 'AbortError') throw coverErr;
+                }
+                if (signal && signal.aborted) throw makeError('canceled', 'Canceled');
+
+                var entry = { filename: filename, title: titleText, size: loaded, cachedAt: new Date().toISOString() };
+                if (!entry.size) {
+                    try {
+                        var stored = await cache.match(key);
+                        if (stored) entry.size = (await stored.blob()).size;
+                    } catch (err) {}
+                }
+                var next = [entry].concat(state.entries.filter(function (item) {
+                    return item.filename !== filename;
+                }));
+                if (!saveMeta(next)) throw makeError('storage', 'Could not save cache metadata');
+                state.entries = next;
+                rebuildMap();
+                if (navigator.storage && navigator.storage.persist) {
+                    try { navigator.storage.persist().catch(function () {}); } catch (err) {}
+                }
+                paintAllCacheButtons();
+                document.dispatchEvent(new CustomEvent('cache:change', {
+                    detail: { filename: filename, entries: state.entries.slice() }
+                }));
+                return {
+                    filename: filename,
+                    entry: entry,
+                    alreadyCached: false,
+                    offlineReady: state.swState === 'ready'
+                };
+            } catch (err) {
+                if (reader) { try { await reader.cancel(); } catch (cancelErr) {} }
+                if (cache) {
+                    try { await cache.delete(key); } catch (deleteErr) {}
+                    try { await cache.delete(cover); } catch (deleteErr) {}
+                }
+                throw normalizeError(err, signal);
+            } finally {
+                if (state.busy.get(filename) === busyInfo) state.busy.delete(filename);
+                paintCacheButtons(filename);
+            }
+        })();
+        busyInfo.promise = task;
+        return task;
+    }
+
+    function removeVideo(filename) {
+        if (!state.supported) return Promise.reject(makeError('unsupported', txt('library.cache_unsupported')));
+        if (state.busy.has(filename)) return Promise.reject(makeError('busy', 'Caching in progress'));
+        return caches.open(CACHE_NAME).then(function (cache) {
+            return Promise.all([cache.delete(videoKey(filename)), cache.delete(coverKey(filename))]);
+        }).then(function () {
+            var next = state.entries.filter(function (entry) { return entry.filename !== filename; });
+            if (!saveMeta(next)) throw makeError('storage', 'Could not save cache metadata');
+            state.entries = next;
+            rebuildMap();
+            paintAllCacheButtons();
+            document.dispatchEvent(new CustomEvent('cache:change', {
+                detail: { filename: filename, entries: state.entries.slice() }
+            }));
+            return true;
+        }).catch(function (err) {
+            throw normalizeError(err, null);
+        });
+    }
+
+    // ------------------------------------------------------------ manager (favorites page)
+
+    function managerHost() {
+        return document.getElementById('cacheManager');
+    }
+    function managerPresent() {
+        return !!managerHost();
+    }
+    function managerRows() {
+        var host = managerHost();
+        return host ? Array.prototype.slice.call(host.querySelectorAll('[data-cache-entry]')) : [];
+    }
+    function findManagerRowButton(filename, attribute) {
+        var rows = managerRows();
+        for (var i = 0; i < rows.length; i++) {
+            if (rows[i].getAttribute('data-cache-entry') === filename) {
+                return rows[i].querySelector('[' + attribute + ']');
+            }
+        }
+        return null;
+    }
+    function renderStorageFree() {
+        var freeEl = document.getElementById('cacheStorageFree');
+        if (!freeEl) return;
+        if (!(navigator.storage && navigator.storage.estimate)) {
+            freeEl.textContent = '';
+            return;
+        }
+        navigator.storage.estimate().then(function (estimate) {
+            if (!document.contains(freeEl)) return;
+            var available = (Number(estimate.quota) || 0) - (Number(estimate.usage) || 0);
+            freeEl.textContent = available > 0 ? fmt('library.cache_free', { size: bytesText(available) }) : '';
+        }).catch(function () {
+            freeEl.textContent = '';
+        });
+    }
+    function makeButton(label, style, action, handler) {
+        var btn = el('button', 'btn' + (style ? ' ' + style : ''), label);
+        btn.type = 'button';
+        if (action) btn.setAttribute('data-cache-action', action);
+        if (handler) btn.addEventListener('click', handler);
+        return btn;
+    }
+    function buildManagerRow(entry) {
+        var row = el('article', 'cache-entry');
+        row.setAttribute('data-cache-entry', entry.filename);
+
+        var thumb = el('div', 'cache-entry-thumb');
+        var img = document.createElement('img');
+        img.src = '/cover/' + encodeURIComponent(entry.filename);
+        img.alt = '';
+        img.loading = 'lazy';
+        img.addEventListener('error', function () { img.remove(); });
+        thumb.appendChild(img);
+
+        var main = el('div', 'cache-entry-main');
+        var title = document.createElement('a');
+        title.className = 'cache-entry-title';
+        title.href = '/player/' + encodeURIComponent(entry.filename);
+        title.textContent = entry.title || entry.filename;
+        var meta = el('p', 'cache-entry-meta muted',
+            fmt('library.cache_entry_meta', {
+                size: entrySize(entry),
+                date: formatDate(entry.cachedAt) || txt('library.cached')
+            }));
+        main.appendChild(title);
+        main.appendChild(meta);
+
+        var actions = el('div', 'cache-entry-actions');
+        if (confirming === entry.filename) {
+            var confirmBox = el('div', 'cache-entry-confirm');
+            confirmBox.appendChild(el('span', 'cache-confirm-label', txt('library.cache_remove_title')));
+            var cancel = makeButton(txt('library.cache_remove_keep'), 'ghost small', 'remove-cancel', function () {
+                confirming = null;
+                renderManager();
+                var removeBtn = findManagerRowButton(entry.filename, 'data-cache-remove');
+                if (removeBtn) removeBtn.focus();
+            });
+            cancel.setAttribute('data-cache-remove-cancel', entry.filename);
+            var remove = makeButton(txt('library.cache_remove_confirm'), 'danger small', 'remove-confirm', function () {
+                confirmManagerRemove(entry.filename);
+            });
+            remove.setAttribute('data-cache-remove-confirm', entry.filename);
+            confirmBox.appendChild(cancel);
+            confirmBox.appendChild(remove);
+            actions.appendChild(confirmBox);
+        } else {
+            var play = document.createElement('a');
+            play.className = 'btn primary small';
+            play.href = offlineUrl(entry.filename);
+            play.setAttribute('data-cache-play', entry.filename);
+            play.textContent = txt('library.cache_play_offline');
+            var removeBtn = makeButton(txt('library.cache_remove'), 'ghost small', 'remove', function () {
+                confirming = entry.filename;
+                renderManager();
+                // Land on the non-destructive choice first so a repeated
+                // Enter/Space cannot remove the cache without reading.
+                var cancelBtn = findManagerRowButton(entry.filename, 'data-cache-remove-cancel');
+                if (cancelBtn) cancelBtn.focus();
+            });
+            removeBtn.setAttribute('data-cache-remove', entry.filename);
+            actions.appendChild(play);
+            actions.appendChild(removeBtn);
+        }
+
+        row.appendChild(thumb);
+        row.appendChild(main);
+        row.appendChild(actions);
+        return row;
+    }
+    function confirmManagerRemove(filename) {
+        var host = managerHost();
+        if (!host) return;
+        var rows = managerRows();
+        var index = rows.findIndex(function (row) { return row.getAttribute('data-cache-entry') === filename; });
+        var buttons = host.querySelectorAll('[data-cache-remove-confirm], [data-cache-remove-cancel]');
+        Array.prototype.forEach.call(buttons, function (btn) {
+            if (btn.getAttribute('data-cache-remove-confirm') === filename || btn.closest('.cache-entry-confirm')) {
+                btn.disabled = true;
+            }
+        });
+        removeVideo(filename).then(function () {
+            confirming = null;
+            toast(txt('library.cache_removed'));
+            renderManager();
+            var after = managerRows();
+            var targetRow = after.length ? after[Math.min(index, after.length - 1)] : null;
+            var target = targetRow ? targetRow.querySelector('[data-cache-play]') : null;
+            if (!target) target = document.getElementById('localCacheHeading');
+            if (target) target.focus();
+        }).catch(function () {
+            confirming = null;
+            renderManager();
+            toast(txt('library.cache_remove_failed'), true);
+            var removeBtn = findManagerRowButton(filename, 'data-cache-remove');
+            if (removeBtn) removeBtn.focus();
+        });
+    }
+    function renderManager() {
+        var host = managerHost();
+        if (!host) return;
+        host.setAttribute('aria-busy', 'false');
+        host.textContent = '';
+        var summary = document.getElementById('cacheManagerSummary');
+        var entries = state.entries.slice();
+        var total = 0;
+        entries.forEach(function (entry) { total += Number(entry.size) || 0; });
+        if (summary) {
+            summary.textContent = state.supported
+                ? fmt('library.cache_manager_summary', { count: entries.length, size: bytesText(total) })
+                : '';
+        }
+        renderStorageFree();
+        if (!state.supported) {
+            var errorBox = el('div', 'cache-manager-empty');
+            errorBox.appendChild(el('strong', '', txt('library.cache_unavailable_title')));
+            errorBox.appendChild(el('p', 'muted', txt('library.cache_unsupported')));
+            host.appendChild(errorBox);
+            return;
+        }
+        if (!entries.length) {
+            var empty = el('div', 'cache-manager-empty');
+            empty.appendChild(el('span', 'cache-manager-empty-icon', '⇩'));
+            empty.appendChild(el('strong', '', txt('library.cache_empty')));
+            empty.appendChild(el('p', 'muted', txt('library.cache_empty_hint')));
+            host.appendChild(empty);
+            return;
+        }
+        var list = el('div', 'cache-entries');
+        entries.forEach(function (entry) { list.appendChild(buildManagerRow(entry)); });
+        host.appendChild(list);
+    }
+
+    // ------------------------------------------------------------ cache dialog
+
+    function ensureModal() {
+        if (modal) return modal;
+        var root = el('div', 'cache-modal');
+        root.id = 'cacheModal';
+        root.hidden = true;
+        root.innerHTML = '<div class="cache-modal-backdrop" data-cache-backdrop></div>'
+            + '<section class="cache-dialog" role="dialog" aria-modal="true" aria-labelledby="cacheModalTitle" tabindex="-1">'
+            + '<div class="cache-dialog-head">'
+            + '<div class="cache-dialog-head-copy"><h2 id="cacheModalTitle"></h2><p class="cache-dialog-video" id="cacheModalVideo"></p></div>'
+            + '<button class="cache-dialog-close" id="cacheModalClose" type="button">&times;</button>'
+            + '</div>'
+            + '<div class="cache-dialog-body" id="cacheModalBody"></div>'
+            + '</section>';
+        document.body.appendChild(root);
+        modal = {
+            root: root,
+            dialog: root.querySelector('.cache-dialog'),
+            titleEl: root.querySelector('#cacheModalTitle'),
+            videoEl: root.querySelector('#cacheModalVideo'),
+            bodyEl: root.querySelector('#cacheModalBody'),
+            closeBtn: root.querySelector('#cacheModalClose')
+        };
+        root.querySelector('[data-cache-backdrop]').addEventListener('click', handleCloseAction);
+        modal.closeBtn.addEventListener('click', handleCloseAction);
+        root.addEventListener('keydown', onModalKeydown);
+        return modal;
+    }
+    function onModalKeydown(event) {
+        if (!current || !modal) return;
+        if (event.key === 'Escape') {
+            event.preventDefault();
+            event.stopPropagation();
+            handleCloseAction();
+            return;
+        }
+        if (event.key !== 'Tab') return;
+        var focusables = Array.prototype.slice.call(modal.dialog.querySelectorAll(
+            'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        )).filter(function (node) { return node.getClientRects().length > 0; });
+        if (!focusables.length) {
+            event.preventDefault();
+            modal.dialog.focus();
+            return;
+        }
+        var first = focusables[0];
+        var last = focusables[focusables.length - 1];
+        var active = document.activeElement;
+        if (event.shiftKey) {
+            if (active === first || !modal.dialog.contains(active)) {
+                event.preventDefault();
+                last.focus();
+            }
+        } else if (active === last || !modal.dialog.contains(active)) {
+            event.preventDefault();
+            first.focus();
+        }
+    }
+    function focusDialog() {
+        if (modal) modal.dialog.focus({ preventScroll: true });
+    }
+    function setDialogHeader(title, filename, titleText) {
+        modal.titleEl.textContent = title;
+        modal.videoEl.textContent = titleText || filename;
+    }
+    function updateDialogCloseLabel(phase) {
+        if (!modal) return;
+        var label;
+        if (phase === 'preparing' || phase === 'downloading') label = txt('library.cache_cancel');
+        else if (phase === 'canceling') label = txt('library.cache_closing');
+        else label = txt('library.cache_close');
+        modal.closeBtn.setAttribute('aria-label', label);
+    }
+    function closeModal(restoreFocus) {
+        if (!modal || modal.root.hidden) {
+            current = null;
+            return;
+        }
+        var trigger = current && current.trigger;
+        modal.root.hidden = true;
+        modal.bodyEl.textContent = '';
+        document.body.classList.remove('cache-modal-open');
+        current = null;
+        if (restoreFocus !== false) {
+            if (trigger && document.contains(trigger) && trigger.getClientRects().length) {
+                trigger.focus({ preventScroll: true });
+            } else {
+                var fallback = document.getElementById('localCacheHeading')
+                    || document.getElementById('favoritesHeading')
+                    || document.querySelector('#navUser:not([hidden]) .avatar-trigger');
+                if (fallback) fallback.focus({ preventScroll: true });
+            }
+        }
+    }
+    function handleCloseAction() {
+        if (!current) return;
+        if (current.phase === 'canceling') return;
+        if (current.phase === 'checking' || current.phase === 'exists' || current.phase === 'done'
+            || current.phase === 'error' || current.phase === 'confirm-remove' || current.phase === 'unsupported') {
+            closeModal(true);
+            return;
+        }
+        if (current.phase === 'preparing' || current.phase === 'downloading') requestCancel();
+    }
+
+    function updateProgressDOM(ctx, progress) {
+        if (!modal) return;
+        var status = modal.bodyEl.querySelector('#cacheProgressStatus');
+        var percent = modal.bodyEl.querySelector('#cacheProgressPercent');
+        var bar = modal.bodyEl.querySelector('#cacheProgressBar');
+        var fill = modal.bodyEl.querySelector('#cacheProgressFill');
+        var bytes = modal.bodyEl.querySelector('#cacheProgressBytes');
+        var cancel = modal.bodyEl.querySelector('[data-cache-action="cancel"]');
+        if (!bar || !fill) return;
+        progress = progress || { loaded: 0, total: 0, percent: null };
+        var canceling = ctx.phase === 'canceling';
+        var preparing = ctx.phase === 'checking' || ctx.phase === 'preparing';
+        if (status) {
+            status.textContent = canceling ? txt('library.cache_closing')
+                : preparing ? txt('library.cache_preparing') : txt('library.caching');
+        }
+        if (percent) percent.textContent = progress.percent == null ? '' : progress.percent + '%';
+        bar.classList.toggle('is-indeterminate', progress.percent == null);
+        if (progress.percent == null) {
+            bar.removeAttribute('aria-valuenow');
+            bar.setAttribute('aria-valuetext', progress.loaded > 0 ? bytesText(progress.loaded) : txt('library.cache_preparing'));
+            fill.style.width = '';
+        } else {
+            bar.setAttribute('aria-valuenow', String(progress.percent));
+            bar.setAttribute('aria-valuetext', progress.percent + '%');
+            fill.style.width = progress.percent + '%';
+        }
+        if (bytes) {
+            if (progress.total > 0) bytes.textContent = bytesText(progress.loaded) + ' / ' + bytesText(progress.total);
+            else if (progress.loaded > 0) bytes.textContent = bytesText(progress.loaded);
+            else bytes.textContent = '';
+        }
+        if (cancel) {
+            cancel.disabled = canceling;
+            cancel.textContent = canceling ? txt('library.cache_closing') : txt('library.cache_cancel');
+        }
+    }
+
+    function renderProgressState(ctx) {
+        if (!modal) return;
+        setDialogHeader(txt('library.cache_title'), ctx.filename, ctx.title);
+        updateDialogCloseLabel(ctx.phase);
+        modal.bodyEl.textContent = '';
+        var wrap = el('div', 'cache-progress-view');
+        var head = el('div', 'cache-progress-head');
+        var status = el('strong', 'cache-progress-status');
+        status.id = 'cacheProgressStatus';
+        var percent = el('span', 'cache-progress-percent');
+        percent.id = 'cacheProgressPercent';
+        head.appendChild(status);
+        head.appendChild(percent);
+        var bar = el('div', 'cache-progress');
+        bar.id = 'cacheProgressBar';
+        bar.setAttribute('role', 'progressbar');
+        bar.setAttribute('aria-valuemin', '0');
+        bar.setAttribute('aria-valuemax', '100');
+        bar.setAttribute('aria-label', txt('library.cache_progress_label'));
+        var fill = el('span', 'cache-progress-fill');
+        fill.id = 'cacheProgressFill';
+        bar.appendChild(fill);
+        var bytes = el('p', 'cache-progress-bytes');
+        bytes.id = 'cacheProgressBytes';
+        wrap.appendChild(head);
+        wrap.appendChild(bar);
+        wrap.appendChild(bytes);
+        wrap.appendChild(el('p', 'cache-muted-note', txt('library.cache_desc')));
+        if (ctx.phase !== 'checking') {
+            var actions = el('div', 'cache-dialog-actions');
+            var cancel = makeButton(
+                ctx.phase === 'canceling' ? txt('library.cache_closing') : txt('library.cache_cancel'),
+                'ghost', 'cancel', requestCancel
+            );
+            if (ctx.phase === 'canceling') cancel.disabled = true;
+            actions.appendChild(cancel);
+            wrap.appendChild(actions);
+        }
+        modal.bodyEl.appendChild(wrap);
+        updateProgressDOM(ctx, ctx.progress || { loaded: 0, total: 0, percent: null });
+    }
+
+    function renderDone(ctx) {
+        if (!modal) return;
+        setDialogHeader(txt('library.cache_done_title'), ctx.filename, ctx.title);
+        updateDialogCloseLabel('done');
+        modal.bodyEl.textContent = '';
+        var entry = ctx.entry || state.map.get(ctx.filename) || { filename: ctx.filename, title: ctx.title, size: 0 };
+        var result = el('div', 'cache-result');
+        result.appendChild(el('span', 'cache-state-icon success', '✓'));
+        result.appendChild(el('p', 'cache-result-desc', fmt('library.cache_done_desc', { size: entrySize(entry) })));
+        var note = el('p', 'cache-offline-note');
+        note.id = 'cacheOfflineNote';
+        result.appendChild(note);
+        modal.bodyEl.appendChild(result);
+        var actions = el('div', 'cache-dialog-actions');
+        var play = document.createElement('a');
+        play.className = 'btn primary';
+        play.href = offlineUrl(ctx.filename);
+        play.setAttribute('data-cache-action', 'offline-play');
+        play.textContent = txt('library.cache_play_offline');
+        actions.appendChild(play);
+        actions.appendChild(makeButton(txt('library.cache_close'), 'ghost', 'close', function () { closeModal(true); }));
+        modal.bodyEl.appendChild(actions);
+        applyOfflineNote(note);
+        focusDialog();
+    }
+
+    function renderExists(ctx) {
+        if (!modal) return;
+        ctx.phase = 'exists';
+        ctx.entry = state.map.get(ctx.filename) || ctx.entry;
+        setDialogHeader(txt('library.cache_exists_title'), ctx.filename, ctx.title);
+        updateDialogCloseLabel('exists');
+        modal.bodyEl.textContent = '';
+        var result = el('div', 'cache-result');
+        result.appendChild(el('span', 'cache-state-icon success', '✓'));
+        result.appendChild(el('p', 'cache-result-desc', fmt('library.cache_exists_desc', {
+            size: entrySize(ctx.entry)
+        })));
+        var note = el('p', 'cache-offline-note');
+        note.id = 'cacheOfflineNote';
+        result.appendChild(note);
+        modal.bodyEl.appendChild(result);
+        var actions = el('div', 'cache-dialog-actions');
+        var play = document.createElement('a');
+        play.className = 'btn primary';
+        play.href = offlineUrl(ctx.filename);
+        play.setAttribute('data-cache-action', 'offline-play');
+        play.textContent = txt('library.cache_play_offline');
+        actions.appendChild(play);
+        actions.appendChild(makeButton(txt('library.cache_remove'), 'danger', 'remove', function () {
+            ctx.phase = 'confirm-remove';
+            renderConfirmRemove(ctx);
+        }));
+        actions.appendChild(makeButton(txt('library.cache_close'), 'ghost', 'close', function () { closeModal(true); }));
+        modal.bodyEl.appendChild(actions);
+        applyOfflineNote(note);
+        focusDialog();
+    }
+
+    function renderConfirmRemove(ctx) {
+        if (!modal) return;
+        setDialogHeader(txt('library.cache_remove_title'), ctx.filename, ctx.title);
+        updateDialogCloseLabel('confirm-remove');
+        modal.bodyEl.textContent = '';
+        modal.bodyEl.appendChild(el('p', 'cache-result-desc', txt('library.cache_remove_desc')));
+        var actions = el('div', 'cache-dialog-actions');
+        actions.appendChild(makeButton(txt('library.cache_remove_keep'), 'ghost', 'remove-keep', function () {
+            renderExists(ctx);
+        }));
+        actions.appendChild(makeButton(txt('library.cache_remove_confirm'), 'danger', 'remove-confirm', function (event) {
+            confirmModalRemove(ctx, event.currentTarget);
+        }));
+        modal.bodyEl.appendChild(actions);
+        focusDialog();
+    }
+
+    function confirmModalRemove(ctx, button) {
+        if (!ctx || ctx.removing) return;
+        ctx.removing = true;
+        Array.prototype.forEach.call(modal.bodyEl.querySelectorAll('button, a'), function (node) {
+            if (node.tagName === 'BUTTON') node.disabled = true;
+        });
+        removeVideo(ctx.filename).then(function () {
+            if (current !== ctx) return;
+            closeModal(true);
+            toast(txt('library.cache_removed'));
+        }).catch(function () {
+            if (current !== ctx) return;
+            ctx.removing = false;
+            renderExists(ctx);
+            toast(txt('library.cache_remove_failed'), true);
+        });
+    }
+
+    function errorMessage(key) {
+        switch (key) {
+            case 'quota': return txt('library.cache_quota');
+            case 'network': return txt('library.cache_network');
+            case 'http': return txt('library.cache_http_error');
+            case 'invalid': return txt('library.cache_invalid');
+            default: return txt('library.cache_failed');
+        }
+    }
+    function renderError(ctx) {
+        if (!modal) return;
+        if (ctx.error && ctx.error.code === 'unsupported') {
+            renderUnsupported(ctx);
+            return;
+        }
+        setDialogHeader(txt('library.cache_failed_title'), ctx.filename, ctx.title);
+        updateDialogCloseLabel('error');
+        modal.bodyEl.textContent = '';
+        var result = el('div', 'cache-result');
+        result.appendChild(el('span', 'cache-state-icon error', '!'));
+        result.appendChild(el('p', 'cache-result-desc', errorMessage(ctx.error && ctx.error.code)));
+        modal.bodyEl.appendChild(result);
+        var actions = el('div', 'cache-dialog-actions');
+        actions.appendChild(makeButton(txt('library.cache_retry'), 'primary', 'retry', function () {
+            startCaching(ctx);
+        }));
+        actions.appendChild(makeButton(txt('library.cache_close'), 'ghost', 'close', function () { closeModal(true); }));
+        modal.bodyEl.appendChild(actions);
+        focusDialog();
+    }
+
+    function renderUnsupported(ctx) {
+        if (!modal) return;
+        ctx.phase = 'unsupported';
+        setDialogHeader(txt('library.cache_unavailable_title'), ctx.filename, ctx.title);
+        updateDialogCloseLabel('unsupported');
+        modal.bodyEl.textContent = '';
+        var result = el('div', 'cache-result');
+        result.appendChild(el('span', 'cache-state-icon error', '!'));
+        result.appendChild(el('p', 'cache-result-desc', txt('library.cache_unsupported')));
+        modal.bodyEl.appendChild(result);
+        var actions = el('div', 'cache-dialog-actions');
+        actions.appendChild(makeButton(txt('library.cache_close'), 'ghost', 'close', function () { closeModal(true); }));
+        modal.bodyEl.appendChild(actions);
+        focusDialog();
+    }
+
+    function attachTask(ctx, task) {
+        task.then(function (result) {
+            if (current !== ctx) return;
+            ctx.cancelRequested = false;
+            ctx.phase = 'done';
+            ctx.entry = (result && result.entry) || state.map.get(ctx.filename) || {
+                filename: ctx.filename, title: ctx.title, size: 0, cachedAt: new Date().toISOString()
+            };
+            renderDone(ctx);
+        }, function (err) {
+            if (current !== ctx) return;
+            if (ctx.cancelRequested || (err && err.code === 'canceled')) {
+                closeModal(true);
+                toast(txt('library.cache_canceled'));
+                return;
+            }
+            ctx.phase = 'error';
+            ctx.error = err;
+            renderError(ctx);
+        });
+    }
+
+    function startCaching(ctx) {
+        if (current !== ctx || !modal) return;
+        ctx.phase = 'preparing';
+        ctx.progress = null;
+        ctx.error = null;
+        ctx.cancelRequested = false;
+        ctx.removing = false;
+        ctx.controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        if (state.swState === 'idle') ensureOfflineShell();
+        renderProgressState(ctx);
+        focusDialog();
+        var task = cacheVideo(ctx.filename, ctx.title, { controller: ctx.controller });
+        ctx.task = task;
+        attachTask(ctx, task);
+    }
+
+    function requestCancel() {
+        if (!current) return;
+        if (current.phase !== 'preparing' && current.phase !== 'downloading') return;
+        current.cancelRequested = true;
+        current.phase = 'canceling';
+        try {
+            if (current.controller && current.controller.abort) current.controller.abort();
+        } catch (err) {}
+        updateDialogCloseLabel('canceling');
+        renderProgressState(current);
+        focusDialog();
+    }
+
+    function prepareOpen(ctx) {
+        if (state.swState === 'idle') ensureOfflineShell();
+        Promise.resolve(state.readyPromise).then(function () {
+            if (current !== ctx) return;
+            if (!state.supported) {
+                renderUnsupported(ctx);
+                return;
+            }
+            if (state.busy.has(ctx.filename)) {
+                var info = state.busy.get(ctx.filename);
+                ctx.phase = 'downloading';
+                ctx.controller = info.controller;
+                ctx.progress = { loaded: info.loaded || 0, total: info.total || 0, percent: info.percent };
+                updateDialogCloseLabel(ctx.phase);
+                renderProgressState(ctx);
+                attachTask(ctx, info.promise);
+                return;
+            }
+            return cacheContains(ctx.filename).then(function (exists) {
+                if (current !== ctx) return;
+                var inMeta = state.map.has(ctx.filename);
+                if (exists && !inMeta) {
+                    return caches.open(CACHE_NAME).then(function (cache) {
+                        return Promise.all([
+                            cache.delete(videoKey(ctx.filename)),
+                            cache.delete(coverKey(ctx.filename))
+                        ]);
+                    }).then(function () {
+                        if (current === ctx) startCaching(ctx);
+                    });
+                }
+                if (!exists && inMeta) {
+                    state.entries = state.entries.filter(function (entry) { return entry.filename !== ctx.filename; });
+                    rebuildMap();
+                    saveMeta(state.entries);
+                    paintAllCacheButtons();
+                    document.dispatchEvent(new CustomEvent('cache:change', {
+                        detail: { filename: ctx.filename, entries: state.entries.slice() }
+                    }));
+                }
+                if (current !== ctx) return;
+                if (exists) {
+                    ctx.entry = state.map.get(ctx.filename) || {
+                        filename: ctx.filename, title: ctx.title, size: 0, cachedAt: ''
+                    };
+                    renderExists(ctx);
+                } else {
+                    startCaching(ctx);
+                }
+            });
+        }).catch(function (err) {
+            if (window.console && console.warn) console.warn('cache dialog failed', err);
+            if (current === ctx) {
+                ctx.phase = 'error';
+                ctx.error = normalizeError(err, null);
+                renderError(ctx);
+            }
+        });
+    }
+
+    function openCacheDialog(trigger, filename, title) {
+        if (!filename || current) return;
+        ensureModal();
+        var ctx = {
+            filename: filename,
+            title: title || filename,
+            trigger: trigger || document.activeElement || null,
+            phase: 'checking',
+            controller: null,
+            task: null,
+            entry: null,
+            progress: null,
+            error: null,
+            cancelRequested: false,
+            removing: false
+        };
+        current = ctx;
+        setDialogHeader(txt('library.cache_title'), filename, ctx.title);
+        updateDialogCloseLabel('checking');
+        modal.root.hidden = false;
+        document.body.classList.add('cache-modal-open');
+        renderProgressState(ctx);
+        focusDialog();
+        prepareOpen(ctx);
+    }
+
+    // ------------------------------------------------------------ events + init
+
+    function hasCacheUi() {
+        return !!(document.querySelector('[data-cache-filename]') || managerPresent());
+    }
+    function init() {
+        rememberLang();
+        state.entries = readMeta();
+        rebuildMap();
+        paintAllCacheButtons();
+        if (hasCacheUi()) {
+            state.readyPromise = reconcileEntries().then(function () {
+                paintAllCacheButtons();
+                if (managerPresent()) renderManager();
+                updateOpenDialogNote();
+            });
+        }
+        if (window.CURRENT_USER) ensureOfflineShell();
+    }
+
+    document.addEventListener('click', function (event) {
+        var btn = event.target && event.target.closest
+            ? event.target.closest('[data-cache-filename]')
+            : null;
+        if (!btn) return;
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        var filename = btn.getAttribute('data-cache-filename');
+        if (!filename) return;
+        var cached = state.map.has(filename);
+        if (!window.CURRENT_USER && !cached) {
+            if (typeof window.openLoginModal === 'function') {
+                window.openLoginModal({
+                    message: txt('library.cache_login'),
+                    trigger: btn,
+                    onSuccess: function () { openCacheDialog(btn, filename, btn.getAttribute('data-cache-title') || filename); }
+                });
+            } else {
+                window.alert(txt('library.cache_login'));
+            }
+            return;
+        }
+        openCacheDialog(btn, filename, btn.getAttribute('data-cache-title') || filename);
+    });
+
+    document.addEventListener('cache:progress', function (event) {
+        var detail = event && event.detail;
+        if (!current || !detail || detail.filename !== current.filename || !modal) return;
+        if (current.phase === 'preparing') current.phase = 'downloading';
+        if (current.phase !== 'downloading' && current.phase !== 'canceling') return;
+        current.progress = {
+            loaded: Number(detail.loaded) || 0,
+            total: Number(detail.total) || 0,
+            percent: detail.percent == null ? null : Number(detail.percent)
+        };
+        updateProgressDOM(current, current.progress);
+    });
+
+    document.addEventListener('cache:change', function (event) {
+        if (confirming && (!state.map.has(confirming) || (event && event.detail && event.detail.filename === confirming))) {
+            confirming = null;
+        }
+        if (managerPresent()) renderManager();
+    });
+
+    document.addEventListener('auth:login', function () {
+        if (hasCacheUi()) ensureOfflineShell();
+    });
+
+    window.addEventListener('pageshow', function (event) {
+        if (!event.persisted) return;
+        state.entries = readMeta();
+        rebuildMap();
+        paintAllCacheButtons();
+        if (hasCacheUi()) {
+            state.readyPromise = reconcileEntries().then(function () {
+                paintAllCacheButtons();
+                if (managerPresent()) renderManager();
+                updateOpenDialogNote();
+            });
+        }
+        if (window.CURRENT_USER) ensureOfflineShell();
+    });
+
+    window.addEventListener('storage', function (event) {
+        if (event.key !== META_KEY) return;
+        state.entries = readMeta();
+        rebuildMap();
+        paintAllCacheButtons();
+        if (managerPresent()) renderManager();
+    });
+
+    window.VideoCache = {
+        CACHE_NAME: CACHE_NAME,
+        SHELL_CACHE: SHELL_CACHE,
+        META_KEY: META_KEY,
+        getEntries: function () {
+            return state.entries.map(function (entry) {
+                return {
+                    filename: entry.filename,
+                    title: entry.title,
+                    size: entry.size,
+                    cachedAt: entry.cachedAt
+                };
+            });
+        },
+        isCached: function (filename) { return state.map.has(filename); },
+        cacheVideo: cacheVideo,
+        removeVideo: removeVideo,
+        openDialog: openCacheDialog,
+        ensureOfflineShell: ensureOfflineShell,
+        refresh: function () {
+            return reconcileEntries().then(function () {
+                paintAllCacheButtons();
+                if (managerPresent()) renderManager();
+            });
+        },
+        getState: function () {
+            return {
+                supported: state.supported,
+                swState: state.swState,
+                busy: Array.from(state.busy.keys())
+            };
+        }
+    };
+
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+    else init();
+})();

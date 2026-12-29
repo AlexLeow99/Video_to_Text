@@ -188,6 +188,7 @@ func (s *server) handleDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	store.DeleteDanmakuFor(filename)
 	store.DeleteReactionsFor(filename)
+	store.DeleteFavoritesFor(filename)
 	addFlash(w, r, "message", T(r, "flash.video_deleted"))
 	http.Redirect(w, r, "/manageVideo", http.StatusSeeOther)
 }

@@ -37,6 +37,9 @@ type Upload struct {
 	Views         int
 	Published     bool
 	Tags          []string
+	// Favorited is viewer-specific and filled by the web layer for the
+	// signed-in viewer; it is not a column in the uploads table.
+	Favorited bool
 }
 
 // User mirrors one row of the `users` table.
@@ -138,12 +141,18 @@ var schemaStatements = []string{
 		value INTEGER NOT NULL CHECK(value IN (1, -1)),
 		created_at TEXT NOT NULL,
 		PRIMARY KEY (filename, username))`,
+	`CREATE TABLE IF NOT EXISTS video_favorites (
+		filename TEXT NOT NULL,
+		username TEXT NOT NULL,
+		created_at TEXT NOT NULL,
+		PRIMARY KEY (filename, username))`,
 	`CREATE INDEX IF NOT EXISTS idx_comments_filename ON comments(filename)`,
 	`CREATE INDEX IF NOT EXISTS idx_danmaku_filename ON danmaku(filename)`,
 	`CREATE INDEX IF NOT EXISTS idx_uploads_username ON uploads(username, id DESC)`,
 	`CREATE INDEX IF NOT EXISTS idx_comments_username ON comments(username)`,
 	`CREATE INDEX IF NOT EXISTS idx_comment_reactions_comment ON comment_reactions(comment_id)`,
 	`CREATE INDEX IF NOT EXISTS idx_danmaku_username ON danmaku(username)`,
+	`CREATE INDEX IF NOT EXISTS idx_video_favorites_username ON video_favorites(username, created_at DESC)`,
 }
 
 // Init opens the database, applies the schema and migrates old data.
@@ -169,6 +178,17 @@ func Init(path string) error {
 	}
 	migrateLegacy()
 	return nil
+}
+
+// Close closes the shared database connection. The running server keeps it
+// for its whole lifetime; tests use this to release the temporary DB file.
+func Close() error {
+	if db == nil {
+		return nil
+	}
+	err := db.Close()
+	db = nil
+	return err
 }
 
 // ensureColumns adds columns introduced after the first release (idempotent).

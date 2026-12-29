@@ -20,6 +20,7 @@ func (s *server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		log.Printf("list uploads: %v", err)
 	}
+	applyFavoriteFlags(records, sessionUser(r))
 	renderPage(w, r, "index", siteName,
 		data{"records": records, "search": search})
 }
@@ -63,6 +64,14 @@ func (s *server) handlePlayer(w http.ResponseWriter, r *http.Request) {
 		commentEtag = formatCommentETag(s.commentRevs.instance, commentEpoch, commentVersion, filename, viewer)
 	}
 	commentCount := store.CountComments(filename)
+	favorited := false
+	if viewer != "" {
+		if value, err := store.IsFavorite(filename, viewer); err == nil {
+			favorited = value
+		} else {
+			log.Printf("load favorite state %s: %v", filename, err)
+		}
+	}
 	subtitle := readSubtitle(filename)
 	hasTranscript := ai.HasTranscript(subtitle)
 	// A user-written description is always shown. Legacy/AI summaries still
@@ -78,6 +87,7 @@ func (s *server) handlePlayer(w http.ResponseWriter, r *http.Request) {
 		"commentEtag":   commentEtag,
 		"danmakuColors": config.DanmakuColors,
 		"reaction":      reaction,
+		"favorited":     favorited,
 		"hasTranscript": hasTranscript,
 		"showSummary":   showSummary,
 	})

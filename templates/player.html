@@ -564,14 +564,32 @@
         <h1 class="watch-title">{{.targets.Title}}</h1>
 
         <div class="watch-engagement">
-            <div class="reaction-group" aria-label="{{T "player.reaction_aria"}}">
-                <button class="reaction-btn{{if eq .reaction.UserReaction 1}} active{{end}}" id="likeBtn" type="button" aria-pressed="{{if eq .reaction.UserReaction 1}}true{{else}}false{{end}}" aria-label="{{T "player.like"}}" data-tooltip="{{T "player.like"}}">
-                    <svg class="ui-icon" aria-hidden="true"><use href="#i-thumb"></use></svg><strong id="likeCount">{{.reaction.Likes}}</strong>
-                </button>
-                <button class="reaction-btn dislike{{if eq .reaction.UserReaction -1}} active{{end}}" id="dislikeBtn" type="button" aria-pressed="{{if eq .reaction.UserReaction -1}}true{{else}}false{{end}}" aria-label="{{T "player.dislike"}}" data-tooltip="{{T "player.dislike"}}">
-                    <svg class="ui-icon" aria-hidden="true"><use href="#i-thumb"></use></svg><strong id="dislikeCount">{{.reaction.Dislikes}}</strong>
-                </button>
-                <span class="rating-pill" id="ratingPill"></span>
+            <div class="watch-engagement-main">
+                <div class="reaction-group" aria-label="{{T "player.reaction_aria"}}">
+                    <button class="reaction-btn{{if eq .reaction.UserReaction 1}} active{{end}}" id="likeBtn" type="button" aria-pressed="{{if eq .reaction.UserReaction 1}}true{{else}}false{{end}}" aria-label="{{T "player.like"}}" data-tooltip="{{T "player.like"}}">
+                        <svg class="ui-icon" aria-hidden="true"><use href="#i-thumb"></use></svg><strong id="likeCount">{{.reaction.Likes}}</strong>
+                    </button>
+                    <button class="reaction-btn dislike{{if eq .reaction.UserReaction -1}} active{{end}}" id="dislikeBtn" type="button" aria-pressed="{{if eq .reaction.UserReaction -1}}true{{else}}false{{end}}" aria-label="{{T "player.dislike"}}" data-tooltip="{{T "player.dislike"}}">
+                        <svg class="ui-icon" aria-hidden="true"><use href="#i-thumb"></use></svg><strong id="dislikeCount">{{.reaction.Dislikes}}</strong>
+                    </button>
+                    <span class="rating-pill" id="ratingPill"></span>
+                </div>
+                <div class="watch-library-actions" role="group" aria-label="{{T "library.actions_aria"}}">
+                    <button class="library-btn favorite-btn{{if .favorited}} is-favorited{{end}}" id="favoriteBtn" type="button"
+                            data-favorite-filename="{{.filename}}" data-favorite-title="{{.targets.Title}}"
+                            aria-pressed="{{if .favorited}}true{{else}}false{{end}}"
+                            aria-label="{{if .favorited}}{{T "library.toggle_aria" "action" (T "library.favorited") "title" .targets.Title}}{{else}}{{T "library.toggle_aria" "action" (T "library.favorite") "title" .targets.Title}}{{end}}">
+                        <svg class="ui-icon fav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m12 3.6 2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8L12 3.6Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+                        <span data-favorite-label>{{if .favorited}}{{T "library.favorited"}}{{else}}{{T "library.favorite"}}{{end}}</span>
+                    </button>
+                    <button class="library-btn cache-btn" id="cacheBtn" type="button"
+                            data-cache-filename="{{.filename}}" data-cache-title="{{.targets.Title}}"
+                            aria-label="{{T "library.cache_video_aria" "title" .targets.Title}}">
+                        <svg class="ui-icon cache-icon-download" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 4v10m0 0 4-4m-4 4-4-4M5 17.5v1.2A1.3 1.3 0 0 0 6.3 20h11.4a1.3 1.3 0 0 0 1.3-1.3v-1.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                        <svg class="ui-icon cache-icon-check" aria-hidden="true" viewBox="0 0 24 24"><path d="m5 12.5 4.2 4.2L19 6.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                        <span data-cache-label>{{T "library.cache"}}</span>
+                    </button>
+                </div>
             </div>
             <div class="watch-view-stats">
                 <span class="view-stat"><svg class="ui-icon" aria-hidden="true"><use href="#i-eye"></use></svg> <strong id="viewCount">{{.targets.Views}}</strong> {{T "player.views"}}</span>
@@ -1719,6 +1737,8 @@
 <script src="{{asset "player-controls.js"}}"></script>
 <script src="{{asset "player-mini.js"}}"></script>
 <script src="{{asset "comments.js"}}"></script>
+<script src="{{asset "favorites.js"}}"></script>
+<script src="{{asset "cache.js"}}"></script>
 {{else}}
 <script>
     const FILENAME = {{js .filename}};

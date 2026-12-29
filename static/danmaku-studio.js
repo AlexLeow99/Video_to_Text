@@ -1194,9 +1194,13 @@
             });
             var data = await res.json().catch(function () { return {}; });
             if (!res.ok) throw new Error(data.error || T('studio.send_failed'));
-            insertSorted(data);
-            rebuildAt(video.currentTime);
-            document.dispatchEvent(new CustomEvent('danmaku:updated'));
+            if (window.DanmakuPlayer && window.DanmakuPlayer.add) {
+                window.DanmakuPlayer.add(data);
+            } else {
+                insertSorted(data);
+                rebuildAt(video.currentTime);
+                document.dispatchEvent(new CustomEvent('danmaku:updated'));
+            }
             sending = false;
             exitAdvanced(false, true);
         } catch (err) {

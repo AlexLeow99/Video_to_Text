@@ -1191,8 +1191,47 @@
         requestAnimationFrame(engineTick);
     }
 
+    function hasDanmakuId(id) {
+        const target = String(id);
+        for (let i = 0; i < danmakuList.length; i++) {
+            if (String(danmakuList[i].id) === target) return true;
+        }
+        return false;
+    }
+    function addDanmaku(item) {
+        if (!item || item.id == null || hasDanmakuId(item.id)) return false;
+        const entry = Object.assign({}, item, { time: Number(item.time) || 0 });
+        insertSorted(entry);
+        const now = video ? video.currentTime : 0;
+        if (isFinite(now) && now >= entry.time) spawn(entry, now);
+        document.dispatchEvent(new CustomEvent('danmaku:updated'));
+        return true;
+    }
+    let danmakuLoadSeq = 0;
+    function refreshDanmakuList() {
+        const seq = ++danmakuLoadSeq;
+        return fetch('/api/danmaku/' + encodeURIComponent(FILENAME))
+            .then(function (r) { return r.ok ? r.json() : null; })
+            .then(function (list) {
+                if (seq !== danmakuLoadSeq || !Array.isArray(list)) return false;
+                const same = list.length === danmakuList.length && list.every(function (item, index) {
+                    return String(item.id) === String(danmakuList[index].id);
+                });
+                danmakuList = list;
+                basCache.clear();
+                if (!same) {
+                    document.dispatchEvent(new CustomEvent('danmaku:updated'));
+                    rebuildAt(video.currentTime);
+                }
+                return true;
+            })
+            .catch(function () { return false; });
+    }
+
     window.DanmakuPlayer = {
         getList: function () { return danmakuList; },
+        add: addDanmaku,
+        refresh: refreshDanmakuList,
         seek: function (time) {
             if (video && isFinite(Number(time))) video.currentTime = Math.max(0, Number(time));
         },
@@ -1211,15 +1250,16 @@
         }
     };
 
-    fetch('/api/danmaku/' + encodeURIComponent(FILENAME))
-        .then(function (r) { return r.json(); })
-        .then(function (list) {
-            danmakuList = list;
-            basCache.clear();
-            document.dispatchEvent(new CustomEvent('danmaku:updated'));
-            rebuildAt(video.currentTime);
-        })
-        .catch(function () {});
+    document.addEventListener('realtime:danmaku-new', function (event) {
+        const message = event.detail || {};
+        if (message.danmaku) addDanmaku(message.danmaku);
+    });
+    document.addEventListener('realtime:danmaku-delete', function (event) {
+        const message = event.detail || {};
+        if (message.id != null) window.DanmakuPlayer.remove(message.id);
+    });
+    document.addEventListener('realtime:sync', function () { refreshDanmakuList(); });
+    refreshDanmakuList();
     requestAnimationFrame(engineTick);
     if (window.ResizeObserver) {
         let resizeFrame = 0;
@@ -1496,9 +1536,13 @@
             });
             if (!res.ok) return;
             const item = await res.json();
-            insertSorted(item);
-            spawn(item, video.currentTime);   // immediate; the scan skips it by id
-            document.dispatchEvent(new CustomEvent('danmaku:updated'));
+            if (window.DanmakuPlayer && window.DanmakuPlayer.add) {
+                window.DanmakuPlayer.add(item);
+            } else {
+                insertSorted(item);
+                spawn(item, video.currentTime);   // immediate; the scan skips it by id
+                document.dispatchEvent(new CustomEvent('danmaku:updated'));
+            }
             dmInput.value = '';
         } catch (err) { /* network error */ }
     }

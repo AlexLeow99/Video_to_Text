@@ -15,6 +15,103 @@ window.TF = function (key, params, fallback) {
     return text;
 };
 
+/* One shared SSE link per player page. Comments and danmaku subscribe through
+   DOM events (realtime:*), so a page has only one stream for both. Background
+   tabs close it and catch up on return; EventSource handles transient drops. */
+(function initVideoRealtime() {
+    var source = null;
+    var connectedOnce = false;
+    var reconnectTimer = 0;
+    var reconnectDelay = 5000;
+
+    function pageFilename() {
+        return typeof FILENAME !== 'undefined' ? String(FILENAME || '') : '';
+    }
+    function supported() {
+        return typeof window.EventSource === 'function' && !!pageFilename()
+            && !!document.getElementById('video') && !!document.getElementById('commentsSection');
+    }
+    function emit(name, detail) {
+        document.dispatchEvent(new CustomEvent('realtime:' + name, { detail: detail || {} }));
+    }
+    function sync(reason) {
+        emit('sync', { reason: reason || '' });
+    }
+    function clearReconnect() {
+        if (!reconnectTimer) return;
+        window.clearTimeout(reconnectTimer);
+        reconnectTimer = 0;
+    }
+    function connect() {
+        if (!supported() || document.hidden || source) return;
+        var url = '/api/events/' + encodeURIComponent(pageFilename());
+        try {
+            source = new EventSource(url);
+        } catch (err) {
+            source = null;
+            return;
+        }
+        source.onopen = function () {
+            clearReconnect();
+            if (connectedOnce) sync('reconnect');
+            connectedOnce = true;
+        };
+        source.onmessage = function (event) {
+            var message = null;
+            try { message = JSON.parse(event.data); } catch (err) { return; }
+            if (!message || typeof message.type !== 'string') return;
+            emit(message.type, message);
+        };
+        source.onerror = function () {
+            if (!source) return;
+            // CONNECTING means the browser is retrying automatically. CLOSED
+            // means it gave up (e.g. a temporary server error); retry gently.
+            if (source.readyState === 2) {
+                source = null;
+                queueReconnect();
+            }
+        };
+    }
+    function queueReconnect() {
+        if (reconnectTimer || document.hidden || !supported()) return;
+        reconnectTimer = window.setTimeout(function () {
+            reconnectTimer = 0;
+            connect();
+        }, reconnectDelay);
+    }
+    function disconnect() {
+        clearReconnect();
+        if (!source) return;
+        try { source.close(); } catch (err) {}
+        source = null;
+    }
+    window.VideoRealtime = {
+        connect: connect,
+        disconnect: disconnect,
+        sync: function () { sync('manual'); },
+        isConnected: function () { return !!source && source.readyState === 1; }
+    };
+    document.addEventListener('visibilitychange', function () {
+        if (document.hidden) {
+            disconnect();
+            return;
+        }
+        connect();
+        sync('visible');
+    });
+    window.addEventListener('pagehide', disconnect);
+    window.addEventListener('pageshow', function (event) {
+        if (!event.persisted) return;
+        connect();
+        sync('restore');
+    });
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', connect);
+    } else {
+        connect();
+    }
+})();
+
 document.addEventListener('DOMContentLoaded', function () {
     /* toasts */
     document.querySelectorAll('.toast').forEach(function (toast) {

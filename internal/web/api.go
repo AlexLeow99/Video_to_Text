@@ -132,7 +132,9 @@ func (s *server) handleDanmaku(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, danmakuDTOFrom(*item))
+	dto := danmakuDTOFrom(*item)
+	s.events.publish(filename, map[string]any{"type": "danmaku-new", "danmaku": dto})
+	writeJSON(w, http.StatusOK, dto)
 }
 
 // canDeleteDanmaku decides who may remove a particular bullet: its author, or
@@ -187,5 +189,6 @@ func (s *server) handleDanmakuDelete(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "Danmaku not found."})
 		return
 	}
+	s.events.publish(filename, map[string]any{"type": "danmaku-delete", "id": id})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id})
 }

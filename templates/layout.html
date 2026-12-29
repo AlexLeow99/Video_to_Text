@@ -123,7 +123,7 @@
         </div>
         <div class="nav-auth" id="navGuest"{{if .user}} hidden{{end}}>
             <a class="btn ghost small" href="/login" data-login-open>{{T "nav.login"}}</a>
-            <a class="btn primary small" href="/register">{{T "nav.signup"}}</a>
+            <a class="btn primary small" href="/register" data-register-open>{{T "nav.signup"}}</a>
         </div>
         <div class="nav-auth" id="navUser"{{if not .user}} hidden{{end}}>
             <a class="btn primary small nav-upload-btn" href="/upload">
@@ -262,7 +262,7 @@
         </div>
     </section>
 </div>
-<div class="login-modal" id="loginModal" hidden>
+<div class="login-modal" id="loginModal" data-auth-mode="login" hidden>
     <div class="login-modal-backdrop" data-login-close></div>
     <section class="login-dialog" role="dialog" aria-modal="true" aria-labelledby="loginModalTitle" tabindex="-1">
         <div class="login-dialog-head">
@@ -285,7 +285,28 @@
             <p class="form-status is-error" id="loginModalError" role="alert" hidden></p>
             <button class="btn primary login-dialog-submit" id="loginModalSubmit" type="submit">{{T "auth.sign_in"}}</button>
         </form>
-        <p class="login-dialog-switch">{{T "auth.no_account"}} <a class="link" href="/register">{{T "auth.register_link"}}</a></p>
+        <form id="registerModalForm" autocomplete="on" novalidate hidden>
+            <div class="field">
+                <label for="registerModalUsername">{{T "auth.username"}}</label>
+                <input type="text" id="registerModalUsername" name="username" autocomplete="username" maxlength="32" required aria-describedby="loginModalHint">
+            </div>
+            <div class="field">
+                <label for="registerModalEmail">{{T "auth.email"}}</label>
+                <input type="email" id="registerModalEmail" name="email" autocomplete="email" maxlength="254" required aria-describedby="loginModalHint">
+            </div>
+            <div class="field">
+                <label for="registerModalPassword">{{T "auth.password"}}</label>
+                <input type="password" id="registerModalPassword" name="password" autocomplete="new-password" required aria-describedby="loginModalHint">
+            </div>
+            <div class="field">
+                <label for="registerModalRepassword">{{T "auth.confirm_password"}}</label>
+                <input type="password" id="registerModalRepassword" name="repassword" autocomplete="new-password" required aria-describedby="loginModalHint">
+            </div>
+            <p class="form-status is-error" id="registerModalError" role="alert" hidden></p>
+            <button class="btn primary login-dialog-submit" id="registerModalSubmit" type="submit">{{T "auth.sign_up"}}</button>
+        </form>
+        <p class="login-dialog-switch" id="loginModalSwitch">{{T "auth.no_account"}} <a class="link" href="/register" data-auth-switch="register">{{T "auth.register_link"}}</a></p>
+        <p class="login-dialog-switch" id="registerModalSwitch" hidden>{{T "auth.have_account"}} <a class="link" href="/login" data-auth-switch="login">{{T "auth.login_link"}}</a></p>
     </section>
 </div>
 <div class="user-preview" id="userPreview" hidden>

@@ -156,6 +156,7 @@ func TestSessionRefreshMiddlewareOnlyTouchesAuthActivity(t *testing.T) {
 	}{
 		{http.MethodPost, "/logout"},
 		{http.MethodPost, "/login"},
+		{http.MethodPost, "/register"},
 	} {
 		req := httptest.NewRequest(tc.method, tc.path, nil)
 		req.AddCookie(initial)

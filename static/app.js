@@ -531,27 +531,72 @@ document.addEventListener('DOMContentLoaded', function () {
     });
     syncAccentSelection(initialAccent);
 
-    /* in-place login modal: no page reload and no media pause */
-    (function initLoginModal() {
+    /* in-place auth modal: log in or sign up without a page reload or media pause */
+    (function initAuthModal() {
         var modal = document.getElementById('loginModal');
         if (!modal) return;
         var dialog = modal.querySelector('.login-dialog');
-        var form = document.getElementById('loginModalForm');
-        var usernameInput = document.getElementById('loginModalUsername');
-        var passwordInput = document.getElementById('loginModalPassword');
-        var errorEl = document.getElementById('loginModalError');
+        var titleEl = document.getElementById('loginModalTitle');
+        var hintEl = document.getElementById('loginModalHint');
+        var closeBtn = modal.querySelector('.login-dialog-close');
         var contextEl = document.getElementById('loginModalContext');
-        var submitBtn = document.getElementById('loginModalSubmit');
-        var submitLabel = submitBtn ? submitBtn.textContent : T('auth.sign_in');
+        var loginForm = document.getElementById('loginModalForm');
+        var loginUsername = document.getElementById('loginModalUsername');
+        var loginPassword = document.getElementById('loginModalPassword');
+        var loginError = document.getElementById('loginModalError');
+        var loginSubmit = document.getElementById('loginModalSubmit');
+        var registerForm = document.getElementById('registerModalForm');
+        var registerUsername = document.getElementById('registerModalUsername');
+        var registerEmail = document.getElementById('registerModalEmail');
+        var registerPassword = document.getElementById('registerModalPassword');
+        var registerRepassword = document.getElementById('registerModalRepassword');
+        var registerError = document.getElementById('registerModalError');
+        var registerSubmit = document.getElementById('registerModalSubmit');
+        var loginSwitch = document.getElementById('loginModalSwitch');
+        var registerSwitch = document.getElementById('registerModalSwitch');
+        if (!dialog || !contextEl || !loginForm || !loginUsername || !loginPassword || !loginSubmit
+            || !registerForm || !registerUsername || !registerEmail || !registerPassword
+            || !registerRepassword || !registerSubmit) return;
+        var loginSubmitLabel = loginSubmit.textContent;
+        var registerSubmitLabel = registerSubmit.textContent;
         var open = false;
         var busy = false;
+        var mode = 'login';
         var returnFocus = null;
         var pendingSuccess = null;
+        var modeCopy = {
+            login: {
+                titleKey: 'auth.modal_title', titleFallback: 'Log in to MikuFans',
+                hintKey: 'auth.modal_hint', hintFallback: 'Log in right here without reloading the page — your video keeps playing.',
+                closeKey: 'auth.modal_close', closeFallback: 'Close login dialog'
+            },
+            register: {
+                titleKey: 'auth.modal_register_title', titleFallback: 'Sign up for MikuFans',
+                hintKey: 'auth.modal_register_hint', hintFallback: 'Sign up right here without reloading the page — you will be signed in automatically and your video keeps playing.',
+                closeKey: 'auth.modal_register_close', closeFallback: 'Close sign-up dialog'
+            }
+        };
 
-        function showError(message) {
-            if (!errorEl) return;
-            errorEl.textContent = message || '';
-            errorEl.hidden = !message;
+        function showError(which, message) {
+            var el = which === 'register' ? registerError : loginError;
+            if (!el) return;
+            el.textContent = message || '';
+            el.hidden = !message;
+        }
+        function clearErrors() {
+            showError('login', '');
+            showError('register', '');
+        }
+        function clearRegisterFields() {
+            registerUsername.value = '';
+            registerEmail.value = '';
+            registerPassword.value = '';
+            registerRepassword.value = '';
+        }
+        function clearPasswords() {
+            loginPassword.value = '';
+            registerPassword.value = '';
+            registerRepassword.value = '';
         }
         function showToast(message) {
             var host = document.querySelector('.toasts');
@@ -567,12 +612,54 @@ document.addEventListener('DOMContentLoaded', function () {
             window.setTimeout(function () { toast.classList.add('hide'); }, 4500);
             window.setTimeout(function () { if (toast.parentNode) toast.parentNode.removeChild(toast); }, 5200);
         }
+        function focusFirstField() {
+            if (mode === 'register') {
+                if (!registerUsername.value.trim()) { registerUsername.focus(); return; }
+                if (!registerEmail.value.trim()) { registerEmail.focus(); return; }
+                if (!registerPassword.value) { registerPassword.focus(); return; }
+                if (!registerRepassword.value) { registerRepassword.focus(); return; }
+                registerSubmit.focus();
+                return;
+            }
+            if (loginUsername && !loginUsername.value.trim()) loginUsername.focus();
+            else if (loginPassword) { loginPassword.focus(); loginPassword.select(); }
+            else if (dialog) dialog.focus();
+        }
+        function setMode(next, focusAfter, carryUsername) {
+            mode = next === 'register' ? 'register' : 'login';
+            modal.setAttribute('data-auth-mode', mode);
+            var copy = modeCopy[mode];
+            if (titleEl) titleEl.textContent = T(copy.titleKey, copy.titleFallback);
+            if (hintEl) hintEl.textContent = T(copy.hintKey, copy.hintFallback);
+            if (closeBtn) closeBtn.setAttribute('aria-label', T(copy.closeKey, copy.closeFallback));
+            loginForm.hidden = mode !== 'login';
+            registerForm.hidden = mode !== 'register';
+            if (loginSwitch) loginSwitch.hidden = mode !== 'login';
+            if (registerSwitch) registerSwitch.hidden = mode !== 'register';
+            clearErrors();
+            if (carryUsername) {
+                if (mode === 'register' && !registerUsername.value.trim() && loginUsername.value.trim()) {
+                    registerUsername.value = loginUsername.value.trim();
+                } else if (mode === 'login' && !loginUsername.value.trim() && registerUsername.value.trim()) {
+                    loginUsername.value = registerUsername.value.trim();
+                }
+            }
+            if (focusAfter) focusFirstField();
+        }
+        function resetSubmitLabels() {
+            loginSubmit.textContent = loginSubmitLabel;
+            registerSubmit.textContent = registerSubmitLabel;
+            loginSubmit.disabled = false;
+            registerSubmit.disabled = false;
+        }
         function closeModal(restore) {
             if (!open || busy) return;
             open = false;
             modal.hidden = true;
             pendingSuccess = null;
-            showError('');
+            clearErrors();
+            clearPasswords();
+            clearRegisterFields();
             var target = returnFocus;
             returnFocus = null;
             if (restore !== false) {
@@ -586,23 +673,28 @@ document.addEventListener('DOMContentLoaded', function () {
         }
         function openModal(options) {
             options = options || {};
-            if (open) return;
+            if (open) {
+                if (options.mode && options.mode !== mode && !busy) switchMode(options.mode);
+                return;
+            }
             returnFocus = options.trigger || document.activeElement || null;
             pendingSuccess = typeof options.onSuccess === 'function' ? options.onSuccess : null;
             contextEl.textContent = options.message || '';
             contextEl.hidden = !options.message;
-            showError('');
-            if (passwordInput) passwordInput.value = '';
+            clearErrors();
+            clearPasswords();
+            clearRegisterFields();
+            if (options.mode === 'register') {
+                loginUsername.value = '';
+                setMode('register', false, false);
+            } else {
+                setMode('login', false, false);
+            }
             modal.hidden = false;
             open = true;
-            window.setTimeout(function () {
-                if (!open) return;
-                if (usernameInput && !usernameInput.value.trim()) usernameInput.focus();
-                else if (passwordInput) { passwordInput.focus(); passwordInput.select(); }
-                else if (dialog) dialog.focus();
-            }, 0);
+            window.setTimeout(function () { if (open) focusFirstField(); }, 0);
         }
-        function applyLoggedIn(user, avatarUrl) {
+        function applyLoggedIn(user, avatarUrl, registered) {
             window.CURRENT_USER = user;
             var guestNav = document.getElementById('navGuest');
             var userNav = document.getElementById('navUser');
@@ -619,14 +711,53 @@ document.addEventListener('DOMContentLoaded', function () {
                 if (trigger) trigger.setAttribute('aria-label', T('nav.account_menu') + ' — ' + user);
             }
             if (window.refreshAccountIdentity) window.refreshAccountIdentity(user, avatarUrl);
-            document.dispatchEvent(new CustomEvent('auth:login', { detail: { user: user, avatarUrl: avatarUrl } }));
-            showToast(TF('flash.welcome', { name: user }));
+            document.dispatchEvent(new CustomEvent('auth:login', { detail: { user: user, avatarUrl: avatarUrl, registered: !!registered } }));
+            showToast(registered ? TF('flash.reg_success', { name: user }) : TF('flash.welcome', { name: user }));
         }
-        window.openLoginModal = openModal;
+        function finishAuth(data, fallbackUser, registered) {
+            var user = (data && data.user) || fallbackUser || '';
+            var avatarUrl = (data && data.avatar_url) || ('/avatar/' + encodeURIComponent(user));
+            var callback = pendingSuccess;
+            pendingSuccess = null;
+            busy = false;
+            resetSubmitLabels();
+            applyLoggedIn(user, avatarUrl, registered);
+            closeModal(true);
+            if (callback) {
+                try { callback(user); } catch (err) { console.error(err); }
+            }
+            if (location.pathname === '/login' || location.pathname === '/register') {
+                location.assign('/');
+            }
+        }
+        function switchMode(next) {
+            if (!open || busy) return;
+            var target = next === 'register' ? 'register' : 'login';
+            if (target === mode) return;
+            setMode(target, true, true);
+        }
+        window.openLoginModal = function (options) {
+            options = Object.assign({}, options || {});
+            options.mode = 'login';
+            openModal(options);
+        };
+        window.openRegisterModal = function (options) {
+            options = Object.assign({}, options || {});
+            options.mode = 'register';
+            openModal(options);
+        };
         window.closeLoginModal = function () { closeModal(true); };
 
         modal.querySelectorAll('[data-login-close]').forEach(function (el) {
             el.addEventListener('click', function () { closeModal(true); });
+        });
+        modal.querySelectorAll('[data-auth-switch]').forEach(function (el) {
+            el.addEventListener('click', function (event) {
+                if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                event.preventDefault();
+                if (!open || busy) return;
+                switchMode(el.getAttribute('data-auth-switch'));
+            });
         });
         modal.addEventListener('keydown', function (event) {
             if (!open) return;
@@ -659,20 +790,21 @@ document.addEventListener('DOMContentLoaded', function () {
             event.preventDefault();
             closeModal(true);
         });
-        form.addEventListener('submit', async function (event) {
+        loginForm.addEventListener('submit', async function (event) {
             event.preventDefault();
             if (busy) return;
-            var username = usernameInput.value.trim();
-            var password = passwordInput.value;
+            var username = loginUsername.value.trim();
+            var password = loginPassword.value;
             if (!username || !password) {
-                showError(T('auth.modal_required'));
-                (username ? passwordInput : usernameInput).focus();
+                showError('login', T('auth.modal_required'));
+                (username ? loginPassword : loginUsername).focus();
                 return;
             }
             busy = true;
-            submitBtn.disabled = true;
-            submitBtn.textContent = T('auth.modal_submitting');
-            showError('');
+            loginSubmit.disabled = true;
+            registerSubmit.disabled = true;
+            loginSubmit.textContent = T('auth.modal_submitting');
+            showError('login', '');
             try {
                 var body = new URLSearchParams();
                 body.set('username', username);
@@ -685,45 +817,109 @@ document.addEventListener('DOMContentLoaded', function () {
                 var data = await res.json().catch(function () { return {}; });
                 if (!res.ok) {
                     busy = false;
-                    submitBtn.disabled = false;
-                    submitBtn.textContent = submitLabel;
-                    showError(data.error || T('flash.invalid_login'));
-                    passwordInput.focus();
-                    passwordInput.select();
+                    resetSubmitLabels();
+                    showError('login', data.error || T('flash.invalid_login'));
+                    loginPassword.focus();
+                    loginPassword.select();
                     return;
                 }
-                var loggedInUser = data.user || username;
-                var avatarUrl = data.avatar_url || ('/avatar/' + encodeURIComponent(loggedInUser));
-                busy = false;
-                submitBtn.disabled = false;
-                submitBtn.textContent = submitLabel;
-                var callback = pendingSuccess;
-                pendingSuccess = null;
-                applyLoggedIn(loggedInUser, avatarUrl);
-                closeModal(true);
-                if (callback) {
-                    try { callback(loggedInUser); } catch (err) { console.error(err); }
-                }
-                if (location.pathname === '/login' || location.pathname === '/register') {
-                    location.assign('/');
-                }
+                finishAuth(data, username, false);
             } catch (err) {
                 busy = false;
-                submitBtn.disabled = false;
-                submitBtn.textContent = submitLabel;
-                showError(T('auth.modal_network_error'));
+                resetSubmitLabels();
+                showError('login', T('auth.modal_network_error'));
+            }
+        });
+        registerForm.addEventListener('submit', async function (event) {
+            event.preventDefault();
+            if (busy) return;
+            var username = registerUsername.value.trim();
+            var email = registerEmail.value.trim();
+            var password = registerPassword.value;
+            var repassword = registerRepassword.value;
+            if (!username || !email || !password || !repassword) {
+                showError('register', T('auth.modal_register_required'));
+                if (!username) registerUsername.focus();
+                else if (!email) registerEmail.focus();
+                else if (!password) registerPassword.focus();
+                else registerRepassword.focus();
+                return;
+            }
+            if (!/^[\w.-]{3,32}$/.test(username)) {
+                showError('register', T('flash.reg_bad_username'));
+                registerUsername.focus();
+                registerUsername.select();
+                return;
+            }
+            if (email.length > 254 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+                showError('register', T('flash.reg_bad_email'));
+                registerEmail.focus();
+                registerEmail.select();
+                return;
+            }
+            if (password.length < 6) {
+                showError('register', T('flash.reg_short_pw'));
+                registerPassword.focus();
+                registerPassword.select();
+                return;
+            }
+            if (password !== repassword) {
+                showError('register', T('flash.reg_mismatch'));
+                registerRepassword.focus();
+                registerRepassword.select();
+                return;
+            }
+            busy = true;
+            loginSubmit.disabled = true;
+            registerSubmit.disabled = true;
+            registerSubmit.textContent = T('auth.modal_register_submitting');
+            showError('register', '');
+            try {
+                var body = new URLSearchParams();
+                body.set('username', username);
+                body.set('email', email);
+                body.set('password', password);
+                body.set('repassword', repassword);
+                var res = await fetch('/register', {
+                    method: 'POST',
+                    headers: { 'Accept': 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' },
+                    body: body.toString()
+                });
+                var data = await res.json().catch(function () { return {}; });
+                if (!res.ok) {
+                    busy = false;
+                    resetSubmitLabels();
+                    showError('register', data.error || T('flash.reg_failed'));
+                    var fieldInput = data.field === 'email' ? registerEmail
+                        : data.field === 'password' ? registerPassword
+                            : data.field === 'repassword' ? registerRepassword
+                                : registerUsername;
+                    if (fieldInput) {
+                        fieldInput.focus();
+                        if (fieldInput.select) fieldInput.select();
+                    }
+                    return;
+                }
+                finishAuth(data, username, true);
+            } catch (err) {
+                busy = false;
+                resetSubmitLabels();
+                showError('register', T('auth.modal_network_error'));
             }
         });
         document.addEventListener('click', function (event) {
-            var trigger = event.target && event.target.closest ? event.target.closest('[data-login-open]') : null;
+            var trigger = event.target && event.target.closest ? event.target.closest('[data-login-open], [data-register-open]') : null;
             if (!trigger) return;
             if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
             if (trigger.tagName === 'A' && trigger.target === '_blank') return;
             event.preventDefault();
-            var focusId = trigger.getAttribute('data-login-focus');
+            var wantsRegister = trigger.hasAttribute('data-register-open') && !trigger.hasAttribute('data-login-open');
+            var focusId = trigger.getAttribute(wantsRegister ? 'data-register-focus' : 'data-login-focus');
+            var message = trigger.getAttribute(wantsRegister ? 'data-register-message' : 'data-login-message') || '';
             openModal({
+                mode: wantsRegister ? 'register' : 'login',
                 trigger: trigger,
-                message: trigger.getAttribute('data-login-message') || '',
+                message: message,
                 onSuccess: focusId ? function () {
                     var el = document.getElementById(focusId);
                     if (el) el.focus({ preventScroll: true });

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"log"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -120,7 +121,7 @@ func withSessionRefresh(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := r.URL.Path
 		if !strings.HasPrefix(path, "/static/") {
-			if path == "/logout" || (path == "/login" && r.Method == http.MethodPost) {
+			if path == "/logout" || ((path == "/login" || path == "/register") && r.Method == http.MethodPost) {
 				// These handlers set or clear the session themselves; only
 				// remove an already-invalid cookie so it cannot linger.
 				if cookie, err := r.Cookie(sessionCookie); err == nil {
@@ -186,33 +187,59 @@ func (s *server) handleRegister(w http.ResponseWriter, r *http.Request) {
 	email := strings.TrimSpace(r.FormValue("email"))
 	password := r.FormValue("password")
 	repassword := r.FormValue("repassword")
-	var errMsg string
+	ajax := strings.Contains(strings.ToLower(r.Header.Get("Accept")), "application/json")
+	status := http.StatusBadRequest
+	var field, errMsg string
 	switch {
 	case !usernameRe.MatchString(username):
-		errMsg = T(r, "flash.reg_bad_username")
+		field, errMsg = "username", T(r, "flash.reg_bad_username")
 	case len(email) > maxEmailBytes || !emailRe.MatchString(email):
-		errMsg = T(r, "flash.reg_bad_email")
+		field, errMsg = "email", T(r, "flash.reg_bad_email")
 	case len(password) < 6:
-		errMsg = T(r, "flash.reg_short_pw")
+		field, errMsg = "password", T(r, "flash.reg_short_pw")
 	case password != repassword:
-		errMsg = T(r, "flash.reg_mismatch")
+		field, errMsg = "repassword", T(r, "flash.reg_mismatch")
 	case store.UsernameExists(username):
-		errMsg = T(r, "flash.reg_taken")
+		field, errMsg, status = "username", T(r, "flash.reg_taken"), http.StatusConflict
 	}
-	if errMsg != "" {
-		addFlash(w, r, "error", errMsg)
+	// fail reports a registration problem either as JSON (the in-place modal)
+	// or as the fallback full-page form. The field hint lets the modal focus
+	// and select the input that needs attention.
+	fail := func(status int, field, message string) {
+		if ajax {
+			writeJSON(w, status, map[string]any{"error": message, "field": field})
+			return
+		}
+		addFlash(w, r, "error", message)
 		renderPage(w, r, "register", T(r, "auth.register_title"),
 			data{"username": username, "email": email})
+	}
+	if errMsg != "" {
+		fail(status, field, errMsg)
 		return
 	}
 	if err := store.CreateUser(username, email, store.HashPassword(password), store.Now()); err != nil {
-		addFlash(w, r, "error", err.Error())
-		renderPage(w, r, "register", T(r, "auth.register_title"),
-			data{"username": username, "email": email})
+		if store.UsernameExists(username) {
+			fail(http.StatusConflict, "username", T(r, "flash.reg_taken"))
+			return
+		}
+		log.Printf("create user %q: %v", username, err)
+		fail(http.StatusInternalServerError, "", T(r, "flash.reg_failed"))
 		return
 	}
-	addFlash(w, r, "message", T(r, "flash.reg_success"))
-	http.Redirect(w, r, "/login", http.StatusSeeOther)
+	// A successful registration signs the new account in immediately. The
+	// modal keeps the current page and media playing; the full-page fallback
+	// lands on the home page already signed in.
+	setSession(w, username)
+	if ajax {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok": true, "registered": true, "user": username,
+			"avatar_url": freshAvatarURL(username),
+		})
+		return
+	}
+	addFlash(w, r, "message", T(r, "flash.reg_success", "name", username))
+	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
 func (s *server) handleLogin(w http.ResponseWriter, r *http.Request) {

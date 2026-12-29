@@ -44,12 +44,15 @@ func New() http.Handler {
 	mux.HandleFunc("POST /videoInfo", s.handleVideoInfo)
 	mux.HandleFunc("POST /resummarize", s.handleResummarize)
 	mux.HandleFunc("POST /regenerateTags", s.handleRegenerateTags)
+	mux.HandleFunc("POST /videoInfo/cover", s.handleCoverUpload)
+	mux.HandleFunc("POST /videoInfo/cover/delete", s.handleCoverDelete)
 	mux.HandleFunc("GET /addSubtitle", s.handleAddSubtitle)
 	mux.HandleFunc("POST /addSubtitle", s.handleAddSubtitle)
 	mux.HandleFunc("POST /refreshSubtitle", s.handleRefreshSubtitle)
 	mux.HandleFunc("POST /addSub", s.handleAddSub)
 	mux.HandleFunc("POST /delete", s.handleDelete)
 	mux.HandleFunc("GET /player/{filename}", s.handlePlayer)
+	mux.HandleFunc("GET /cover/{filename}", s.handleCover)
 
 	// JSON APIs
 	mux.HandleFunc("GET /api/status/{filename}", s.handleStatus)

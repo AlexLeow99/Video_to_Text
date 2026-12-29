@@ -5,7 +5,7 @@
     <div>
         <div class="edit-video-wrap" id="editVideoWrap">
             <video class="edit-video" id="editVideo" controls preload="metadata"
-                   poster="/static/images/{{.targets.Filename}}.png">
+                   poster="/cover/{{.targets.Filename}}">
                 <source src="/static/videos/{{.targets.Filename}}.mp4" type="video/mp4">
             </video>
             <div class="edit-subtitle-preview" id="editSubtitlePreview" aria-live="polite" aria-atomic="true" hidden></div>
@@ -17,6 +17,37 @@
     </div>
 
     <div class="edit-col">
+        <div class="cover-panel" id="coverPanel">
+            <div class="cover-panel-head">
+                <div>
+                    <strong>{{T "edit.cover_label"}}</strong>
+                    <p class="muted cover-hint">{{T "edit.cover_hint"}}</p>
+                </div>
+                <span class="cover-state{{if .hasCustomCover}} is-custom{{end}}">{{if .hasCustomCover}}{{T "edit.cover_state_custom"}}{{else}}{{T "edit.cover_state_default"}}{{end}}</span>
+            </div>
+            <form class="cover-upload-form" id="coverForm" method="post" action="/videoInfo/cover" enctype="multipart/form-data">
+                <input type="hidden" name="filename" value="{{.targets.Filename}}">
+                <div class="cover-editor">
+                    <div class="cover-preview">
+                        <img id="coverPreview" src="/cover/{{.targets.Filename}}" alt="{{T "edit.cover_preview_alt"}}">
+                    </div>
+                    <div class="cover-controls">
+                        <input type="file" id="coverFile" name="cover" class="cover-file-input" accept="image/png,image/jpeg,image/webp,image/gif" required>
+                        <label for="coverFile" class="btn soft small cover-pick">{{T "edit.cover_choose"}}</label>
+                        <button class="btn primary small" id="coverSaveBtn" type="submit" disabled>{{T "edit.cover_save"}}</button>
+                        <span class="muted cover-filename" id="coverFileName">{{T "edit.cover_none"}}</span>
+                        <span class="cover-error" id="coverError" role="alert" hidden></span>
+                    </div>
+                </div>
+            </form>
+            {{if .hasCustomCover}}
+            <form class="cover-reset-form" method="post" action="/videoInfo/cover/delete">
+                <input type="hidden" name="filename" value="{{.targets.Filename}}">
+                <button class="link cover-reset" type="submit">{{T "edit.cover_reset"}}</button>
+            </form>
+            {{end}}
+        </div>
+
         <form id="editForm" method="post">
             <input type="hidden" name="filename" value="{{.targets.Filename}}">
 
@@ -179,6 +210,47 @@
             subtitleArea.setSelectionRange(subtitleArea.value.length, subtitleArea.value.length);
         });
     }
+
+    (function initCoverPreview() {
+        const fileInput = document.getElementById('coverFile');
+        const preview = document.getElementById('coverPreview');
+        const saveBtn = document.getElementById('coverSaveBtn');
+        const nameEl = document.getElementById('coverFileName');
+        const errorEl = document.getElementById('coverError');
+        if (!fileInput || !preview || !saveBtn) return;
+        const initialSrc = preview.getAttribute('src') || '';
+        let objectUrl = '';
+        function resetSelection(messageKey) {
+            if (objectUrl) { URL.revokeObjectURL(objectUrl); objectUrl = ''; }
+            fileInput.value = '';
+            preview.src = initialSrc;
+            saveBtn.disabled = true;
+            if (nameEl) nameEl.textContent = T('edit.cover_none');
+            if (errorEl) {
+                errorEl.hidden = !messageKey;
+                errorEl.textContent = messageKey ? T(messageKey) : '';
+            }
+        }
+        fileInput.addEventListener('change', function () {
+            if (errorEl) { errorEl.hidden = true; errorEl.textContent = ''; }
+            if (objectUrl) { URL.revokeObjectURL(objectUrl); objectUrl = ''; }
+            const file = fileInput.files && fileInput.files[0];
+            if (!file) {
+                preview.src = initialSrc;
+                saveBtn.disabled = true;
+                if (nameEl) nameEl.textContent = T('edit.cover_none');
+                return;
+            }
+            const allowedType = /^image\/(png|jpeg|gif|webp)$/i.test(file.type || '')
+                || /\.(png|jpe?g|gif|webp)$/i.test(file.name || '');
+            if (!allowedType) { resetSelection('edit.cover_invalid_type'); return; }
+            if (file.size > 8 * 1024 * 1024) { resetSelection('edit.cover_too_large'); return; }
+            objectUrl = URL.createObjectURL(file);
+            preview.src = objectUrl;
+            saveBtn.disabled = false;
+            if (nameEl) nameEl.textContent = file.name;
+        });
+    })();
 
     document.querySelectorAll('button[formaction]').forEach(function (btn) {
         btn.addEventListener('click', function () {

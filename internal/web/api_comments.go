@@ -103,7 +103,8 @@ func (s *server) handleComments(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"id": comment.ID, "filename": filename, "username": user,
-		"content": content, "image": imageRel, "created_at": comment.CreatedAt,
+		"display_name": comment.DisplayName,
+		"content":      content, "image": imageRel, "created_at": comment.CreatedAt,
 		"parent_id": parentID, "reply_to": replyTo, "pinned": false,
 		"likes": 0, "dislikes": 0, "user_reaction": 0,
 		"can_pin": parentID == 0 && user == record.Username, "can_delete": true,

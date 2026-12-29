@@ -15,7 +15,7 @@
                 {{if ne .Status "ready"}}
                 <div class="thumb-badge">{{if eq .Status "processing"}}{{T "index.processing_badge"}}{{else}}{{T "index.failed_badge"}}{{end}}</div>
                 {{end}}
-                <img src="/static/images/{{.Filename}}.png" alt="{{.Title}}" loading="lazy">
+                <img src="/cover/{{.Filename}}" alt="{{.Title}}" loading="lazy">
                 {{if eq .Status "ready"}}
                 <video muted loop playsinline preload="none" src="/static/videos/{{.Filename}}.mp4"></video>
                 {{end}}
@@ -26,9 +26,9 @@
         </a>
         <div class="card-meta">
             {{if .Username}}
-            <button class="user-trigger user-trigger-card" type="button" data-user-preview="{{.Username}}" aria-haspopup="dialog" aria-label="{{T "user_preview.open" "name" .Username}}">
+            <button class="user-trigger user-trigger-card" type="button" data-user-preview="{{.Username}}" aria-haspopup="dialog" aria-label="{{T "user_preview.open" "name" (or .DisplayName .Username)}}">
                 <img class="avatar" src="/avatar/{{.Username}}" alt="" loading="lazy">
-                <span>{{.Username}}</span>
+                <span>{{or .DisplayName .Username}}</span>
             </button>
             {{else}}
             <span>anonymous</span>

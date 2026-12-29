@@ -330,7 +330,7 @@
         {{else}}
         <div class="player-wrap">
             <video id="video" playsinline preload="metadata"
-                   poster="/static/images/{{.filename}}.png">
+                   poster="/cover/{{.filename}}">
                 <source src="/static/videos/{{.filename}}.mp4" type="video/mp4">
                 <track label="{{T "player.subtitle_default"}}" kind="subtitles" srclang="def" default
                        src="/static/subtitles/{{.filename}}.vtt">
@@ -443,8 +443,14 @@
                             </div>
                         </fieldset>
                         <fieldset class="dm-settings-section">
-                            <legend><label for="dmBlockedWords">{{T "player.settings_blocked"}}</label></legend>
-                            <textarea id="dmBlockedWords" rows="2" maxlength="2000" placeholder="{{T "player.blocked_placeholder"}}" aria-label="{{T "player.settings_blocked"}}"></textarea>
+                            <legend><span class="dm-legend-wrap"><label for="dmBlockedWordInput">{{T "player.settings_blocked"}}</label><span class="dm-global-note">{{T "blocked.global"}}</span></span></legend>
+                            <div class="blocked-editor" id="dmBlockedEditor">
+                                <div class="tag-list blocked-chips" id="dmBlockedChips" role="list" aria-label="{{T "player.settings_blocked"}}" hidden></div>
+                                <div class="blocked-add-row">
+                                    <input type="text" id="dmBlockedWordInput" class="blocked-word-input" maxlength="80" autocomplete="off" placeholder="{{T "player.blocked_placeholder"}}" aria-label="{{T "blocked.input_aria"}}">
+                                    <button class="btn ghost small blocked-add-btn" id="dmBlockedWordAdd" type="button">{{T "blocked.add"}}</button>
+                                </div>
+                            </div>
                             <div class="dm-settings-scope">
                                 <label class="dm-check"><input type="checkbox" id="dmBlockAdvanced" checked><span>{{T "player.settings_block_advanced"}}</span></label>
                                 <label class="dm-check"><input type="checkbox" id="dmBlockNormal" checked><span>{{T "player.settings_block_normal"}}</span></label>
@@ -452,6 +458,7 @@
                         </fieldset>
                     </div>
                     <div class="dm-settings-foot">
+                        <span class="muted dm-settings-saved">{{T "comments.blocked_saved"}}</span>
                         <button class="btn ghost small" id="dmSettingsReset" type="button">{{T "player.settings_reset"}}</button>
                     </div>
                 </div>
@@ -544,9 +551,9 @@
 
         <div class="uploader-row">
             {{if .targets.Username}}
-            <button class="user-trigger user-trigger-uploader" type="button" data-user-preview="{{.targets.Username}}" aria-haspopup="dialog" aria-label="{{T "user_preview.open" "name" .targets.Username}}">
+            <button class="user-trigger user-trigger-uploader" type="button" data-user-preview="{{.targets.Username}}" aria-haspopup="dialog" aria-label="{{T "user_preview.open" "name" (or .targets.DisplayName .targets.Username)}}">
                 <img class="avatar" src="/avatar/{{.targets.Username}}" alt="">
-                <b>{{.targets.Username}}</b>
+                <b>{{or .targets.DisplayName .targets.Username}}</b>
             </button>
             {{else}}
             <b>anonymous</b>
@@ -609,7 +616,13 @@
                         <strong>{{T "comments.blocked_words"}}</strong>
                         <button class="dm-settings-close" id="commentSettingsClose" type="button" aria-label="{{T "player.settings_close"}}">&times;</button>
                     </div>
-                    <textarea id="commentBlockedWords" rows="3" maxlength="2000" placeholder="{{T "comments.blocked_placeholder"}}"></textarea>
+                    <div class="blocked-editor comment-blocked-editor" id="commentBlockedEditor">
+                        <div class="tag-list blocked-chips" id="commentBlockedChips" role="list" aria-label="{{T "comments.blocked_words"}}" hidden></div>
+                        <div class="blocked-add-row">
+                            <input type="text" id="commentBlockedWordInput" class="blocked-word-input" maxlength="80" autocomplete="off" placeholder="{{T "comments.blocked_placeholder"}}" aria-label="{{T "blocked.input_aria"}}">
+                            <button class="btn ghost small blocked-add-btn" id="commentBlockedWordAdd" type="button">{{T "blocked.add"}}</button>
+                        </div>
+                    </div>
                     <p class="comment-settings-hint">{{T "comments.blocked_hint"}}</p>
                     <div class="comment-settings-foot">
                         <span class="muted">{{T "comments.blocked_saved"}}</span>
@@ -668,14 +681,14 @@
         {{range .records}}
         <div class="side-item">
             <a class="side-thumb" href="/player/{{.Filename}}" aria-label="{{.Title}}">
-                <img src="/static/images/{{.Filename}}.png" alt="" loading="lazy">
+                <img src="/cover/{{.Filename}}" alt="" loading="lazy">
             </a>
             <div class="side-info">
                 <a class="side-title" href="/player/{{.Filename}}">{{.Title}}</a>
                 {{if .Username}}
-                <button class="user-trigger user-trigger-side" type="button" data-user-preview="{{.Username}}" aria-haspopup="dialog" aria-label="{{T "user_preview.open" "name" .Username}}">
+                <button class="user-trigger user-trigger-side" type="button" data-user-preview="{{.Username}}" aria-haspopup="dialog" aria-label="{{T "user_preview.open" "name" (or .DisplayName .Username)}}">
                     <img class="avatar" src="/avatar/{{.Username}}" alt="" loading="lazy">
-                    <span>{{.Username}}</span>
+                    <span>{{or .DisplayName .Username}}</span>
                 </button>
                 {{end}}
             </div>
@@ -805,7 +818,10 @@
     const settingsPanel = document.getElementById('danmakuSettings');
     const settingsCloseBtn = document.getElementById('danmakuSettingsClose');
     const settingsResetBtn = document.getElementById('dmSettingsReset');
-    const blockedWordsInput = document.getElementById('dmBlockedWords');
+    const dmBlockedChips = document.getElementById('dmBlockedChips');
+    const dmBlockedWordInput = document.getElementById('dmBlockedWordInput');
+    const dmBlockedWordAdd = document.getElementById('dmBlockedWordAdd');
+    let dmBlockedEditor = null;
 
     function dmSettingNumber(value, min, max, fallback) {
         const n = Number(value);
@@ -1274,7 +1290,7 @@
             if (range) range.value = String(dmSettings[cfg.key]);
             if (number) number.value = String(dmSettings[cfg.key]);
         });
-        if (blockedWordsInput) blockedWordsInput.value = dmSettings.blockedWords;
+        if (dmBlockedEditor) dmBlockedEditor.setValue(dmSettings.blockedWords, true);
     }
     settingChecks.forEach(function (pair) {
         const el = document.getElementById(pair[0]);
@@ -1311,14 +1327,17 @@
             }
         });
     });
-    let blockedWordsTimer = 0;
-    if (blockedWordsInput) {
-        blockedWordsInput.addEventListener('input', function () {
-            dmSettings.blockedWords = blockedWordsInput.value.slice(0, 2000);
-            saveDanmakuSettings();
-            updateSettingsButtonState();
-            clearTimeout(blockedWordsTimer);
-            blockedWordsTimer = setTimeout(function () { notifyDanmakuSettingsChanged(0); }, 140);
+    if (dmBlockedChips && dmBlockedWordInput && window.initBlockedWordsEditor) {
+        dmBlockedEditor = window.initBlockedWordsEditor({
+            chips: dmBlockedChips,
+            input: dmBlockedWordInput,
+            addBtn: dmBlockedWordAdd,
+            initial: dmSettings.blockedWords,
+            removeAria: function (word) { return TF('blocked.remove_aria', { word: word }); },
+            onChange: function (words, serialized) {
+                dmSettings.blockedWords = serialized;
+                notifyDanmakuSettingsChanged(0);
+            }
         });
     }
     if (settingsResetBtn) {
@@ -1330,32 +1349,34 @@
     }
 
     function positionSettingsPanel() {
-        if (!settingsPanel || settingsPanel.hidden || !settingsBtn) return;
+        if (!settingsPanel || !settingsBtn) return;
+        // Y is anchored by CSS directly above the icon (bottom: 100% + 10px).
+        // Only clamp X so the panel stays inside the viewport. This runs before
+        // the panel is unhidden, while the page still has its true viewport
+        // width (a just-shown overflowing fixed-width panel can briefly widen
+        // the mobile layout viewport and defeat the clamp).
         const margin = 12;
-        const gap = 10;
         const r = settingsBtn.getBoundingClientRect();
-        const header = document.querySelector('.site-header');
-        const topLimit = Math.max(margin, (header ? header.getBoundingClientRect().bottom : 0) + 8);
-        const width = Math.min(360, window.innerWidth - margin * 2);
-        const left = Math.min(Math.max(margin, r.left), Math.max(margin, window.innerWidth - width - margin));
-        const available = Math.max(120, r.top - gap - topLimit);
+        const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
+        const width = Math.min(360, viewportWidth - margin * 2);
+        const left = Math.min(Math.max(margin, r.left), Math.max(margin, viewportWidth - width - margin));
+        const wrap = settingsBtn.parentElement;
+        const baseLeft = wrap ? wrap.getBoundingClientRect().left : r.left;
         settingsPanel.style.width = width + 'px';
-        settingsPanel.style.left = left + 'px';
-        settingsPanel.style.top = 'auto';
-        settingsPanel.style.bottom = Math.max(margin, window.innerHeight - r.top + gap) + 'px';
-        settingsPanel.style.maxHeight = available + 'px';
+        settingsPanel.style.left = Math.round(left - baseLeft) + 'px';
     }
     function openSettingsPanel() {
         if (!settingsPanel) return;
+        positionSettingsPanel();
         settingsPanel.hidden = false;
         if (settingsBtn) {
             settingsBtn.classList.add('active');
             settingsBtn.setAttribute('aria-expanded', 'true');
         }
-        positionSettingsPanel();
     }
     function closeSettingsPanel(restoreFocus) {
         if (!settingsPanel || settingsPanel.hidden) return;
+        if (dmBlockedEditor) dmBlockedEditor.commitPending();
         settingsPanel.hidden = true;
         if (settingsBtn) {
             settingsBtn.classList.remove('active');
@@ -1369,6 +1390,9 @@
         });
     }
     if (settingsCloseBtn) settingsCloseBtn.addEventListener('click', function () { closeSettingsPanel(true); });
+    window.addEventListener('resize', function () {
+        if (settingsPanel && !settingsPanel.hidden) positionSettingsPanel();
+    });
     document.addEventListener('click', function (event) {
         if (!settingsPanel || settingsPanel.hidden) return;
         const target = event.target;
@@ -1539,14 +1563,14 @@
 {{define "commentItem"}}
 <article class="comment{{if .ParentID}} comment-reply{{end}}{{if .Pinned}} comment-pinned{{end}}" id="comment-{{.ID}}" data-id="{{.ID}}" data-parent-id="{{.ParentID}}" data-username="{{.Username}}" data-content="{{.Content}}" data-pinned="{{if .Pinned}}1{{else}}0{{end}}" role="listitem">
     {{if .Username}}
-    <button class="avatar-link" type="button" data-user-preview="{{.Username}}" aria-haspopup="dialog" aria-label="{{T "user_preview.open" "name" .Username}}">
+    <button class="avatar-link" type="button" data-user-preview="{{.Username}}" aria-haspopup="dialog" aria-label="{{T "user_preview.open" "name" (or .DisplayName .Username)}}">
         <img class="avatar" src="/avatar/{{.Username}}" alt="" loading="lazy">
     </button>
     {{end}}
     <div class="comment-main">
         <div class="comment-head">
             {{if .Username}}
-            <button class="user-name-trigger" type="button" data-user-preview="{{.Username}}" aria-haspopup="dialog" aria-label="{{T "user_preview.open" "name" .Username}}"><b>{{.Username}}</b></button>
+            <button class="user-name-trigger" type="button" data-user-preview="{{.Username}}" aria-haspopup="dialog" aria-label="{{T "user_preview.open" "name" (or .DisplayName .Username)}}"><b>{{or .DisplayName .Username}}</b></button>
             {{else}}
             <b>anonymous</b>
             {{end}}

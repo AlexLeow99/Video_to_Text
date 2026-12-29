@@ -72,7 +72,10 @@
     var settingsBtn = document.getElementById('commentSettingsBtn');
     var settingsPop = document.getElementById('commentSettings');
     var settingsClose = document.getElementById('commentSettingsClose');
-    var blockedInput = document.getElementById('commentBlockedWords');
+    var blockedChips = document.getElementById('commentBlockedChips');
+    var blockedWordInput = document.getElementById('commentBlockedWordInput');
+    var blockedWordAdd = document.getElementById('commentBlockedWordAdd');
+    var blockedEditor = null;
     var blockedClear = document.getElementById('commentBlockedClear');
     var blockedNote = document.getElementById('commentBlockedNote');
     var commentSettings = loadCommentSettings();
@@ -121,13 +124,14 @@
         if (wantOpen) {
             closeCommentMenu(false);
             closeReplyForm(false);
-            blockedInput.value = commentSettings.blockedWords;
+            if (blockedEditor) blockedEditor.setValue(commentSettings.blockedWords, true);
             settingsPop.hidden = false;
             commentSettingsOpen = true;
             settingsBtn.setAttribute('aria-expanded', 'true');
-            blockedInput.focus({ preventScroll: true });
+            if (blockedEditor) blockedEditor.focus();
         } else {
             if (!commentSettingsOpen) return;
+            if (blockedEditor) blockedEditor.commitPending();
             settingsPop.hidden = true;
             commentSettingsOpen = false;
             settingsBtn.setAttribute('aria-expanded', 'false');
@@ -135,27 +139,31 @@
         }
     }
     if (settingsBtn && settingsPop) {
-        if (blockedInput) blockedInput.value = commentSettings.blockedWords;
+        if (blockedChips && blockedWordInput && window.initBlockedWordsEditor) {
+            blockedEditor = window.initBlockedWordsEditor({
+                chips: blockedChips,
+                input: blockedWordInput,
+                addBtn: blockedWordAdd,
+                initial: commentSettings.blockedWords,
+                removeAria: function (word) { return TF('blocked.remove_aria', { word: word }); },
+                onChange: function (words, serialized) {
+                    commentSettings.blockedWords = serialized;
+                    blockedWords = parseBlockedWords(serialized);
+                    saveCommentSettings();
+                    applyCommentFilters();
+                }
+            });
+        }
         settingsBtn.addEventListener('click', function () {
             if (commentSettingsOpen) setCommentSettingsOpen(false, true); else setCommentSettingsOpen(true, false);
         });
         if (settingsClose) settingsClose.addEventListener('click', function () { setCommentSettingsOpen(false, true); });
-        if (blockedInput) {
-            blockedInput.addEventListener('input', function () {
-                commentSettings.blockedWords = blockedInput.value.slice(0, 2000);
-                blockedWords = parseBlockedWords(commentSettings.blockedWords);
-                saveCommentSettings();
-                applyCommentFilters();
-            });
-        }
         if (blockedClear) {
             blockedClear.addEventListener('click', function () {
-                commentSettings.blockedWords = '';
-                blockedInput.value = '';
-                blockedWords = [];
-                saveCommentSettings();
-                applyCommentFilters();
-                blockedInput.focus({ preventScroll: true });
+                if (blockedEditor) {
+                    blockedEditor.clear();
+                    blockedEditor.focus();
+                }
             });
         }
         if (blockedNote) blockedNote.addEventListener('click', function (event) {
@@ -320,6 +328,7 @@
 
     function buildComment(c) {
         var article = el('article', 'comment' + (c.parent_id ? ' comment-reply' : '') + (c.pinned ? ' comment-pinned' : ''));
+        var authorName = c.display_name || c.username || '';
         article.id = 'comment-' + c.id;
         article.dataset.id = String(c.id);
         article.dataset.parentId = String(c.parent_id || 0);
@@ -332,7 +341,7 @@
             avatar.type = 'button';
             avatar.dataset.userPreview = c.username;
             avatar.setAttribute('aria-haspopup', 'dialog');
-            avatar.setAttribute('aria-label', TF('user_preview.open', { name: c.username }));
+            avatar.setAttribute('aria-label', TF('user_preview.open', { name: authorName }));
             var avatarImg = el('img', 'avatar');
             avatarImg.src = '/avatar/' + encodeURIComponent(c.username);
             avatarImg.alt = '';
@@ -347,8 +356,8 @@
             name.type = 'button';
             name.dataset.userPreview = c.username;
             name.setAttribute('aria-haspopup', 'dialog');
-            name.setAttribute('aria-label', TF('user_preview.open', { name: c.username }));
-            name.appendChild(el('b', '', c.username));
+            name.setAttribute('aria-label', TF('user_preview.open', { name: authorName }));
+            name.appendChild(el('b', '', authorName));
             head.appendChild(name);
         } else {
             head.appendChild(el('b', '', 'anonymous'));

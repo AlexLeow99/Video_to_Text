@@ -18,11 +18,7 @@
         {{range .targets}}
         <div class="manage-row" data-href="/player/{{.Filename}}">
             <a class="manage-thumb" href="/player/{{.Filename}}" aria-label="{{T "manage.watch_aria" "title" .Title}}" title="{{T "manage.watch"}}">
-                <img src="/static/images/{{.Filename}}.png" alt="{{.Title}}" loading="lazy">
-                <span class="manage-watch-tag" aria-hidden="true">
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6.5v11l9-5.5-9-5.5Z" fill="currentColor"/></svg>
-                    {{T "manage.watch"}}
-                </span>
+                <img src="/cover/{{.Filename}}" alt="{{.Title}}" loading="lazy">
             </a>
             <div class="manage-info manage-body">
                 <div class="manage-title-row">

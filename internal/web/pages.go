@@ -107,6 +107,7 @@ func renderVideoInfoPage(w http.ResponseWriter, r *http.Request, record *store.U
 		"subtitle":         subtitle,
 		"summaryLanguages": languagesList(),
 		"hasTranscript":    ai.HasTranscript(subtitle),
+		"hasCustomCover":   hasCustomCover(record.Filename),
 	}
 	if len(pending) > 0 {
 		extra["pendingFlashes"] = pending

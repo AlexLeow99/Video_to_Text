@@ -132,7 +132,7 @@
                     {{range .recent}}
                     <a class="recent-item" href="/player/{{.Filename}}">
                         <span class="recent-thumb">
-                            <img src="/static/images/{{.Filename}}.png" alt="" loading="lazy" onerror="this.style.display='none'">
+                            <img src="/cover/{{.Filename}}" alt="" loading="lazy" onerror="this.style.display='none'">
                             <span class="recent-play" aria-hidden="true">&#9654;</span>
                             {{if ne .Status "ready"}}<span class="recent-badge {{.Status}}">{{if eq .Status "processing"}}{{T "profile.processing"}}{{else}}{{T "profile.failed"}}{{end}}</span>{{end}}
                         </span>

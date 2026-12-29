@@ -20,6 +20,7 @@ type Upload struct {
 	Filename      string
 	Title         string
 	Username      string
+	DisplayName   string
 	Date          string
 	Model         string
 	Language      string
@@ -54,6 +55,7 @@ type Comment struct {
 	ID           int64     `json:"id"`
 	Filename     string    `json:"filename"`
 	Username     string    `json:"username"`
+	DisplayName  string    `json:"display_name,omitempty"`
 	Content      string    `json:"content"`
 	Image        string    `json:"image"`
 	CreatedAt    string    `json:"created_at"`
@@ -275,7 +277,11 @@ func queryUploads(query string, args ...any) ([]Upload, error) {
 		}
 		result = append(result, *u)
 	}
-	return result, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	fillUploadDisplayNames(result)
+	return result, nil
 }
 
 // UploadByFilename returns one upload or (nil, nil) when missing.
@@ -285,7 +291,11 @@ func UploadByFilename(filename string) (*Upload, error) {
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
-	return u, err
+	if err != nil {
+		return nil, err
+	}
+	u.DisplayName = DisplayNameForUsername(u.Username)
+	return u, nil
 }
 
 // FilenameExists reports whether an upload with this filename is registered.
@@ -335,6 +345,7 @@ func InsertUpload(u *Upload) error {
 		return err
 	}
 	u.ID, _ = result.LastInsertId()
+	u.DisplayName = DisplayNameForUsername(u.Username)
 	return nil
 }
 
@@ -560,6 +571,7 @@ func ListCommentsFor(filename, viewer string) ([]Comment, error) {
 		sort.SliceStable(list, func(a, b int) bool { return list[a].ID < list[b].ID })
 		top[i].Replies = list
 	}
+	fillCommentDisplayNames(top)
 	return top, nil
 }
 
@@ -580,6 +592,7 @@ func InsertComment(c *Comment) error {
 		return err
 	}
 	c.ID, _ = result.LastInsertId()
+	c.DisplayName = DisplayNameForUsername(c.Username)
 	return nil
 }
 
@@ -589,6 +602,9 @@ func CommentByID(filename string, id int64) (*Comment, error) {
 		`SELECT `+commentCols+` FROM comments WHERE id = ? AND filename = ?`, id, filename))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
+	}
+	if err == nil && c != nil {
+		c.DisplayName = DisplayNameForUsername(c.Username)
 	}
 	return c, err
 }

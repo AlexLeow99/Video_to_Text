@@ -112,6 +112,9 @@ func removeUploadFiles(filename string) {
 	} {
 		_ = os.Remove(path)
 	}
+	for _, path := range customCoverFiles(filename) {
+		_ = os.Remove(path)
+	}
 	if entries, err := os.ReadDir(config.SubtitlesDir); err == nil {
 		for _, entry := range entries {
 			name := entry.Name()

@@ -651,6 +651,14 @@ document.addEventListener('DOMContentLoaded', function () {
                 first.focus();
             }
         });
+        // Focus moves into the dialog on the next tick; Escape must close the
+        // modal even if the key is pressed before that focus handoff happens.
+        document.addEventListener('keydown', function (event) {
+            if (!open || event.key !== 'Escape' || event.defaultPrevented) return;
+            if (modal.contains(event.target)) return;
+            event.preventDefault();
+            closeModal(true);
+        });
         form.addEventListener('submit', async function (event) {
             event.preventDefault();
             if (busy) return;
@@ -724,3 +732,152 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     })();
 });
+
+/* Shared tag-style editor for blocked words. The caller decides where the
+   serialized list is stored; both player editors use it so danmaku and comment
+   filters share the same Enter-to-chip, paste, duplicate and removal behavior. */
+window.initBlockedWordsEditor = function (options) {
+    options = options || {};
+    var chipsEl = options.chips, inputEl = options.input, addBtn = options.addBtn;
+    if (!chipsEl || !inputEl) return null;
+    var words = [];
+    var MAX_WORDS = options.maxWords || 100;
+    var MAX_WORD_CHARS = options.maxChars || 80;
+    var MAX_TOTAL = options.maxTotal || 2000;
+    var composing = false;
+
+    function normalize(raw) {
+        var word = String(raw == null ? '' : raw).replace(/\s+/g, ' ').trim();
+        if (!word) return '';
+        return Array.from(word).slice(0, MAX_WORD_CHARS).join('');
+    }
+    function split(raw) {
+        return String(raw == null ? '' : raw).split(/[\n\r,，;；]+/).map(normalize).filter(Boolean);
+    }
+    function hasWord(word) {
+        var lower = word.toLowerCase();
+        return words.some(function (existing) { return existing.toLowerCase() === lower; });
+    }
+    function emit() {
+        if (typeof options.onChange === 'function') options.onChange(words.slice(), words.join('\n'));
+    }
+    function render() {
+        chipsEl.textContent = '';
+        words.forEach(function (word, index) {
+            var chip = document.createElement('span');
+            chip.className = 'tag-chip editable blocked-chip';
+            chip.setAttribute('role', 'listitem');
+            chip.setAttribute('data-blocked-chip', '');
+            chip.setAttribute('data-word', word);
+            var label = document.createElement('span');
+            label.className = 'blocked-chip-text';
+            label.textContent = word;
+            var remove = document.createElement('button');
+            remove.type = 'button';
+            remove.className = 'tag-remove';
+            remove.setAttribute('data-blocked-remove', '');
+            remove.setAttribute('aria-label', options.removeAria ? options.removeAria(word) : word);
+            remove.textContent = '×';
+            remove.addEventListener('click', function (event) {
+                // Removing a chip re-renders the list and detaches this button.
+                // Stop the click here so document-level "outside click" handlers
+                // do not mistake the detached target for a click outside the popup.
+                event.stopPropagation();
+                if (index < 0 || index >= words.length) return;
+                words.splice(index, 1);
+                render();
+                emit();
+                inputEl.focus({ preventScroll: true });
+            });
+            chip.appendChild(label);
+            chip.appendChild(remove);
+            chipsEl.appendChild(chip);
+        });
+        chipsEl.hidden = words.length === 0;
+    }
+    function addFromRaw(raw) {
+        var added = false;
+        split(raw).forEach(function (word) {
+            if (!word || hasWord(word) || words.length >= MAX_WORDS) return;
+            var next = words.concat([word]);
+            if (next.join('\n').length > MAX_TOTAL) return;
+            words = next;
+            added = true;
+        });
+        if (added) {
+            render();
+            emit();
+        }
+        return added;
+    }
+    function commitPending() {
+        var raw = inputEl.value;
+        if (!raw || !raw.trim()) {
+            inputEl.value = '';
+            return false;
+        }
+        inputEl.value = '';
+        return addFromRaw(raw);
+    }
+    function setValue(raw, silent) {
+        words = [];
+        split(raw).forEach(function (word) {
+            if (!word || hasWord(word) || words.length >= MAX_WORDS) return;
+            var next = words.concat([word]);
+            if (next.join('\n').length > MAX_TOTAL) return;
+            words = next;
+        });
+        inputEl.value = '';
+        render();
+        if (!silent) emit();
+    }
+    function clear(silent) {
+        words = [];
+        inputEl.value = '';
+        render();
+        if (!silent) emit();
+    }
+
+    inputEl.addEventListener('keydown', function (event) {
+        if (event.isComposing || event.keyCode === 229) return;
+        if (event.key === 'Enter' || event.key === ',' || event.key === '，' || event.key === ';' || event.key === '；') {
+            event.preventDefault();
+            event.stopPropagation();
+            commitPending();
+            return;
+        }
+        if (event.key === 'Backspace' && !inputEl.value && words.length) {
+            event.preventDefault();
+            words.pop();
+            render();
+            emit();
+        }
+    });
+    inputEl.addEventListener('compositionstart', function () { composing = true; });
+    inputEl.addEventListener('compositionend', function () { composing = false; });
+    inputEl.addEventListener('paste', function (event) {
+        if (composing) return;
+        var text = event.clipboardData && event.clipboardData.getData ? event.clipboardData.getData('text') : '';
+        if (!text) return;
+        if (/[\n\r,，;；]/.test(text) || text.trim() !== text) {
+            event.preventDefault();
+            var pending = inputEl.value;
+            inputEl.value = '';
+            addFromRaw(pending + '\n' + text);
+        }
+    });
+    if (addBtn) {
+        addBtn.addEventListener('click', function () {
+            commitPending();
+            inputEl.focus({ preventScroll: true });
+        });
+    }
+    setValue(options.initial || '', true);
+    return {
+        setValue: setValue,
+        clear: clear,
+        commitPending: commitPending,
+        getWords: function () { return words.slice(); },
+        focus: function () { inputEl.focus({ preventScroll: true }); }
+    };
+};

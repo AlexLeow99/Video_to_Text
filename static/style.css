@@ -2039,6 +2039,35 @@ a.tag-chip:hover { border-color: var(--accent-ink); color: var(--accent-ink); te
 }
 .comment-blocked-note:hover { color: var(--accent-ink); border-color: var(--accent-ink); }
 .comment-blocked-note[hidden] { display: none !important; }
+.comment-new-note {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    margin: 0 0 8px;
+    padding: 5px 11px;
+    border: 1px solid var(--accent-border);
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--accent-ink);
+    font: inherit;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease, transform 0.13s var(--ease-out);
+}
+.comment-new-note::before {
+    content: '';
+    width: 6px;
+    height: 6px;
+    flex: 0 0 auto;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.comment-new-note:hover { background: var(--accent-soft-hover); border-color: var(--accent-ink); }
+.comment-new-note:active { transform: scale(0.98); }
+.comment-new-note:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.comment-new-note[hidden] { display: none !important; }
 .comment-form textarea { min-height: 64px; margin-bottom: 8px; }
 .comment-tools {
     display: flex;

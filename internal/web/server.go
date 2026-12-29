@@ -13,11 +13,14 @@ import (
 	"summavox/internal/config"
 )
 
-type server struct{}
+type server struct {
+	events      *eventHub
+	commentRevs *commentRevisions
+}
 
 // New builds the HTTP handler with every route registered.
 func New() http.Handler {
-	s := &server{}
+	s := &server{events: newEventHub(), commentRevs: newCommentRevisions()}
 	mux := http.NewServeMux()
 
 	// static files (css/js/languages + runtime media/uploads)
@@ -56,6 +59,7 @@ func New() http.Handler {
 
 	// JSON APIs
 	mux.HandleFunc("GET /api/status/{filename}", s.handleStatus)
+	mux.HandleFunc("GET /api/events/{filename}", s.handleEvents)
 	mux.HandleFunc("GET /api/danmaku/{filename}", s.handleDanmaku)
 	mux.HandleFunc("POST /api/danmaku/{filename}", s.handleDanmaku)
 	mux.HandleFunc("DELETE /api/danmaku/{filename}/{id}", s.handleDanmakuDelete)
@@ -135,6 +139,13 @@ type statusRecorder struct {
 func (r *statusRecorder) WriteHeader(status int) {
 	r.status = status
 	r.ResponseWriter.WriteHeader(status)
+}
+
+// Flush keeps streaming responses (SSE) working through the request logger.
+func (r *statusRecorder) Flush() {
+	if flusher, ok := r.ResponseWriter.(http.Flusher); ok {
+		flusher.Flush()
+	}
 }
 
 func decodeJSON(r *http.Request, target any) error {

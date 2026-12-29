@@ -607,7 +607,7 @@
                 <button class="btn primary small" type="submit">{{T "player.ask_button"}}</button>
             </form>
         </section>
-        <section class="panel comments-panel" id="commentsSection" data-owner="{{.targets.Username}}" data-count="{{.commentCount}}">
+        <section class="panel comments-panel" id="commentsSection" data-owner="{{.targets.Username}}" data-count="{{.commentCount}}" data-comment-etag="{{.commentEtag}}">
             <div class="comment-topbar">
                 <h3 id="commentTitle">{{T "comments.title_count" "count" .commentCount}}</h3>
                 <div class="comment-topbar-actions">
@@ -638,6 +638,7 @@
                 </div>
                 </div>
             </div>
+            <button class="comment-new-note" id="commentNewNote" type="button" aria-live="polite" hidden>{{T "comments.new_available"}}</button>
             <button class="comment-blocked-note" id="commentBlockedNote" type="button" hidden></button>
             <p class="muted comment-login-hint" id="commentLoginHint"{{if .user}} hidden{{end}}>{{T "comments.login_hint"}} <button class="link" type="button" data-login-open data-login-focus="commentText">{{T "nav.login"}}</button></p>
             <form class="comment-form" id="commentForm"{{if not .user}} hidden{{end}}>
@@ -1258,8 +1259,22 @@
         }
     };
 
+    document.addEventListener('realtime:danmaku-new', function (event) {
+        const message = event.detail || {};
+        if (message.danmaku) addDanmaku(message.danmaku);
+    });
+    document.addEventListener('realtime:danmaku-delete', function (event) {
+        const message = event.detail || {};
+        if (message.id != null) window.DanmakuPlayer.remove(message.id);
+    });
+
     const DANMAKU_POLL_MS = 30000;
     let danmakuPollTimer = 0;
+    let danmakuSyncTimer = 0;
+    function danmakuRealtimeConnected() {
+        return !!(window.VideoRealtime && window.VideoRealtime.isConnected
+            && window.VideoRealtime.isConnected());
+    }
     function scheduleDanmakuPoll() {
         if (danmakuPollTimer) {
             clearTimeout(danmakuPollTimer);
@@ -1268,19 +1283,33 @@
         if (document.hidden) return;
         danmakuPollTimer = setTimeout(async function () {
             danmakuPollTimer = 0;
-            await refreshDanmakuList();
+            // While the shared SSE stream is healthy, danmaku is push-only.
+            // Polling is only the fallback for unsupported/disconnected SSE.
+            if (!document.hidden && !danmakuRealtimeConnected()) await refreshDanmakuList();
             scheduleDanmakuPoll();
         }, DANMAKU_POLL_MS);
     }
+    // Catch up after an SSE reconnect or a return to a hidden tab. Coalesce
+    // the visible + reconnect syncs into one snapshot request.
+    document.addEventListener('realtime:sync', function () {
+        if (document.hidden || danmakuSyncTimer) return;
+        danmakuSyncTimer = setTimeout(function () {
+            danmakuSyncTimer = 0;
+            if (!document.hidden) refreshDanmakuList();
+        }, 60);
+    });
     document.addEventListener('visibilitychange', function () {
         if (document.hidden) {
             if (danmakuPollTimer) {
                 clearTimeout(danmakuPollTimer);
                 danmakuPollTimer = 0;
             }
+            if (danmakuSyncTimer) {
+                clearTimeout(danmakuSyncTimer);
+                danmakuSyncTimer = 0;
+            }
             return;
         }
-        refreshDanmakuList();
         scheduleDanmakuPoll();
     });
     refreshDanmakuList();

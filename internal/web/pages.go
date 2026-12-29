@@ -50,8 +50,18 @@ func (s *server) handlePlayer(w http.ResponseWriter, r *http.Request) {
 		log.Printf("load reactions %s: %v", filename, err)
 	}
 	related, _ := store.RelatedUploads(filename, 12)
-	comments, _ := store.ListCommentsFor(filename, viewer)
-	decorateComments(comments, viewer, record.Username)
+	// Read the revision before the query: if a mutation lands in between, the
+	// embedded validator is merely older than the rows and the next refresh
+	// returns a fresh 200 instead of a stale 304.
+	commentEpoch, commentVersion := s.commentRevs.snapshot(filename)
+	comments, err := store.ListCommentsFor(filename, viewer)
+	commentEtag := ""
+	if err != nil {
+		log.Printf("load comments %s: %v", filename, err)
+	} else {
+		decorateComments(comments, viewer, record.Username)
+		commentEtag = formatCommentETag(s.commentRevs.instance, commentEpoch, commentVersion, filename, viewer)
+	}
 	commentCount := store.CountComments(filename)
 	subtitle := readSubtitle(filename)
 	hasTranscript := ai.HasTranscript(subtitle)
@@ -65,6 +75,7 @@ func (s *server) handlePlayer(w http.ResponseWriter, r *http.Request) {
 		"languageList":  languageTargets(filename),
 		"comments":      comments,
 		"commentCount":  commentCount,
+		"commentEtag":   commentEtag,
 		"danmakuColors": config.DanmakuColors,
 		"reaction":      reaction,
 		"hasTranscript": hasTranscript,

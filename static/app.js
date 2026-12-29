@@ -15,6 +15,115 @@ window.TF = function (key, params, fallback) {
     return text;
 };
 
+/* One shared SSE link per player page. Danmaku updates and "new comment"
+   hints subscribe through DOM events (realtime:*), so a page has only one
+   stream for both. Hidden tabs close it and catch up on return; EventSource
+   handles transient drops. Idle connections receive heartbeats only. */
+(function initVideoRealtime() {
+    var source = null;
+    var everConnected = false;
+    var reconnectTimer = 0;
+    var reconnectDelay = 5000;
+
+    function pageFilename() {
+        return typeof FILENAME !== 'undefined' ? String(FILENAME || '') : '';
+    }
+    function supported() {
+        return typeof window.EventSource === 'function' && !!pageFilename()
+            && !!document.getElementById('video') && !!document.getElementById('commentsSection');
+    }
+    function emit(name, detail) {
+        document.dispatchEvent(new CustomEvent('realtime:' + name, { detail: detail || {} }));
+    }
+    function sync(reason) {
+        emit('sync', { reason: reason || '' });
+    }
+    function clearReconnect() {
+        if (!reconnectTimer) return;
+        window.clearTimeout(reconnectTimer);
+        reconnectTimer = 0;
+    }
+    function queueReconnect() {
+        if (reconnectTimer || document.hidden || !supported()) return;
+        reconnectTimer = window.setTimeout(function () {
+            reconnectTimer = 0;
+            connect();
+        }, reconnectDelay);
+    }
+    function connect() {
+        if (!supported() || document.hidden || source) return;
+        var current;
+        try {
+            current = new EventSource('/api/events/' + encodeURIComponent(pageFilename()));
+        } catch (err) {
+            queueReconnect();
+            return;
+        }
+        source = current;
+        current.onopen = function () {
+            if (source !== current) return;
+            clearReconnect();
+            if (everConnected) sync('reconnect');
+            everConnected = true;
+        };
+        current.onmessage = function (event) {
+            if (source !== current) return;
+            var message = null;
+            try { message = JSON.parse(event.data); } catch (err) { return; }
+            if (!message || typeof message.type !== 'string') return;
+            emit(message.type, message);
+        };
+        current.onerror = function () {
+            if (source !== current) return;
+            // CONNECTING means the browser is retrying automatically. CLOSED
+            // means it gave up (e.g. a temporary server error); retry gently.
+            if (current.readyState === 2) {
+                try { current.close(); } catch (err) {}
+                source = null;
+                queueReconnect();
+            }
+        };
+    }
+    function disconnect() {
+        clearReconnect();
+        if (!source) return;
+        var old = source;
+        source = null;
+        try { old.close(); } catch (err) {}
+        old.onopen = null;
+        old.onmessage = null;
+        old.onerror = null;
+    }
+    window.VideoRealtime = {
+        connect: connect,
+        disconnect: disconnect,
+        sync: function () { sync('manual'); },
+        isSupported: supported,
+        isConnected: function () { return !!source && source.readyState === 1; }
+    };
+    document.addEventListener('visibilitychange', function () {
+        if (document.hidden) {
+            disconnect();
+            return;
+        }
+        var hadOpenSource = !!source && source.readyState === 1;
+        connect();
+        if (hadOpenSource || !supported()) sync('visible');
+    });
+    window.addEventListener('pagehide', disconnect);
+    window.addEventListener('pageshow', function (event) {
+        if (!event.persisted) return;
+        var hadOpenSource = !!source && source.readyState === 1;
+        connect();
+        if (hadOpenSource || !supported()) sync('restore');
+    });
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', connect);
+    } else {
+        connect();
+    }
+})();
+
 document.addEventListener('DOMContentLoaded', function () {
     /* toasts */
     document.querySelectorAll('.toast').forEach(function (toast) {

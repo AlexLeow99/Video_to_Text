@@ -24,6 +24,10 @@
     var commentRefreshSeq = 0;
     var commentsSignature = '';
     var refreshBtn = document.getElementById('commentRefreshBtn');
+    var commentNewNote = document.getElementById('commentNewNote');
+    var commentsEtag = section.dataset.commentEtag || '';
+    var commentHintSeq = 0;
+    var focusBeforeAction = '';
 
     function el(tag, className, text) {
         var node = document.createElement(tag);
@@ -51,6 +55,26 @@
         host.appendChild(toast);
         window.setTimeout(function () { toast.classList.add('hide'); }, 3000);
         window.setTimeout(function () { if (toast.parentNode) toast.parentNode.removeChild(toast); }, 4200);
+    }
+    function showNewCommentHint() {
+        commentHintSeq++;
+        if (commentNewNote) commentNewNote.hidden = false;
+    }
+    function hideNewCommentHint() {
+        if (commentNewNote) commentNewNote.hidden = true;
+    }
+    function focusMainComment() {
+        var textarea = document.getElementById('commentText');
+        if (textarea) textarea.focus({ preventScroll: true });
+    }
+    function focusOpenReplyDraft() {
+        if (!openReplyForm) return;
+        var textarea = openReplyForm.querySelector('textarea');
+        if (textarea) textarea.focus({ preventScroll: true });
+    }
+    function restoreCommentFocus(kind) {
+        if (kind === 'main') focusMainComment();
+        else if (kind === 'reply') focusOpenReplyDraft();
     }
 
     /* ---------------- comment data ---------------- */
@@ -476,16 +500,31 @@
     async function refreshComments(options) {
         options = options || {};
         var seq = ++commentRefreshSeq;
+        var hintSeq = commentHintSeq;
         try {
+            var headers = { 'Accept': 'application/json' };
+            if (commentsEtag) headers['If-None-Match'] = commentsEtag;
             var res = await fetch('/api/comments/' + encodeURIComponent(FILENAME), {
-                headers: { 'Accept': 'application/json' }
+                headers: headers,
+                cache: 'no-store'
             });
             if (seq !== commentRefreshSeq) return false;
+            if (res.status === 304) {
+                if (commentHintSeq === hintSeq) hideNewCommentHint();
+                restoreCommentFocus(options.restoreFocus);
+                return true;
+            }
             if (!res.ok) return false;
+            var nextEtag = res.headers.get('ETag') || '';
             var rows = await res.json();
             if (seq !== commentRefreshSeq) return false;
             if (!Array.isArray(rows)) return false;
-            if (JSON.stringify(rows) === commentsSignature) return true;
+            if (nextEtag) commentsEtag = nextEtag;
+            if (commentHintSeq === hintSeq) hideNewCommentHint();
+            if (JSON.stringify(rows) === commentsSignature) {
+                restoreCommentFocus(options.restoreFocus);
+                return true;
+            }
             var draft = options.preserveDraft ? captureReplyDraft() : null;
             closeReplyForm(false);
             closeCommentMenu(false);
@@ -495,6 +534,8 @@
             updateCommentCount(0);
             applyCommentFilters();
             restoreReplyDraft(draft);
+            if (options.restoreFocus === 'main') focusMainComment();
+            else if (options.restoreFocus === 'reply' && !draft) focusOpenReplyDraft();
             return true;
         } catch (err) {
             return false;
@@ -725,7 +766,10 @@
         }, COMMENTS_POLL_MS);
     }
     async function refreshCommentsNow() {
-        if (!refreshBtn || refreshBtn.disabled) return;
+        if (!refreshBtn || refreshBtn.disabled) {
+            focusBeforeAction = '';
+            return;
+        }
         if (commentPollTimer) {
             window.clearTimeout(commentPollTimer);
             commentPollTimer = 0;
@@ -733,9 +777,11 @@
         refreshBtn.disabled = true;
         refreshBtn.classList.add('is-busy');
         refreshBtn.setAttribute('aria-busy', 'true');
+        var restoreFocus = focusBeforeAction;
+        focusBeforeAction = '';
         var ok = false;
         try {
-            ok = await refreshComments({ preserveDraft: true });
+            ok = await refreshComments({ preserveDraft: true, restoreFocus: restoreFocus });
         } finally {
             refreshBtn.disabled = false;
             refreshBtn.classList.remove('is-busy');
@@ -744,7 +790,25 @@
         showCommentFlash(ok ? T('comments.refreshed') : T('comments.refresh_failed'), !ok);
         scheduleCommentPoll();
     }
+    function rememberFocusBeforeAction() {
+        var active = document.activeElement;
+        if (active && active.id === 'commentText') {
+            focusBeforeAction = 'main';
+        } else if (active && openReplyForm && openReplyForm.contains(active)) {
+            focusBeforeAction = 'reply';
+        } else {
+            focusBeforeAction = '';
+        }
+    }
+    if (refreshBtn) refreshBtn.addEventListener('pointerdown', rememberFocusBeforeAction);
+    if (commentNewNote) commentNewNote.addEventListener('pointerdown', rememberFocusBeforeAction);
     if (refreshBtn) refreshBtn.addEventListener('click', refreshCommentsNow);
+    if (commentNewNote) commentNewNote.addEventListener('click', refreshCommentsNow);
+    document.addEventListener('realtime:comment-new', function (event) {
+        var message = event.detail || {};
+        if (message.username && CURRENT_USER && String(message.username) === String(CURRENT_USER)) return;
+        showNewCommentHint();
+    });
     document.addEventListener('visibilitychange', function () {
         if (document.hidden) {
             if (commentPollTimer) {

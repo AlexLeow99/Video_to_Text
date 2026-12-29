@@ -24,12 +24,21 @@ func (s *server) handleComments(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method == http.MethodGet {
 		viewer := sessionUser(r)
+		etag := s.commentETag(filename, viewer)
+		w.Header().Set("Cache-Control", "private, no-cache")
+		w.Header().Set("Vary", "Cookie")
+		if etagMatches(r.Header.Get("If-None-Match"), etag) {
+			w.Header().Set("ETag", etag)
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
 		rows, err := store.ListCommentsFor(filename, viewer)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Could not load comments."})
 			return
 		}
 		decorateComments(rows, viewer, record.Username)
+		w.Header().Set("ETag", etag)
 		writeJSON(w, http.StatusOK, rows)
 		return
 	}
@@ -101,6 +110,13 @@ func (s *server) handleComments(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
+	// The version bump happens before the hint is published, so a viewer who
+	// reacts to the hint immediately can never receive a matching 304 for the
+	// pre-insert list.
+	s.commentRevs.bump(filename)
+	s.events.publish(filename, map[string]any{
+		"type": "comment-new", "comment_id": comment.ID, "parent_id": parentID, "username": user,
+	})
 	writeJSON(w, http.StatusOK, map[string]any{
 		"id": comment.ID, "filename": filename, "username": user,
 		"display_name": comment.DisplayName,
@@ -154,6 +170,9 @@ func (s *server) handleCommentDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, image := range images {
 		_ = os.Remove(filepath.Join(config.StaticDir, filepath.FromSlash(image)))
+	}
+	if deleted > 0 {
+		s.commentRevs.bump(filename)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "deleted": deleted})
 }
@@ -210,6 +229,7 @@ func (s *server) handleCommentReact(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
+	s.commentRevs.bump(filename)
 	likes, dislikes, userReaction, err := store.CommentReactionSummaryFor(id, user)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -269,6 +289,7 @@ func (s *server) handleCommentPin(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
+	s.commentRevs.bump(filename)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id, "pinned": body.Pinned})
 }
 

@@ -192,6 +192,9 @@ func (s *server) handleProfileUpdate(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": T(r, "profile.save_failed")})
 		return
 	}
+	// Comment display names are joined from the user profile, so a profile
+	// change invalidates every video's cached comment rendering.
+	s.commentRevs.bumpAll()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok": true, "display_name": displayName, "bio": bio, "email": email,
 	})

@@ -1350,12 +1350,11 @@
 
     function positionSettingsPanel() {
         if (!settingsPanel || !settingsBtn) return;
-        // Y is anchored by CSS directly above the icon (bottom: 100% + 10px).
-        // Only clamp X so the panel stays inside the viewport. This runs before
-        // the panel is unhidden, while the page still has its true viewport
-        // width (a just-shown overflowing fixed-width panel can briefly widen
-        // the mobile layout viewport and defeat the clamp).
+        // X is clamped to the viewport. Call this once before unhiding (so a
+        // too-wide panel cannot briefly widen the mobile layout viewport) and
+        // again after unhiding to choose above/below placement.
         const margin = 12;
+        const gap = 10;
         const r = settingsBtn.getBoundingClientRect();
         const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
         const width = Math.min(360, viewportWidth - margin * 2);
@@ -1364,6 +1363,41 @@
         const baseLeft = wrap ? wrap.getBoundingClientRect().left : r.left;
         settingsPanel.style.width = width + 'px';
         settingsPanel.style.left = Math.round(left - baseLeft) + 'px';
+        if (settingsPanel.hidden) return;
+
+        // Prefer directly above the icon (the CSS default), but never let the
+        // popup run past the sticky header. If above cannot fit at full height,
+        // flip to directly below the icon when that side has room; only when
+        // neither side can fit the full panel do we cap its height and scroll
+        // inside it. scrollHeight gives the natural content height even when a
+        // previous max-height is still applied, so scroll updates never reset
+        // the popup's own scroll position.
+        const natural = Math.ceil(settingsPanel.scrollHeight) + 2;
+        const header = document.querySelector('.site-header');
+        const headerBottom = header ? header.getBoundingClientRect().bottom : 0;
+        const topLimit = Math.max(8, headerBottom + 8);
+        const viewportHeight = document.documentElement.clientHeight || window.innerHeight;
+        const aboveSpace = Math.floor(r.top - gap - topLimit);
+        const belowSpace = Math.floor(viewportHeight - r.bottom - gap - 8);
+        let below = false;
+        if (natural <= aboveSpace) {
+            below = false;
+        } else if (natural <= belowSpace) {
+            below = true;
+        } else {
+            below = belowSpace > aboveSpace;
+        }
+        const space = below ? belowSpace : aboveSpace;
+        if (space < 60) {
+            closeSettingsPanel(false);
+            return;
+        }
+        settingsPanel.classList.toggle('is-below', below);
+        settingsPanel.dataset.side = below ? 'below' : 'above';
+        const maxHeight = natural > space ? Math.max(60, space) + 'px' : '';
+        const overflowY = natural > space ? 'auto' : '';
+        if (settingsPanel.style.maxHeight !== maxHeight) settingsPanel.style.maxHeight = maxHeight;
+        if (settingsPanel.style.overflowY !== overflowY) settingsPanel.style.overflowY = overflowY;
     }
     function openSettingsPanel() {
         if (!settingsPanel) return;
@@ -1373,6 +1407,7 @@
             settingsBtn.classList.add('active');
             settingsBtn.setAttribute('aria-expanded', 'true');
         }
+        positionSettingsPanel();
     }
     function closeSettingsPanel(restoreFocus) {
         if (!settingsPanel || settingsPanel.hidden) return;
@@ -1390,9 +1425,21 @@
         });
     }
     if (settingsCloseBtn) settingsCloseBtn.addEventListener('click', function () { closeSettingsPanel(true); });
-    window.addEventListener('resize', function () {
-        if (settingsPanel && !settingsPanel.hidden) positionSettingsPanel();
-    });
+    let settingsRepositionFrame = 0;
+    function scheduleSettingsReposition() {
+        if (!settingsPanel || settingsPanel.hidden || settingsRepositionFrame) return;
+        settingsRepositionFrame = window.requestAnimationFrame(function () {
+            settingsRepositionFrame = 0;
+            if (settingsPanel && !settingsPanel.hidden) positionSettingsPanel();
+        });
+    }
+    window.addEventListener('resize', scheduleSettingsReposition);
+    window.addEventListener('scroll', scheduleSettingsReposition, { passive: true });
+    if (settingsPanel && typeof ResizeObserver === 'function') {
+        new ResizeObserver(function () {
+            if (settingsPanel && !settingsPanel.hidden) scheduleSettingsReposition();
+        }).observe(settingsPanel);
+    }
     document.addEventListener('click', function (event) {
         if (!settingsPanel || settingsPanel.hidden) return;
         const target = event.target;

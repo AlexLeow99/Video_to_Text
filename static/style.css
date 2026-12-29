@@ -1384,6 +1384,7 @@ body.profile-modal-open { overflow: hidden; }
     box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
     color: var(--text);
 }
+.dm-settings-popover.is-below { top: calc(100% + 10px); bottom: auto; }
 .dm-settings-popover[hidden] { display: none !important; }
 .dm-settings-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
 .dm-settings-head strong { font-size: 14px; }
@@ -1478,9 +1479,9 @@ body.profile-modal-open { overflow: hidden; }
 .dm-settings-scope .dm-check { font-size: 12px !important; }
 .dm-settings-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding-top: 0; }
 .dm-settings-saved { font-size: 10.5px; line-height: 1.4; }
-/* Small screens: keep the anchored panel compact enough to fit fully above
-   the icon with every setting visible — still no Y-axis math and no scroll. */
-@media (max-width: 600px) {
+/* Small screens or short windows: keep every setting visible in a compact
+   panel. Placement picks above/below the icon so it never crosses the header. */
+@media (max-width: 600px), (max-height: 760px) {
     .dm-settings-popover { padding: 7px 9px 8px; border-radius: 12px; }
     .dm-settings-head { margin-bottom: 4px; }
     .dm-settings-head strong { font-size: 13px; }
@@ -3414,6 +3415,7 @@ a.tag-chip:hover { border-color: var(--accent-ink); color: var(--accent-ink); te
 .dropdown { animation: m-pop-down 170ms var(--ease-pop); transform-origin: top right; }
 .account-popover { animation-duration: var(--motion-base); }
 .dm-settings-popover:not([hidden]) { animation: m-pop-in var(--motion-base) var(--ease-pop); transform-origin: bottom left; }
+.dm-settings-popover.is-below:not([hidden]) { transform-origin: top left; }
 .dm-color-popover:not([hidden]) { animation: m-pop-in var(--motion-base) var(--ease-pop); transform-origin: bottom center; }
 .dm-select-menu:not([hidden]) { animation: m-pop-in var(--motion-quick) var(--ease-pop); transform-origin: bottom right; }
 .vctl-menu:not([hidden]) { animation: m-pop-in var(--motion-quick) var(--ease-pop); transform-origin: bottom center; }

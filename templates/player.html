@@ -12,14 +12,6 @@
             <div class="dm-studio-layout">
                 <div class="dm-studio-preview">
                     <p class="dm-stage-tip">{{T "studio.drag_tip"}}</p>
-                    <div class="dm-keyframe-bar">
-                        <span class="dm-field-label">{{T "studio.keyframes"}}</span>
-                        <div class="dm-keyframes" id="dmKeyframeList" role="group" aria-label="{{T "studio.keyframes_aria"}}"></div>
-                        <div class="dm-keyframe-tools">
-                            <button class="btn ghost small" id="dmAddKeyframe" type="button">{{T "studio.add_keyframe"}}</button>
-                            <button class="link danger dm-keyframe-remove" id="dmRemoveKeyframe" type="button">{{T "studio.remove_keyframe"}}</button>
-                        </div>
-                    </div>
                 </div>
                 <div class="dm-studio-controls">
                     <div class="dm-control-grid">
@@ -91,6 +83,14 @@
                         <div class="dm-control dm-control-wide dm-toggles">
                             <label class="dm-check"><input type="checkbox" id="dmBold" checked><span>{{T "studio.bold"}}</span></label>
                             <label class="dm-check"><input type="checkbox" id="dmShadow" checked><span>{{T "studio.shadow"}}</span></label>
+                        </div>
+                    </div>
+                    <div class="dm-keyframe-bar">
+                        <span class="dm-field-label">{{T "studio.keyframes"}}</span>
+                        <div class="dm-keyframes" id="dmKeyframeList" role="group" aria-label="{{T "studio.keyframes_aria"}}"></div>
+                        <div class="dm-keyframe-tools">
+                            <button class="btn ghost small" id="dmAddKeyframe" type="button">{{T "studio.add_keyframe"}}</button>
+                            <button class="link danger dm-keyframe-remove" id="dmRemoveKeyframe" type="button">{{T "studio.remove_keyframe"}}</button>
                         </div>
                     </div>
                     <fieldset class="dm-keyframe-fields">
@@ -1005,8 +1005,8 @@
 
     function applyDanmakuState(el, state, W, H) {
         if (!el || !state) return;
-        const ax = Number.isFinite(state.anchorX) ? state.anchorX : 0.5;
-        const ay = Number.isFinite(state.anchorY) ? state.anchorY : 0.5;
+        const ax = Number.isFinite(state.anchorX) ? state.anchorX : 0;
+        const ay = Number.isFinite(state.anchorY) ? state.anchorY : 0;
         if (el.textContent !== (state.content || '')) el.textContent = state.content || '';
         el.style.fontSize = (state.fontSize * W) + 'px';
         el.style.fontFamily = state.fontFamily || 'sans-serif';

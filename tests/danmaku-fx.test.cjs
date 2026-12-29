@@ -30,7 +30,8 @@ test('native validate accepts the normalized keyframe model and fills defaults',
     assert.equal(defaults.value.text_shadow, true);
     assert.equal(defaults.value.keyframes[0].scale, 1);
     assert.equal(defaults.value.keyframes[0].opacity, 1);
-    assert.equal(defaults.value.anchorX, 0.5);
+    assert.equal(defaults.value.anchorX, 0, 'native X/Y use the text top-left by default');
+    assert.equal(defaults.value.anchorY, 0, 'native X/Y use the text top-left by default');
 });
 
 test('native compile evaluates positions, 3D rotation, easing and colors', () => {
@@ -38,7 +39,7 @@ test('native compile evaluates positions, 3D rotation, easing and colors', () =>
     assert.equal(compiled.duration, 6);
     const a = compiled.evaluate(0);
     assert.equal(a.x, 0.3); assert.equal(a.color, '#ff3366'); assert.equal(a.fontSize, 0.08);
-    assert.equal(a.strokeWidth, 0.0015); assert.equal(a.anchorX, 0.5); assert.equal(a.zIndex, 2);
+    assert.equal(a.strokeWidth, 0.0015); assert.equal(a.anchorX, 0); assert.equal(a.zIndex, 2);
     const mid = compiled.evaluate(3);
     assert.equal(mid.x, 0.5); assert.equal(mid.y, 0.18); assert.equal(mid.z, 0.35);
     assert.equal(mid.rotateX, 30); assert.equal(mid.rotateY, 20); assert.equal(mid.rotateZ, 45);

@@ -32,7 +32,7 @@
         content: '请输入内容', x: 0.5, y: 0.5, z: 0, rotateX: 0, rotateY: 0, rotateZ: 0,
         scale: 1, opacity: 1, color: '#ffffff', fontSize: 25 / 1280,
         fontFamily: 'sans-serif', bold: true, textShadow: true, strokeWidth: 0,
-        strokeColor: '#ffffff', zIndex: 0, anchorX: 0.5, anchorY: 0.5
+        strokeColor: '#ffffff', zIndex: 0, anchorX: 0, anchorY: 0
     };
     var RESERVED_NAMES = {
         __proto__: true, prototype: true, constructor: true, hasOwnProperty: true,
@@ -150,7 +150,9 @@
         var value = {
             template: 'text', content: '请输入内容', font_size: 25 / 1280 * 100, font_family: 'sans-serif',
             bold: true, text_shadow: true, stroke_width: 0, stroke_color: '#ffffff',
-            duration: 4, easing: 'linear', z_index: 0, anchorX: 0.5, anchorY: 0.5, keyframes: []
+            // Native X/Y coordinates refer to the text's top-left corner. BAS
+            // scripts keep their own explicit anchorX/anchorY semantics.
+            duration: 4, easing: 'linear', z_index: 0, anchorX: 0, anchorY: 0, keyframes: []
         };
         if (effect.template !== undefined && effect.template !== 'text') add('template', 'UNSUPPORTED_TEMPLATE', 'template must be "text"');
         if (effect.content !== undefined) {

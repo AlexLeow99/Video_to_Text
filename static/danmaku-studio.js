@@ -461,7 +461,9 @@
         textInput.value = T('studio.default_text');
         duration = 4;
         durationInput.value = String(duration);
-        keyframes = [newKeyframe(0, 0.5, 0.5), newKeyframe(duration, 0.5, 0.5)];
+        // Start with one keyframe: a single frame keeps the text fixed. Adding a
+        // keyframe creates the end frame, and further adds insert midpoints.
+        keyframes = [newKeyframe(0, 0.5, 0.5)];
         selected = 0;
     }
 
@@ -506,7 +508,19 @@
             keyframeList.appendChild(btn);
         });
         addKeyframeBtn.disabled = keyframes.length >= 12;
-        removeKeyframeBtn.disabled = keyframes.length <= 2;
+        removeKeyframeBtn.disabled = keyframes.length <= 1;
+    }
+
+    function effectKeyframes() {
+        if (keyframes.length !== 1) return keyframes;
+        var only = keyframes[0];
+        // A single editable frame means "stay fixed". The server/renderer
+        // require at least two frames, so send two identical ones; a fixed
+        // position never turns into motion.
+        return [
+            Object.assign({}, only, { t: 0 }),
+            Object.assign({}, only, { t: duration })
+        ];
     }
 
     function buildEffect() {
@@ -523,7 +537,7 @@
             duration: duration,
             easing: easing.value || 'linear',
             z_index: 1,
-            keyframes: keyframes.map(function (k) {
+            keyframes: effectKeyframes().map(function (k) {
                 return {
                     t: round(k.t, 4), x: round(k.x, 4), y: round(k.y, 4), z: round(k.z, 4),
                     rx: round(k.rx, 4), ry: round(k.ry, 4), rz: round(k.rz, 4),
@@ -861,6 +875,18 @@
     addKeyframeBtn.addEventListener('click', function () {
         if (previewing) stopPreview();
         if (keyframes.length >= 12) { setStatus(T('studio.add_max'), 'error'); return; }
+        if (keyframes.length === 1) {
+            var first = keyframes[0];
+            first.t = 0;
+            keyframes.push({
+                t: duration, x: first.x, y: first.y, z: first.z,
+                rx: first.rx, ry: first.ry, rz: first.rz,
+                scale: first.scale, opacity: first.opacity, color: first.color
+            });
+            selectKeyframe(1);
+            setStatus('', '');
+            return;
+        }
         if (selected >= keyframes.length - 1) { setStatus(T('studio.add_after_last'), 'error'); return; }
         var insertIndex = selected + 1;
         var gap = keyframes[insertIndex].t - keyframes[selected].t;
@@ -877,9 +903,15 @@
     });
     removeKeyframeBtn.addEventListener('click', function () {
         if (previewing) stopPreview();
-        if (keyframes.length <= 2) { setStatus(T('studio.remove_min'), 'error'); return; }
+        if (keyframes.length <= 1) { setStatus(T('studio.remove_min'), 'error'); return; }
         keyframes.splice(selected, 1);
-        selectKeyframe(Math.min(selected, keyframes.length - 1));
+        if (keyframes.length === 1) {
+            keyframes[0].t = 0;
+            selected = 0;
+        } else {
+            selected = Math.min(selected, keyframes.length - 1);
+        }
+        selectKeyframe(selected);
         setStatus('', '');
     });
     previewBtn.addEventListener('click', function () {
@@ -1166,8 +1198,8 @@
                 return;
             }
             payload.kind = 'advanced';
-            // Send our bounded, snake_case model without library-only fields
-            // (such as anchorX) that the server allow-list does not accept.
+            // Send our bounded, snake_case model without library-only anchor
+            // fields; native X/Y positions use the text's top-left corner.
             payload.effect = effect;
         } else {
             if (!basInput.value.trim()) {

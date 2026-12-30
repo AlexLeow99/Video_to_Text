@@ -155,6 +155,28 @@ func TestWatchLaterAPIAndPageLifecycle(t *testing.T) {
 			t.Errorf("watch-later page missing %q", want)
 		}
 	}
+	// The page reuses the favorites compact horizontal rows (same container,
+	// thumbnail, title/meta and action classes) instead of the old big-card grid.
+	for _, want := range []string{
+		`class="favorites-list" id="watchLaterGrid"`,
+		`class="cache-entry favorite-entry watch-later-entry" data-watch-later-card="pub2"`,
+		`class="cache-entry-thumb favorite-entry-thumb"`,
+		`class="cache-entry-title favorite-title"`,
+		`class="favorite-meta"`,
+		`class="cache-entry-actions favorite-entry-actions"`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("watch-later page missing favorites-row markup %q", want)
+		}
+	}
+	for _, banned := range []string{
+		`class="favorites-grid"`, `class="favorite-card"`, `class="favorite-cover"`,
+		`class="favorite-body"`, `class="favorite-actions"`, `data-favorite-card=`,
+	} {
+		if strings.Contains(page, banned) {
+			t.Errorf("watch-later page should not use the old grid-card markup %q", banned)
+		}
+	}
 	if tagHasHiddenForTest(t, page, "watchLaterGrid") {
 		t.Error("watchLaterGrid should be visible with saved videos")
 	}

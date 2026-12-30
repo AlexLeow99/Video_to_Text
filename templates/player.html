@@ -344,7 +344,7 @@
         </div>
         {{else}}
         <div class="player-mini-spacer" id="playerMiniSpacer" aria-hidden="true"></div>
-        <div class="player-wrap">
+        <div class="player-wrap" data-player-filename="{{.filename}}">
             <video id="video" playsinline preload="metadata"
                    poster="/cover/{{.filename}}">
                 <source src="{{.initialVideoSrc}}" type="video/mp4">
@@ -426,6 +426,12 @@
                     </button>
                 </div>
             </div>
+            <button class="watch-resume" id="watchResume" type="button" hidden>
+                <span class="watch-resume-circle" aria-hidden="true">
+                    <svg class="ui-icon" viewBox="0 0 24 24"><use href="#i-play"></use></svg>
+                </span>
+                <span class="watch-resume-label" id="watchResumeLabel"></span>
+            </button>
             <div class="mini-player-ui" id="miniPlayerUi" role="region" aria-label="{{T "player.mini_player"}}" hidden>
                 <button class="mini-player-btn mini-player-play" id="miniPlayBtn" type="button" aria-label="{{T "player.video_play"}}" title="{{T "player.video_play"}}">
                     <svg class="ui-icon mini-play-icon" aria-hidden="true"><use href="#i-play"></use></svg>
@@ -638,6 +644,7 @@
                 </div>
             </div>
             <div class="watch-view-stats">
+                <span class="watch-progress-chip" id="watchProgressChip" hidden></span>
                 <span class="view-stat"><svg class="ui-icon" aria-hidden="true"><use href="#i-eye"></use></svg> <strong id="viewCount">{{.targets.Views}}</strong> {{T "player.views"}}</span>
                 {{if not .targets.Published}}<span class="chip yellow">{{T "player.unpublished_badge"}}</span>{{end}}
             </div>
@@ -1771,6 +1778,7 @@
 <script src="{{asset "danmaku-studio.js"}}"></script>
 <script src="{{asset "player-controls.js"}}"></script>
 <script src="{{asset "player-mini.js"}}"></script>
+<script src="{{asset "player-progress.js"}}"></script>
 <script src="{{asset "comments.js"}}"></script>
 <script type="application/json" id="favoriteFoldersData">{{js .favoriteFoldersData}}</script>
 <script src="{{asset "favorites.js"}}"></script>

@@ -71,6 +71,8 @@ button:focus-visible, a:focus-visible, video:focus-visible {
 ::selection { background: color-mix(in srgb, var(--accent) 40%, transparent); }
 .muted { color: var(--muted); }
 img { max-width: 100%; }
+.ui-sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+.ui-icon { display: block; flex: 0 0 auto; width: 20px; height: 20px; overflow: visible; }
 
 /* ---------------------------------------------------------------- header */
 .site-header {
@@ -462,6 +464,325 @@ img { max-width: 100%; }
 }
 #offlineVideo { display: block; width: 100%; max-height: 70vh; background: #000; object-fit: contain; }
 #offlineVideo:focus { outline: none; }
+
+/* ---------------------------------------------- custom video controls
+   Same component, metrics, gradient and states as the main site's player
+   (static/style.css: .video-controls / .vctl-*). Quality, subtitles and PiP
+   are not available offline, so those controls are omitted. */
+.video-controls {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 6;
+    padding: 28px 14px 8px;
+    color: #fff;
+    font-size: 12px;
+    background: linear-gradient(to top, rgba(0, 0, 0, 0.92), rgba(0, 0, 0, 0.58) 52%, rgba(0, 0, 0, 0) 100%);
+    user-select: none;
+    transition: opacity 0.18s ease;
+    touch-action: manipulation;
+}
+.player-wrap.controls-idle { cursor: none; }
+.player-wrap.controls-idle .video-controls { opacity: 0; pointer-events: none; }
+.vctl-seek-wrap { position: relative; padding: 0 2px; margin-bottom: 1px; }
+.vctl-seek {
+    -webkit-appearance: none;
+    appearance: none;
+    display: block;
+    width: 100%;
+    height: 18px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+    --played: 0%;
+    --buffered: 0%;
+}
+.vctl-seek:focus { outline: none; }
+.vctl-seek::-webkit-slider-runnable-track {
+    height: 4px;
+    border-radius: 999px;
+    background: linear-gradient(to right,
+        var(--accent) 0%, var(--accent) var(--played),
+        rgba(255, 255, 255, 0.58) var(--played), rgba(255, 255, 255, 0.58) var(--buffered),
+        rgba(255, 255, 255, 0.24) var(--buffered), rgba(255, 255, 255, 0.24) 100%);
+}
+.vctl-seek::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 14px;
+    height: 14px;
+    margin-top: -5px;
+    border: 0;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 6px rgba(0, 0, 0, 0.65);
+    opacity: 0;
+    transform: scale(0.6);
+    transition: opacity 0.12s ease, transform 0.12s ease;
+}
+.vctl-seek:hover::-webkit-slider-thumb,
+.vctl-seek:focus-visible::-webkit-slider-thumb,
+.vctl-seek:active::-webkit-slider-thumb { opacity: 1; transform: scale(1); }
+.vctl-seek:focus-visible::-webkit-slider-runnable-track { box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85); }
+.vctl-seek::-moz-range-track { height: 4px; border-radius: 999px; background: rgba(255, 255, 255, 0.24); }
+.vctl-seek::-moz-range-progress { height: 4px; border-radius: 999px; background: var(--accent); }
+.vctl-seek::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: #fff; opacity: 0; }
+.vctl-seek:hover::-moz-range-thumb, .vctl-seek:focus-visible::-moz-range-thumb { opacity: 1; }
+.vctl-seek-preview {
+    position: absolute;
+    bottom: 20px;
+    left: 0;
+    transform: translateX(-50%);
+    padding: 2px 6px;
+    border-radius: 5px;
+    background: rgba(12, 14, 20, 0.92);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    color: #fff;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    pointer-events: none;
+    z-index: 2;
+}
+.vctl-seek-preview[hidden] { display: none !important; }
+.vctl-row { display: flex; align-items: center; gap: 3px; min-height: 36px; }
+.vctl-btn {
+    -webkit-appearance: none;
+    appearance: none;
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    border: 0;
+    border-radius: 9px;
+    background: transparent;
+    color: #fff;
+    cursor: pointer;
+    transition: background 0.12s ease, color 0.12s ease;
+}
+.vctl-btn:hover { background: rgba(255, 255, 255, 0.16); }
+.vctl-btn:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+.vctl-btn.is-active { color: var(--accent-ink); }
+.vctl-btn .ui-icon { width: 21px; height: 21px; }
+.vctl-play { width: 38px; height: 38px; }
+.vctl-play .ui-icon { width: 24px; height: 24px; }
+.vctl-text { width: auto; min-width: 38px; padding: 0 7px; font: inherit; font-size: 12.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.vctl-pause-icon,
+.vctl-volume-off,
+.vctl-fs-exit { display: none !important; }
+.video-controls.is-playing .vctl-play-icon { display: none !important; }
+.video-controls.is-playing .vctl-pause-icon { display: block !important; }
+.video-controls.is-muted .vctl-volume-on { display: none !important; }
+.video-controls.is-muted .vctl-volume-off { display: block !important; }
+.video-controls.is-fullscreen .vctl-fs-enter { display: none !important; }
+.video-controls.is-fullscreen .vctl-fs-exit { display: block !important; }
+.vctl-time {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0 6px;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+}
+.vctl-time-sep { color: rgba(255, 255, 255, 0.62); }
+#offlineDuration { color: rgba(255, 255, 255, 0.82); }
+.vctl-spacer { flex: 1 1 auto; min-width: 4px; }
+.vctl-menu-wrap { position: relative; flex: 0 0 auto; }
+.vctl-menu {
+    position: fixed;
+    z-index: 90; /* below the sticky header (100); the controls' own stack is 6 */
+    min-width: 132px;
+    max-width: min(240px, calc(100vw - 24px));
+    max-height: 260px;
+    overflow-y: auto;
+    padding: 5px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 11px;
+    background: rgba(19, 22, 29, 0.97);
+    box-shadow: 0 12px 34px rgba(0, 0, 0, 0.58);
+    color: #fff;
+}
+.vctl-menu[hidden] { display: none !important; }
+.vctl-menu-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    width: 100%;
+    padding: 7px 9px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: #fff;
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    text-align: left;
+    white-space: normal;
+    line-height: 1.35;
+    cursor: pointer;
+}
+.vctl-menu-item:hover, .vctl-menu-item:focus-visible { background: rgba(255, 255, 255, 0.13); outline: none; }
+.vctl-menu-item.is-selected { color: var(--accent-ink); background: color-mix(in srgb, var(--accent) 15%, transparent); }
+.vctl-menu-item.is-selected::after { content: "✓"; flex: 0 0 auto; font-size: 10px; }
+.vctl-volume {
+    -webkit-appearance: none;
+    appearance: none;
+    flex: 0 0 auto;
+    width: 64px;
+    height: 18px;
+    margin: 0 2px;
+    padding: 0;
+    background: transparent;
+    cursor: pointer;
+    --vol: 100%;
+}
+.vctl-volume:focus { outline: none; }
+.vctl-volume::-webkit-slider-runnable-track {
+    height: 4px;
+    border-radius: 999px;
+    background: linear-gradient(to right, #fff 0%, #fff var(--vol), rgba(255, 255, 255, 0.3) var(--vol), rgba(255, 255, 255, 0.3) 100%);
+}
+.vctl-volume::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 12px;
+    height: 12px;
+    margin-top: -4px;
+    border: 0;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
+}
+.vctl-volume:focus-visible::-webkit-slider-runnable-track { box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85); }
+.vctl-volume::-moz-range-track { height: 4px; border-radius: 999px; background: rgba(255, 255, 255, 0.3); }
+.vctl-volume::-moz-range-progress { height: 4px; border-radius: 999px; background: #fff; }
+.vctl-volume::-moz-range-thumb { width: 12px; height: 12px; border: 0; border-radius: 50%; background: #fff; }
+.player-wrap:fullscreen,
+.player-wrap:-webkit-full-screen { display: flex; align-items: center; justify-content: center; width: 100vw; height: 100vh; border: 0; border-radius: 0; background: #000; }
+.player-wrap:fullscreen #offlineVideo,
+.player-wrap:-webkit-full-screen #offlineVideo { width: 100%; height: 100%; max-height: none; object-fit: contain; }
+.player-wrap:fullscreen .video-controls,
+.player-wrap:-webkit-full-screen .video-controls { padding: 40px 24px 14px; }
+.player-wrap:fullscreen.controls-idle { cursor: none; }
+@media (max-width: 700px) {
+    .vctl-volume { display: none !important; }
+    .video-controls { padding: 24px 8px 5px; }
+}
+@media (max-width: 420px) {
+    .video-controls { padding: 20px 5px 3px; }
+    .vctl-row { gap: 1px; min-height: 32px; }
+    .vctl-btn { width: 30px; height: 30px; border-radius: 8px; }
+    .vctl-btn .ui-icon { width: 19px; height: 19px; }
+    .vctl-play { width: 32px; height: 32px; }
+    .vctl-play .ui-icon { width: 22px; height: 22px; }
+    .vctl-text { min-width: 32px; padding: 0 5px; font-size: 12px; }
+    .vctl-time { gap: 3px; padding: 0 3px; font-size: 11px; }
+}
+@keyframes offline-pop-in {
+    from { opacity: 0; transform: translateY(6px) scale(0.97); }
+    to { opacity: 1; transform: none; }
+}
+.vctl-menu:not([hidden]) { animation: offline-pop-in 0.16s var(--ease-out); transform-origin: bottom center; }
+
+/* Delayed, localized control tooltips; enabled only where hover exists.
+   Same rules as the main site so the offline controls feel identical. */
+[data-tooltip] { position: relative; }
+[data-tooltip]::after {
+    content: attr(data-tooltip);
+    position: absolute;
+    left: 50%;
+    bottom: calc(100% + 9px);
+    z-index: 1200;
+    max-width: 220px;
+    padding: 5px 8px;
+    border: 1px solid color-mix(in srgb, var(--text) 18%, transparent);
+    border-radius: 7px;
+    background: var(--text);
+    color: var(--bg);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+    font-size: 11.5px;
+    font-weight: 600;
+    line-height: 1.35;
+    white-space: nowrap;
+    text-align: center;
+    pointer-events: none;
+    opacity: 0;
+    visibility: hidden;
+    transform: translate(-50%, 4px);
+    transition: opacity 0.12s ease, transform 0.12s ease, visibility 0s linear 0.12s;
+}
+@media (hover: hover) {
+    [data-tooltip]:hover::after {
+        opacity: 1;
+        visibility: visible;
+        transform: translate(-50%, 0);
+        transition-delay: 0.6s, 0.6s, 0s;
+    }
+}
+.danmaku-bar > :first-child::after { left: 0; transform: translate(0, 4px); }
+.danmaku-bar > :first-child:hover::after { transform: translate(0, 0); }
+.danmaku-bar [data-tooltip]::after,
+.video-controls [data-tooltip]::after { z-index: 90; }
+[data-tooltip][aria-expanded="true"]::after { opacity: 0 !important; visibility: hidden !important; transition: none !important; }
+
+/* Danmaku toolbar directly under the video — same shell and icon buttons as
+   the main site's .danmaku-bar / .dm-icon-btn; the icons themselves come from
+   the inline sprite (the same <symbol>s the normal player uses). */
+.danmaku-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 10px;
+    padding: 8px 10px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+}
+.offline-danmaku-status { flex: 1 1 180px; min-width: 0; color: var(--muted); font-size: 12.5px; line-height: 1.5; overflow-wrap: anywhere; }
+.dm-icon-btn {
+    position: relative;
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--panel-2);
+    color: var(--muted);
+    cursor: pointer;
+    transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+/* Press feedback scales only the glyph so the button never becomes a stacking
+   context that would push its tooltip behind the video bar. */
+.dm-icon-btn svg { transition: transform 0.14s var(--ease-out); }
+.dm-icon-btn:active:not(:disabled) svg { transform: scale(0.86); }
+.dm-icon-btn:hover { border-color: var(--accent-ink); color: var(--accent-ink); }
+.dm-icon-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.dm-icon-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.dm-icon-btn .dm-off-icon { display: none; }
+.dm-icon-btn.is-off .dm-on-icon { display: none; }
+.dm-icon-btn.is-off .dm-off-icon { display: block; }
+.dm-icon-btn.is-off { color: var(--muted); }
+.dm-icon-btn.is-busy { opacity: 0.72; cursor: progress; }
+.dm-icon-btn.is-busy svg { animation: offline-spin 0.8s linear infinite; }
+@media (max-width: 620px) {
+    .danmaku-bar .offline-danmaku-status { flex-basis: 100%; }
+    [data-tooltip]::after { max-width: 132px; white-space: normal; }
+}
+
 .offline-danmaku-layer {
     position: absolute;
     inset: 0 0 46px 0;
@@ -518,7 +839,9 @@ img { max-width: 100%; }
     align-items: center;
     justify-content: center;
     gap: 10px;
-    padding: 0;
+    /* Sits below the custom controls (z-index 6) and keeps its label above the
+       control bar so the two never overlap on short/narrow players. */
+    padding: 0 0 80px;
     border: 0;
     background: linear-gradient(180deg, rgba(0, 0, 0, 0.05), rgba(0, 0, 0, 0.45));
     color: #fff;
@@ -540,6 +863,9 @@ img { max-width: 100%; }
 }
 .big-play:hover .big-play-circle { transform: scale(1.05); }
 .big-play-circle svg { width: 28px; height: 28px; margin-left: 2px; }
+@media (max-width: 420px) {
+    .big-play { padding-bottom: 76px; }
+}
 .offline-player-info { min-width: 0; }
 .offline-player-info .watch-title {
     margin: 16px 0 8px;
@@ -564,20 +890,6 @@ img { max-width: 100%; }
     white-space: nowrap;
 }
 .player-note { margin: 8px 0 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
-.player-danmaku-tools {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px 10px;
-    margin-top: 12px;
-    padding: 9px 11px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    background: var(--panel);
-}
-.offline-danmaku-status { flex: 1 1 180px; min-width: 0; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
-.player-danmaku-tools .btn { min-height: 30px; padding: 5px 11px; font-size: 12px; }
-.player-danmaku-tools .btn:disabled { opacity: 0.6; cursor: progress; }
 .player-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 14px; }
 .player-confirm {
     display: flex;
@@ -746,7 +1058,6 @@ img { max-width: 100%; }
     .offline-entry .cache-entry-main { flex-basis: calc(100% - 102px); }
     .cache-entry { gap: 10px; padding: 9px 10px; }
     .cache-entry-thumb { width: 92px; }
-    .player-danmaku-tools .btn { flex: 1 1 auto; }
     .offline-side-thumb { flex-basis: 96px; }
     .back-btn { margin-bottom: 10px; }
     .player-actions .btn { flex: 1 1 auto; }
@@ -769,6 +1080,43 @@ img { max-width: 100%; }
 </style>
 </head>
 <body>
+<!-- Inline sprite: the exact <symbol> definitions used by the normal player
+     (templates/player.html), so the offline controls and danmaku toolbar
+     literally reuse the same icons. -->
+<svg class="ui-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+    <symbol id="i-danmaku" viewBox="0 0 24 24">
+        <path d="M5 4.5h14A2.5 2.5 0 0 1 21.5 7v7.6a2.5 2.5 0 0 1-2.5 2.5h-6.8L7.6 20.6v-3.5H5A2.5 2.5 0 0 1 2.5 14.6V7A2.5 2.5 0 0 1 5 4.5Z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/>
+        <circle cx="8.2" cy="10.9" r="1.25" fill="currentColor"/><circle cx="12" cy="10.9" r="1.25" fill="currentColor"/><circle cx="15.8" cy="10.9" r="1.25" fill="currentColor"/>
+    </symbol>
+    <symbol id="i-danmaku-off" viewBox="0 0 24 24">
+        <path d="M5 4.5h14A2.5 2.5 0 0 1 21.5 7v7.6a2.5 2.5 0 0 1-2.5 2.5h-6.8L7.6 20.6v-3.5H5A2.5 2.5 0 0 1 2.5 14.6V7A2.5 2.5 0 0 1 5 4.5Z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/>
+        <path d="M4.2 3.8 20.2 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24">
+        <path d="M20 11a8 8 0 0 0-14.3-3.5M20 4.5V11h-6.5M4 13a8 8 0 0 0 14.3 3.5M4 19.5V13h6.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="i-play" viewBox="0 0 24 24">
+        <path d="M8 5.2v13.6a1 1 0 0 0 1.53.85l10.6-6.8a1 1 0 0 0 0-1.7L9.53 4.35A1 1 0 0 0 8 5.2Z" fill="currentColor"/>
+    </symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24">
+        <rect x="6" y="4.5" width="4.2" height="15" rx="1.2" fill="currentColor"/>
+        <rect x="13.8" y="4.5" width="4.2" height="15" rx="1.2" fill="currentColor"/>
+    </symbol>
+    <symbol id="i-volume" viewBox="0 0 24 24">
+        <path d="M4 9.5h3.2L11.5 6v12l-4.3-3.5H4a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1Z" fill="currentColor"/>
+        <path d="M15 8.5a5 5 0 0 1 0 7M17.7 6a8.6 8.6 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="i-volume-mute" viewBox="0 0 24 24">
+        <path d="M4 9.5h3.2L11.5 6v12l-4.3-3.5H4a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1Z" fill="currentColor"/>
+        <path d="m15.2 9.2 5.2 5.2m0-5.2-5.2 5.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="i-fullscreen" viewBox="0 0 24 24">
+        <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="i-fullscreen-exit" viewBox="0 0 24 24">
+        <path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+</svg>
 <header class="site-header">
     <a class="brand" href="/" aria-label="MikuFans">
         <img class="brand-logo" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 364 549'%3E%3Cpath fill='%233CC399' d='M213.25 5.25 L208 6.5 L204 11.75 L195.75 9 L174 9 L163.25 12.25 L151.5 19 L147.75 17 L141.25 17.75 L140.75 23.5 L127.25 53.25 L100 139.75 L86 175 L84.75 184.5 L80.25 191.25 L44 281.75 L22 321 L16 336 L9 361 L6.25 374.5 L7 385.75 L5 424.75 L9.25 442.5 L14.25 453.5 L26.5 469 L32.25 474.5 L37.75 477.25 L48 488.25 L59 492.75 L70.25 494.25 L66.75 483.75 L66.75 475 L70 465.25 L73.75 459.5 L75.75 459.75 L75 494.75 L77 513 L77 539.75 L78.5 544.75 L84.75 541 L89.5 544.5 L106.5 545.75 L107.75 544.5 L107.75 538 L100.75 524.75 L97.75 511 L93.75 500.75 L93.75 477 L103.75 430 L116.5 414.5 L122 403 L124 404.25 L129.5 418.75 L131.5 419.75 L134.75 417.75 L128.75 396.75 L125.75 374.75 L126.75 334 L133.25 296 L135.25 294.75 L145.75 294.75 L150.75 293.25 L152.75 293.75 L156 304.75 L164 321 L173 353 L173 358.75 L179 384.75 L191 417.75 L214.75 461.25 L231 502 L232 507.5 L230 516.75 L223.75 532.25 L224.25 537.5 L230.25 544.5 L238 545.75 L247.5 543 L251.5 543.75 L254 540.25 L257.75 538.5 L256.75 521 L251.75 510.75 L251.75 503 L244.75 486.75 L243.75 479 L231.5 440.25 L211.75 401.75 L210.75 380 L208.75 376.75 L204.75 347 L202.75 342.75 L202.75 337.25 L200.75 334.5 L198.75 319.25 L196.75 316.5 L195.75 305.75 L197 304.5 L201.25 305.75 L204 304.75 L223.75 305.75 L227.75 309.5 L234.75 305.5 L239.25 308.25 L240.25 301 L243.75 297.5 L231.75 241 L229.75 237.75 L228.75 225 L225.75 214.75 L225.75 209.25 L223.75 206.5 L223.75 199 L220.75 182.75 L220.75 149 L218.75 145.75 L218.75 142 L223.75 122.75 L223.75 118 L219.5 107.25 L215.25 103.25 L210 103.5 L204.75 96.5 L206 93.75 L211.5 97.5 L214.25 97.75 L206.25 86.75 L205.75 84 L217.5 70.5 L222.5 61 L225 65 L229 81 L235 113.75 L247 161 L256 204.75 L258 208 L261 227.75 L268 259.75 L270 264 L271 278.75 L273 286 L274 302 L273 336.75 L266 374.75 L256 403 L250 425 L250 444.75 L256.25 458.5 L259.25 460 L260.5 459 L259.75 445.5 L260.75 443.75 L261.75 444.25 L264.25 452.25 L277.75 477.25 L279.5 489.75 L300.75 466.25 L318.5 451.5 L333.5 432.5 L342.5 413.5 L348 397.5 L348 393.25 L354.75 379.75 L357.75 368.75 L358.75 330 L354.75 302.75 L354.75 294 L347.75 264 L336.5 234.25 L324.25 207 L319.75 201.75 L318.25 195 L311.75 185.75 L310.5 178.25 L303.5 164.25 L299.25 159 L296.5 149.25 L271.25 100 L264 88.5 L231.25 23 L224 13.5 Z'/%3E%3C/svg%3E" alt="" width="364" height="549">
@@ -840,7 +1188,7 @@ img { max-width: 100%; }
                 <span data-i18n="back"></span>
             </button>
             <div class="player-wrap offline-player-shell" id="videoShell">
-                <video id="offlineVideo" controls playsinline preload="metadata"></video>
+                <video id="offlineVideo" playsinline preload="metadata"></video>
                 <div class="offline-danmaku-layer" id="offlineDanmakuLayer" aria-hidden="true"></div>
                 <div class="video-status" id="videoStatus" role="status">
                     <span class="spinner" aria-hidden="true"></span>
@@ -852,6 +1200,52 @@ img { max-width: 100%; }
                     </span>
                     <span id="bigPlayLabel" data-i18n="bigPlay"></span>
                 </button>
+                <div class="video-controls" id="offlineVideoControls" role="group" aria-label="视频控制" data-i18n-aria="videoControls">
+                    <div class="vctl-seek-wrap" id="offlineSeekWrap">
+                        <input type="range" class="vctl-seek" id="offlineSeek" min="0" max="1000" step="1" value="0"
+                               aria-label="调整播放进度" data-i18n-aria="videoSeek" aria-valuetext="0:00 / 0:00" disabled>
+                        <span class="vctl-seek-preview" id="offlineSeekPreview" hidden>0:00</span>
+                    </div>
+                    <div class="vctl-row">
+                        <button class="vctl-btn vctl-play" id="offlinePlayBtn" type="button"
+                                aria-label="播放" title="播放" data-tooltip="播放">
+                            <svg class="ui-icon vctl-play-icon" aria-hidden="true"><use href="#i-play"></use></svg>
+                            <svg class="ui-icon vctl-pause-icon" aria-hidden="true"><use href="#i-pause"></use></svg>
+                        </button>
+                        <span class="vctl-time"><span id="offlineCurrent">0:00</span><span class="vctl-time-sep">/</span><span id="offlineDuration">0:00</span></span>
+                        <span class="vctl-spacer"></span>
+                        <div class="vctl-menu-wrap" id="offlineSpeedWrap">
+                            <button class="vctl-btn vctl-text" id="offlineSpeedBtn" type="button"
+                                    aria-haspopup="listbox" aria-expanded="false" aria-controls="offlineSpeedMenu"
+                                    aria-label="播放速度" data-i18n-aria="videoSpeed" title="播放速度" data-tooltip="播放速度"><span id="offlineSpeedLabel">1x</span></button>
+                            <div class="vctl-menu" id="offlineSpeedMenu" role="listbox" aria-label="播放速度" data-i18n-aria="videoSpeed" hidden></div>
+                        </div>
+                        <button class="vctl-btn" id="offlineMuteBtn" type="button"
+                                aria-label="静音" title="静音" data-tooltip="静音">
+                            <svg class="ui-icon vctl-volume-on" aria-hidden="true"><use href="#i-volume"></use></svg>
+                            <svg class="ui-icon vctl-volume-off" aria-hidden="true"><use href="#i-volume-mute"></use></svg>
+                        </button>
+                        <input type="range" class="vctl-volume" id="offlineVolume" min="0" max="100" step="1" value="100"
+                               aria-label="音量" data-i18n-aria="videoVolume">
+                        <button class="vctl-btn" id="offlineFullscreenBtn" type="button"
+                                aria-label="全屏" title="全屏" data-tooltip="全屏">
+                            <svg class="ui-icon vctl-fs-enter" aria-hidden="true"><use href="#i-fullscreen"></use></svg>
+                            <svg class="ui-icon vctl-fs-exit" aria-hidden="true"><use href="#i-fullscreen-exit"></use></svg>
+                        </button>
+                    </div>
+                </div>
+            </div>
+            <div class="danmaku-bar offline-danmaku-bar" id="offlineDanmakuTools">
+                <button class="dm-icon-btn" id="offlineDanmakuToggle" type="button" aria-pressed="true"
+                        aria-label="关闭弹幕" title="关闭弹幕" data-tooltip="关闭弹幕" data-i18n-aria="danmakuToggleOff" data-i18n-title="danmakuToggleOff" hidden>
+                    <svg class="ui-icon dm-on-icon" aria-hidden="true"><use href="#i-danmaku"></use></svg>
+                    <svg class="ui-icon dm-off-icon" aria-hidden="true"><use href="#i-danmaku-off"></use></svg>
+                </button>
+                <button class="dm-icon-btn" id="offlineDanmakuUpdate" type="button"
+                        aria-label="下载弹幕" title="下载弹幕" data-tooltip="下载弹幕" data-i18n-aria="danmakuDownload" data-i18n-title="danmakuDownload" hidden>
+                    <svg class="ui-icon" aria-hidden="true"><use href="#i-refresh"></use></svg>
+                </button>
+                <span class="offline-danmaku-status" id="offlineDanmakuStatus" role="status"></span>
             </div>
             <div class="offline-player-info">
                 <h1 id="playerTitle" class="watch-title" tabindex="-1"></h1>
@@ -860,11 +1254,6 @@ img { max-width: 100%; }
                     <span class="offline-progress-chip" id="playerProgress" hidden></span>
                 </div>
                 <p class="player-note" data-i18n="playerNote"></p>
-                <div class="player-danmaku-tools" id="offlineDanmakuTools">
-                    <span class="offline-danmaku-status" id="offlineDanmakuStatus" role="status"></span>
-                    <button class="btn ghost small" id="offlineDanmakuToggle" type="button" aria-pressed="true" hidden></button>
-                    <button class="btn ghost small" id="offlineDanmakuUpdate" type="button"></button>
-                </div>
                 <div class="player-actions">
                     <button class="btn danger" id="removeCurrentBtn" type="button">
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 7h15M9.5 7V4.8c0-.4.3-.8.8-.8h3.4c.5 0 .8.4.8.8V7m-7.5 0 .7 12.1c0 .5.4.9.9.9h7.8c.5 0 .9-.4.9-.9L17 7M10 11v5.3M14 11v5.3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -928,7 +1317,7 @@ img { max-width: 100%; }
             emptyAction: '去发现视频',
             unsupportedTitle: '无法读取本机缓存',
             unsupportedHint: '当前浏览器环境不支持读取离线缓存，请通过 HTTPS 或 localhost 打开。',
-            footnote: '离线播放使用浏览器原生控件；视频和弹幕来自本机缓存，评论和 AI 功能需要联网。缓存只保存在此浏览器，不会上传到服务器。',
+            footnote: '离线播放使用与主站一致的播放器控件；视频和弹幕来自本机缓存，评论和 AI 功能需要联网。缓存只保存在此浏览器，不会上传到服务器。',
             back: '返回列表',
             play: '播放',
             playAria: '播放 {title}',
@@ -971,6 +1360,16 @@ img { max-width: 100%; }
             removed: '已从本机移除缓存。',
             removeFailed: '移除缓存失败，请重试。',
             playerNote: '离线播放中 · 弹幕来自本机缓存',
+            videoControls: '视频控制',
+            videoPlay: '播放',
+            videoPause: '暂停',
+            videoSeek: '调整播放进度',
+            videoSpeed: '播放速度',
+            videoMute: '静音',
+            videoUnmute: '取消静音',
+            videoVolume: '音量',
+            videoFullscreen: '全屏',
+            videoExitFullscreen: '退出全屏',
             cacheUnavailable: '当前浏览器无法读取本机缓存。'
         },
         en: {
@@ -993,7 +1392,7 @@ img { max-width: 100%; }
             emptyAction: 'Discover videos',
             unsupportedTitle: 'Offline cache unavailable',
             unsupportedHint: 'This browser cannot read offline caches here. Open MikuFans over HTTPS or localhost.',
-            footnote: 'Offline playback uses the browser native controls. Cached video and danmaku play from this browser; comments and AI need a connection. Caches stay in this browser and are never uploaded to a server.',
+            footnote: 'Offline playback uses the same player controls as the main site. Cached video and danmaku play from this browser; comments and AI need a connection. Cache stays in this browser only and is never uploaded.',
             back: 'Back to list',
             play: 'Play',
             playAria: 'Play {title}',
@@ -1036,6 +1435,16 @@ img { max-width: 100%; }
             removed: 'Removed from this browser.',
             removeFailed: 'Could not remove this cache. Please try again.',
             playerNote: 'Offline playback · danmaku comes from the local cache',
+            videoControls: 'Video controls',
+            videoPlay: 'Play',
+            videoPause: 'Pause',
+            videoSeek: 'Seek video',
+            videoSpeed: 'Playback speed',
+            videoMute: 'Mute',
+            videoUnmute: 'Unmute',
+            videoVolume: 'Volume',
+            videoFullscreen: 'Fullscreen',
+            videoExitFullscreen: 'Exit fullscreen',
             cacheUnavailable: 'This browser cannot read local caches.'
         }
     };
@@ -1089,6 +1498,15 @@ img { max-width: 100%; }
         if (className) node.className = className;
         if (text != null) node.textContent = text;
         return node;
+    }
+    function setButtonLabel(node, label) {
+        if (!node || !label) return;
+        node.setAttribute('aria-label', label);
+        node.setAttribute('title', label);
+        node.setAttribute('data-tooltip', label);
+    }
+    function clampNumber(value, min, max) {
+        return Math.max(min, Math.min(max, value));
     }
     function videoKey(filename) {
         return new URL(VIDEO_PREFIX + encodeURIComponent(filename), window.location.origin).href;
@@ -1680,17 +2098,29 @@ img { max-width: 100%; }
             status.textContent = '';
             toggle.hidden = true;
             update.hidden = true;
+            toggle.classList.remove('is-off');
+            toggle.disabled = false;
+            update.classList.remove('is-busy');
+            update.disabled = false;
+            update.removeAttribute('aria-busy');
+            setButtonLabel(toggle, dict.danmakuToggleOff);
+            setButtonLabel(update, dict.danmakuDownload);
             return;
         }
         update.hidden = false;
         var hasItems = playerDanmakuCached && playerDanmakuItems.length > 0;
+        var busy = playerDanmakuLoading || playerDanmakuUpdating;
         toggle.hidden = !hasItems;
-        toggle.disabled = playerDanmakuLoading || playerDanmakuUpdating;
+        toggle.disabled = busy;
+        toggle.classList.toggle('is-off', !danmakuEnabled);
         toggle.setAttribute('aria-pressed', danmakuEnabled ? 'true' : 'false');
-        toggle.textContent = danmakuEnabled ? dict.danmakuToggleOff : dict.danmakuToggleOn;
-        update.disabled = playerDanmakuLoading || playerDanmakuUpdating;
-        update.textContent = playerDanmakuUpdating ? dict.danmakuUpdating
-            : (playerDanmakuCached ? dict.danmakuUpdate : dict.danmakuDownload);
+        setButtonLabel(toggle, danmakuEnabled ? dict.danmakuToggleOff : dict.danmakuToggleOn);
+        update.disabled = busy;
+        update.classList.toggle('is-busy', busy);
+        if (busy) update.setAttribute('aria-busy', 'true');
+        else update.removeAttribute('aria-busy');
+        setButtonLabel(update, playerDanmakuUpdating ? dict.danmakuUpdating
+            : (playerDanmakuCached ? dict.danmakuUpdate : dict.danmakuDownload));
         if (playerDanmakuLoading) {
             status.textContent = dict.danmakuLoading;
             return;
@@ -1935,6 +2365,7 @@ img { max-width: 100%; }
         if (progressChip) { progressChip.hidden = true; progressChip.textContent = ''; }
         var bigPlayLabel = id('bigPlayLabel');
         if (bigPlayLabel) bigPlayLabel.textContent = dict.bigPlay;
+        resetPlayerControls();
     }
     function openPlayer(filename) {
         var entry = entries.find(function (item) { return item.filename === filename; });
@@ -1968,6 +2399,8 @@ img { max-width: 100%; }
         window.scrollTo(0, 0);
         id('playerTitle').focus({ preventScroll: true });
         updateSidebarProgress();
+        showControls(false);
+        syncProgress();
         window.caches.open(MEDIA_CACHE).then(function (cache) {
             return cache.match(videoKey(filename));
         }).then(function (res) {
@@ -2067,6 +2500,369 @@ img { max-width: 100%; }
         var playPromise = video.play();
         if (playPromise && playPromise.catch) playPromise.catch(function () {});
     });
+
+    // ------------------------------------------------------------ custom video controls
+    // Mirrors static/player-controls.js (play/pause, seek, speed, volume,
+    // fullscreen, idle-hide) against the offline <video>. The offline
+    // auto-resume, big-play overlay and progress bookkeeping above stay as-is.
+    var playerWrap = id('videoShell');
+    var videoControls = id('offlineVideoControls');
+    var playBtn = id('offlinePlayBtn');
+    var seek = id('offlineSeek');
+    var seekWrap = id('offlineSeekWrap');
+    var seekPreview = id('offlineSeekPreview');
+    var currentLabel = id('offlineCurrent');
+    var durationLabel = id('offlineDuration');
+    var speedBtn = id('offlineSpeedBtn');
+    var speedLabel = id('offlineSpeedLabel');
+    var speedMenu = id('offlineSpeedMenu');
+    var speedWrap = id('offlineSpeedWrap');
+    var muteBtn = id('offlineMuteBtn');
+    var volumeInput = id('offlineVolume');
+    var fullscreenBtn = id('offlineFullscreenBtn');
+
+    var SPEED_RATES = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
+    var IDLE_HIDE_DELAY = 2600;
+    var LEAVE_HIDE_DELAY = 500;
+    var hoverControls = false;
+    var pointerInPlayer = false;
+    var lastPointerWasMouse = false;
+    var idleTimer = 0;
+    var draggingSeek = false;
+
+    function formatRate(rate) { return String(Number(rate)) + 'x'; }
+    function menuIsOpen() { return !!(speedMenu && !speedMenu.hidden); }
+    function syncPlayState() {
+        var playing = !video.paused && !video.ended;
+        if (videoControls) videoControls.classList.toggle('is-playing', playing);
+        setButtonLabel(playBtn, playing ? dict.videoPause : dict.videoPlay);
+    }
+    function togglePlay() {
+        if (!currentEntry || playerLoadFailed || !video.src) return;
+        if (video.paused || video.ended) {
+            var promise = video.play();
+            if (promise && promise.catch) promise.catch(function () {});
+        } else {
+            video.pause();
+        }
+    }
+    function syncProgress() {
+        if (!seek) return;
+        var duration = Number(video.duration);
+        if (!isFinite(duration) || duration < 0) duration = 0;
+        var current = Number(video.currentTime) || 0;
+        var ratio = draggingSeek ? (Number(seek.value) / 1000) : (duration > 0 ? clampNumber(current / duration, 0, 1) : 0);
+        var playedPct = ratio * 100;
+        var bufferedPct = 0;
+        try {
+            if (video.buffered && video.buffered.length) {
+                bufferedPct = duration > 0 ? clampNumber(video.buffered.end(video.buffered.length - 1) / duration * 100, 0, 100) : 0;
+            }
+        } catch (err) {}
+        if (bufferedPct < playedPct) bufferedPct = playedPct;
+        if (!draggingSeek) seek.value = String(Math.round(ratio * 1000));
+        seek.style.setProperty('--played', playedPct.toFixed(2) + '%');
+        seek.style.setProperty('--buffered', bufferedPct.toFixed(2) + '%');
+        seek.disabled = !(duration > 0);
+        var timeText = formatTime(draggingSeek ? ratio * duration : current) + ' / ' + formatTime(duration);
+        if (seek.getAttribute('aria-valuetext') !== timeText) seek.setAttribute('aria-valuetext', timeText);
+        if (currentLabel) currentLabel.textContent = formatTime(draggingSeek ? ratio * duration : current);
+        if (durationLabel) durationLabel.textContent = formatTime(duration);
+    }
+    function seekPreviewAt(event) {
+        if (!seekPreview || !seek || !seekWrap || seek.disabled) return;
+        if (event.pointerType === 'touch') return;
+        var duration = Number(video.duration);
+        if (!isFinite(duration) || duration <= 0) return;
+        var rect = seekWrap.getBoundingClientRect();
+        var ratio = clampNumber((event.clientX - rect.left) / Math.max(1, rect.width), 0, 1);
+        var left = clampNumber(event.clientX - rect.left, 28, Math.max(28, rect.width - 28));
+        seekPreview.hidden = false;
+        seekPreview.textContent = formatTime(ratio * duration);
+        seekPreview.style.left = Math.round(left) + 'px';
+    }
+    function endSeek() {
+        if (!draggingSeek) return;
+        draggingSeek = false;
+        if (seekPreview) seekPreview.hidden = true;
+        syncProgress();
+        showControls(true);
+    }
+    function buildSpeedMenu() {
+        if (!speedMenu) return;
+        speedMenu.textContent = '';
+        SPEED_RATES.forEach(function (rate) {
+            var item = document.createElement('button');
+            item.type = 'button';
+            item.className = 'vctl-menu-item';
+            item.setAttribute('role', 'option');
+            item.setAttribute('data-rate', String(rate));
+            item.textContent = formatRate(rate);
+            item.addEventListener('click', function () {
+                try { video.playbackRate = rate; } catch (err) {}
+                syncSpeed();
+                closeSpeedMenu(true);
+            });
+            speedMenu.appendChild(item);
+        });
+    }
+    function syncSpeed() {
+        var rate = Number(video.playbackRate) || 1;
+        if (speedLabel) speedLabel.textContent = formatRate(rate);
+        if (speedMenu) {
+            Array.prototype.forEach.call(speedMenu.querySelectorAll('.vctl-menu-item'), function (item) {
+                var selected = Math.abs(Number(item.getAttribute('data-rate')) - rate) < 0.001;
+                item.classList.toggle('is-selected', selected);
+                item.setAttribute('aria-selected', selected ? 'true' : 'false');
+            });
+        }
+    }
+    function syncVolume() {
+        var muted = video.muted || video.volume === 0;
+        if (videoControls) videoControls.classList.toggle('is-muted', muted);
+        var pct = Math.round((muted ? 0 : video.volume) * 100);
+        if (volumeInput) {
+            volumeInput.value = String(pct);
+            volumeInput.style.setProperty('--vol', pct + '%');
+        }
+        setButtonLabel(muteBtn, muted ? dict.videoUnmute : dict.videoMute);
+    }
+    function fullscreenElement() { return document.fullscreenElement || document.webkitFullscreenElement || null; }
+    function syncFullscreen() {
+        var active = fullscreenElement() === playerWrap;
+        if (videoControls) videoControls.classList.toggle('is-fullscreen', active);
+        setButtonLabel(fullscreenBtn, active ? dict.videoExitFullscreen : dict.videoFullscreen);
+    }
+    function hasKeyboardFocusInControls() {
+        var activeElement = document.activeElement;
+        return !!(activeElement && videoControls && videoControls.contains(activeElement) && activeElement.matches && activeElement.matches(':focus-visible'));
+    }
+    function markPointerType(event) {
+        if (event && event.pointerType) lastPointerWasMouse = event.pointerType === 'mouse';
+    }
+    function scheduleIdle(delay) {
+        clearTimeout(idleTimer);
+        if (!playerWrap || video.paused || video.ended || hoverControls || draggingSeek || menuIsOpen() || hasKeyboardFocusInControls()) return;
+        // Leaving the player with a mouse hides the bar after 0.5s. While the
+        // pointer stays over the video (or for touch input) keep the roomier
+        // 2.6s idle window so the controls never feel twitchy.
+        var wait = typeof delay === 'number' ? delay
+            : (pointerInPlayer || !lastPointerWasMouse ? IDLE_HIDE_DELAY : LEAVE_HIDE_DELAY);
+        idleTimer = window.setTimeout(function () {
+            if (!video.paused && !video.ended && !hoverControls && !draggingSeek && !menuIsOpen() && !hasKeyboardFocusInControls()) {
+                playerWrap.classList.add('controls-idle');
+            }
+        }, wait);
+    }
+    function showControls(restartTimer) {
+        if (playerWrap) playerWrap.classList.remove('controls-idle');
+        clearTimeout(idleTimer);
+        if (restartTimer !== false) scheduleIdle();
+    }
+    function positionSpeedMenu() {
+        if (!speedMenu || !speedBtn || speedMenu.hidden) return;
+        var margin = 8, gap = 8;
+        var rect = speedBtn.getBoundingClientRect();
+        speedMenu.style.maxHeight = Math.max(120, Math.min(260, window.innerHeight - 16)) + 'px';
+        var width = speedMenu.offsetWidth;
+        var height = speedMenu.offsetHeight;
+        var left = clampNumber(rect.right - width, margin, Math.max(margin, window.innerWidth - width - margin));
+        var top = rect.top - gap - height;
+        if (top < margin) {
+            var below = rect.bottom + gap;
+            top = below + height <= window.innerHeight - margin ? below : Math.max(margin, window.innerHeight - margin - height);
+        }
+        speedMenu.style.left = Math.round(left) + 'px';
+        speedMenu.style.top = Math.round(top) + 'px';
+    }
+    function focusSpeedItem(delta) {
+        if (!speedMenu) return;
+        var list = Array.prototype.slice.call(speedMenu.querySelectorAll('.vctl-menu-item'));
+        if (!list.length) return;
+        var index = list.indexOf(document.activeElement);
+        index = index < 0 ? 0 : (index + delta + list.length) % list.length;
+        list[index].focus({ preventScroll: true });
+    }
+    function openSpeedMenu() {
+        if (!speedMenu || !speedBtn || menuIsOpen()) return;
+        speedMenu.hidden = false;
+        speedBtn.setAttribute('aria-expanded', 'true');
+        showControls(false);
+        positionSpeedMenu();
+        var selected = speedMenu.querySelector('.vctl-menu-item.is-selected') || speedMenu.querySelector('.vctl-menu-item');
+        if (selected) selected.focus({ preventScroll: true });
+    }
+    function closeSpeedMenu(returnFocus) {
+        if (!menuIsOpen()) {
+            if (speedBtn && speedBtn.getAttribute('aria-expanded') === 'true') speedBtn.setAttribute('aria-expanded', 'false');
+            return;
+        }
+        speedMenu.hidden = true;
+        if (speedBtn) speedBtn.setAttribute('aria-expanded', 'false');
+        if (returnFocus && speedBtn) speedBtn.focus({ preventScroll: true });
+        showControls(true);
+    }
+    function resetPlayerControls() {
+        closeSpeedMenu(false);
+        draggingSeek = false;
+        if (seekPreview) seekPreview.hidden = true;
+        hoverControls = false;
+        pointerInPlayer = false;
+        lastPointerWasMouse = false;
+        if (playerWrap) playerWrap.classList.remove('controls-idle');
+        clearTimeout(idleTimer);
+        idleTimer = 0;
+        try { video.playbackRate = 1; } catch (err) {}
+        syncPlayState();
+        syncSpeed();
+        syncProgress();
+        syncVolume();
+        syncFullscreen();
+    }
+    if (playBtn) playBtn.addEventListener('click', togglePlay);
+    video.addEventListener('click', togglePlay);
+    video.addEventListener('play', function () { syncPlayState(); showControls(true); });
+    video.addEventListener('pause', function () { syncPlayState(); showControls(false); });
+    video.addEventListener('ended', function () { syncPlayState(); showControls(false); });
+    video.addEventListener('ratechange', syncSpeed);
+    video.addEventListener('volumechange', syncVolume);
+    video.addEventListener('loadedmetadata', syncProgress);
+    video.addEventListener('durationchange', syncProgress);
+    video.addEventListener('progress', syncProgress);
+    video.addEventListener('timeupdate', syncProgress);
+    video.addEventListener('seeking', syncProgress);
+    video.addEventListener('seeked', syncProgress);
+    if (playerWrap) {
+        playerWrap.addEventListener('pointerenter', function (event) { markPointerType(event); pointerInPlayer = true; showControls(true); });
+        playerWrap.addEventListener('pointerleave', function (event) { markPointerType(event); pointerInPlayer = false; scheduleIdle(event && event.pointerType === 'touch' ? IDLE_HIDE_DELAY : LEAVE_HIDE_DELAY); });
+        playerWrap.addEventListener('pointermove', function (event) { markPointerType(event); pointerInPlayer = true; showControls(true); });
+        playerWrap.addEventListener('pointerdown', function (event) { markPointerType(event); pointerInPlayer = true; showControls(true); });
+    }
+    if (videoControls) {
+        videoControls.addEventListener('pointerenter', function (event) { markPointerType(event); pointerInPlayer = true; hoverControls = true; showControls(true); });
+        videoControls.addEventListener('pointerleave', function (event) { markPointerType(event); hoverControls = false; scheduleIdle(!pointerInPlayer && lastPointerWasMouse ? LEAVE_HIDE_DELAY : IDLE_HIDE_DELAY); });
+        videoControls.addEventListener('focusin', function () { showControls(false); });
+        videoControls.addEventListener('keydown', function () { showControls(true); });
+        videoControls.addEventListener('focusout', function () { window.setTimeout(function () { if (!videoControls.contains(document.activeElement)) showControls(true); }, 0); });
+    }
+    if (seek) {
+        seek.addEventListener('pointerdown', function () {
+            draggingSeek = true;
+            if (seekPreview) seekPreview.hidden = true;
+            showControls(true);
+        });
+        seek.addEventListener('input', function () {
+            var duration = Number(video.duration);
+            if (isFinite(duration) && duration > 0) {
+                try { video.currentTime = (Number(seek.value) / 1000) * duration; } catch (err) {}
+            }
+            syncProgress();
+        });
+        seek.addEventListener('change', endSeek);
+        seek.addEventListener('pointerup', endSeek);
+        seek.addEventListener('pointercancel', endSeek);
+        seek.addEventListener('blur', function () {
+            draggingSeek = false;
+            if (seekPreview) seekPreview.hidden = true;
+            syncProgress();
+        });
+        window.addEventListener('pointerup', endSeek);
+        window.addEventListener('pointercancel', endSeek);
+        seek.addEventListener('keydown', function (event) {
+            var duration = Number(video.duration);
+            if (!isFinite(duration) || duration <= 0) return;
+            var target = null;
+            if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+                target = video.currentTime + (event.shiftKey ? 10 : 5) * (event.key === 'ArrowRight' ? 1 : -1);
+            } else if (event.key === 'Home') target = 0;
+            else if (event.key === 'End') target = duration;
+            else if (event.key === 'PageUp') target = video.currentTime + 10;
+            else if (event.key === 'PageDown') target = video.currentTime - 10;
+            if (target === null) return;
+            event.preventDefault();
+            try { video.currentTime = clampNumber(target, 0, duration); } catch (err) {}
+            showControls(true);
+            syncProgress();
+        });
+        if (seekWrap) {
+            seekWrap.addEventListener('pointermove', seekPreviewAt);
+            seekWrap.addEventListener('pointerleave', function () { if (seekPreview) seekPreview.hidden = true; });
+            seekWrap.addEventListener('pointerdown', function () { if (seekPreview) seekPreview.hidden = true; });
+        }
+    }
+    if (speedBtn && speedMenu) {
+        speedBtn.addEventListener('click', function () { if (menuIsOpen()) closeSpeedMenu(true); else openSpeedMenu(); });
+        speedBtn.addEventListener('keydown', function (event) {
+            if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+            event.preventDefault();
+            if (!menuIsOpen()) openSpeedMenu();
+            else focusSpeedItem(event.key === 'ArrowDown' ? 1 : -1);
+        });
+        speedMenu.addEventListener('keydown', function (event) {
+            if (event.key === 'ArrowDown') { event.preventDefault(); focusSpeedItem(1); }
+            else if (event.key === 'ArrowUp') { event.preventDefault(); focusSpeedItem(-1); }
+            else if (event.key === 'Home') { event.preventDefault(); var first = speedMenu.querySelector('.vctl-menu-item'); if (first) first.focus({ preventScroll: true }); }
+            else if (event.key === 'End') { event.preventDefault(); var all = speedMenu.querySelectorAll('.vctl-menu-item'); if (all.length) all[all.length - 1].focus({ preventScroll: true }); }
+            else if (event.key === 'Tab') closeSpeedMenu(false);
+            else if (event.key === 'Escape') { event.preventDefault(); closeSpeedMenu(true); }
+        });
+        document.addEventListener('click', function (event) {
+            if (menuIsOpen() && !speedWrap.contains(event.target)) closeSpeedMenu(false);
+        });
+        document.addEventListener('keydown', function (event) {
+            if (event.key !== 'Escape' || !menuIsOpen()) return;
+            event.preventDefault();
+            closeSpeedMenu(true);
+        });
+        window.addEventListener('scroll', function () { if (menuIsOpen()) closeSpeedMenu(false); });
+        window.addEventListener('resize', function () { if (menuIsOpen()) closeSpeedMenu(false); });
+    }
+    if (muteBtn) {
+        muteBtn.addEventListener('click', function () {
+            if (video.muted || video.volume === 0) {
+                if (video.volume === 0) video.volume = 0.7;
+                video.muted = false;
+            } else {
+                video.muted = true;
+            }
+            syncVolume();
+        });
+    }
+    if (volumeInput) {
+        volumeInput.addEventListener('input', function () {
+            var value = clampNumber(Number(volumeInput.value) / 100, 0, 1);
+            video.volume = value;
+            video.muted = value === 0;
+            syncVolume();
+        });
+    }
+    if (fullscreenBtn) {
+        fullscreenBtn.addEventListener('click', function () {
+            if (fullscreenElement()) {
+                var exit = document.exitFullscreen || document.webkitExitFullscreen;
+                if (exit) { var result = exit.call(document); if (result && result.catch) result.catch(function () {}); }
+            } else {
+                var enter = playerWrap && (playerWrap.requestFullscreen || playerWrap.webkitRequestFullscreen);
+                if (enter) { var promise = enter.call(playerWrap); if (promise && promise.catch) promise.catch(function () {}); }
+            }
+            showControls(true);
+        });
+    }
+    document.addEventListener('fullscreenchange', syncFullscreen);
+    document.addEventListener('webkitfullscreenchange', syncFullscreen);
+    function tickControls() {
+        if (currentEntry && playerWrap && !id('playerView').hidden) syncProgress();
+        window.requestAnimationFrame(tickControls);
+    }
+    buildSpeedMenu();
+    syncPlayState();
+    syncProgress();
+    syncSpeed();
+    syncVolume();
+    syncFullscreen();
+    updateDanmakuUI();
+    window.requestAnimationFrame(tickControls);
+
     id('backBtn').addEventListener('click', function () {
         var filename = currentEntry ? currentEntry.filename : null;
         showList({ focus: filename });

@@ -28,6 +28,19 @@ func TestOfflineShellAndServiceWorkerRoutes(t *testing.T) {
 		`id="offlineDanmakuLayer"`,
 		`id="offlineDanmakuStatus"`,
 		`id="offlineDanmakuUpdate"`,
+		`id="offlineVideoControls"`,
+		`id="offlinePlayBtn"`,
+		`id="offlineSeek"`,
+		`id="offlineSpeedBtn"`,
+		`id="offlineMuteBtn"`,
+		`id="offlineFullscreenBtn"`,
+		`id="offlineDanmakuTools"`,
+		`class="danmaku-bar offline-danmaku-bar"`,
+		`id="i-danmaku"`,
+		`id="i-danmaku-off"`,
+		`id="i-refresh"`,
+		`id="i-play"`,
+		`id="i-pause"`,
 		`id="offlineGrid"`,
 		`id="emptyState"`,
 		`mikufans.videoCache.v1`,
@@ -44,6 +57,11 @@ func TestOfflineShellAndServiceWorkerRoutes(t *testing.T) {
 	}
 	if strings.Contains(body, "INLINE_DANMAKU_RUNTIME") {
 		t.Fatal("offline shell still contains the unexpanded runtime placeholder")
+	}
+	// The cached player now uses the shared custom controls and icon danmaku bar
+	// instead of the browser's native controls.
+	if strings.Contains(body, `<video id="offlineVideo" controls`) {
+		t.Fatal("offline video should not use native controls")
 	}
 	// The shell must be self-contained: no runtime request is needed for CSS,
 	// JS, images or fonts when the network is gone.
@@ -67,7 +85,7 @@ func TestOfflineShellAndServiceWorkerRoutes(t *testing.T) {
 		t.Fatalf("Service-Worker-Allowed = %q, want /", got)
 	}
 	for _, want := range []string{
-        "mikufans-offline-shell-v4",
+		"mikufans-offline-shell-v5",
 		"skipWaiting",
 		"clients.claim",
 		"request.mode !== 'navigate'",

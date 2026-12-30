@@ -3519,6 +3519,91 @@ body.cover-crop-open { overflow: hidden; }
 .view-stat strong { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
 .chip.gray { color: var(--muted); }
 
+/* ------------------------------------------------ online player watch progress */
+/* Resume/replay affordance over the paused video. Sits below the custom control
+   bar (z-index 6) and above the danmaku preview layer (z-index 4), mirroring the
+   offline player's big-play overlay. Bottom padding keeps the circle and label
+   clear of the control bar (and its seek line) on short mobile videos. */
+.watch-resume {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    width: 100%;
+    padding: 12px 12px 80px;
+    border: 0;
+    border-radius: 0;
+    background: linear-gradient(180deg, rgba(0, 0, 0, 0.05), rgba(0, 0, 0, 0.45));
+    color: #fff;
+    font: inherit;
+    font-size: 13.5px;
+    font-weight: 700;
+    line-height: 1.45;
+    text-align: center;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+    cursor: pointer;
+    -webkit-appearance: none;
+    appearance: none;
+}
+.watch-resume:hover { color: #fff; }
+.watch-resume:focus { outline: none; }
+.watch-resume:focus-visible { outline: none; }
+.watch-resume-circle {
+    display: grid;
+    flex: 0 0 auto;
+    place-items: center;
+    width: 62px;
+    height: 62px;
+    border-radius: 50%;
+    background: var(--accent);
+    color: var(--on-accent);
+    box-shadow: 0 12px 34px rgba(0, 0, 0, 0.35);
+    transition: transform 0.16s ease;
+}
+.watch-resume:hover .watch-resume-circle { transform: scale(1.05); }
+.watch-resume:focus-visible .watch-resume-circle {
+    box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.92), 0 12px 34px rgba(0, 0, 0, 0.35);
+}
+.watch-resume-circle .ui-icon { width: 28px; height: 28px; margin-left: 2px; }
+.watch-resume-label {
+    display: block;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+}
+@media (max-width: 420px) {
+    .watch-resume {
+        gap: 6px;
+        padding: 12px 12px 84px;
+    }
+    .watch-resume-circle {
+        width: 52px;
+        height: 52px;
+    }
+    .watch-resume-circle .ui-icon {
+        width: 24px;
+        height: 24px;
+    }
+}
+/* The mini player has its own chrome; the resume overlay is for the inline slot. */
+.player-wrap.player-mini .watch-resume { display: none !important; }
+.watch-progress-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border: 1px solid var(--accent-border);
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--accent-ink);
+    font-size: 11.5px;
+    font-weight: 600;
+    line-height: 1.5;
+    white-space: nowrap;
+}
+
 /* ------------------------------------------------ right-side danmaku panel + list */
 .danmaku-side {
     /* Stays in its column beside the player: it scrolls away with the video

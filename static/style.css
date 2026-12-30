@@ -656,7 +656,7 @@ body.lightbox-open { overflow: hidden; }
     .lightbox-gif-hint { flex-basis: 100%; }
 }
 
-/* ------------------------------------------------ page + footer */
+/* ------------------------------------------------ page */
 .page {
     flex: 1;
     width: 100%;
@@ -664,15 +664,6 @@ body.lightbox-open { overflow: hidden; }
     margin: 0 auto;
     padding: 24px 22px 40px;
 }
-
-footer.site-footer {
-    padding: 18px;
-    text-align: center;
-    font-size: 13px;
-    color: var(--muted);
-    border-top: 1px solid var(--border);
-}
-footer.site-footer a { color: var(--blue); }
 
 /* ------------------------------------------------ forms */
 input[type="text"],
@@ -2261,7 +2252,13 @@ a.tag-chip:hover { border-color: var(--accent-ink); color: var(--accent-ink); te
     .ask-form .btn { align-self: stretch; width: 100%; }
 }
 
-/* comments */
+/* comments: a flat, Bilibili-style section without a card frame. Reader
+   position is preserved manually after list rebuilds, so browser scroll
+   anchoring is disabled here to keep the two mechanisms from stacking. */
+.comments-panel {
+    margin-top: 22px;
+    overflow-anchor: none;
+}
 .comment-topbar { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
 .comment-topbar h3 { margin: 0; }
 .comment-topbar-actions { display: flex; align-items: center; gap: 8px; }
@@ -2269,13 +2266,16 @@ a.tag-chip:hover { border-color: var(--accent-ink); color: var(--accent-ink); te
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 30px;
-    height: 30px;
-    padding: 0;
+    gap: 6px;
+    padding: 5px 12px;
     border: 1px solid var(--border);
     border-radius: 999px;
-    background: var(--panel-2);
+    background: transparent;
     color: var(--muted);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.5;
     cursor: pointer;
 }
 .comment-refresh-btn .ui-icon { width: 15px; height: 15px; }
@@ -2333,85 +2333,22 @@ a.tag-chip:hover { border-color: var(--accent-ink); color: var(--accent-ink); te
 }
 .comment-blocked-note:hover { color: var(--accent-ink); border-color: var(--accent-ink); }
 .comment-blocked-note[hidden] { display: none !important; }
-.comment-new-note {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    margin: 0 0 8px;
-    padding: 5px 11px;
-    border: 1px solid var(--accent-border);
-    border-radius: 999px;
-    background: var(--accent-soft);
-    color: var(--accent-ink);
-    font: inherit;
-    font-size: 11.5px;
-    font-weight: 600;
-    cursor: pointer;
-    transition: background 0.15s ease, border-color 0.15s ease, transform 0.13s var(--ease-out);
-}
-.comment-new-note::before {
-    content: '';
-    width: 6px;
-    height: 6px;
-    flex: 0 0 auto;
-    border-radius: 50%;
-    background: var(--accent);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
-}
-.comment-new-note:hover { background: var(--accent-soft-hover); border-color: var(--accent-ink); }
-.comment-new-note:active { transform: scale(0.98); }
-.comment-new-note:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.comment-new-note[hidden] { display: none !important; }
 .comment-composer { position: relative; }
 .comment-form { position: relative; }
-.comment-form textarea { min-height: 64px; margin-bottom: 8px; }
-.comment-dock-head {
-    display: none;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    margin-bottom: 7px;
+/* The composer rests as one compact line. Writing tools and hints appear
+   only while the user is preparing a comment: focus inside the form, a draft,
+   pending images, a drag or a validation error keeps them expanded. */
+.comment-form textarea {
+    min-height: 44px;
+    height: 44px;
+    margin-bottom: 0;
+    resize: none;
 }
-.comment-dock-title {
-    color: var(--text);
-    font-size: 13px;
-    font-weight: 700;
-    line-height: 1.3;
-}
-.comment-dock-refresh {
-    position: relative;
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    padding: 4px 9px;
-    border: 1px solid var(--border);
-    border-radius: 999px;
-    background: transparent;
-    color: var(--muted);
-    font: inherit;
-    font-size: 11.5px;
-    font-weight: 600;
-    line-height: 1.4;
-    cursor: pointer;
-    transition: color 0.13s ease, border-color 0.13s ease, background 0.13s ease;
-}
-.comment-dock-refresh .ui-icon { width: 13px; height: 13px; }
-.comment-dock-refresh:hover { color: var(--accent-ink); border-color: var(--accent-ink); }
-.comment-dock-refresh:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.comment-dock-refresh:disabled { opacity: 0.55; cursor: progress; }
-.comment-dock-refresh.is-busy .ui-icon { animation: spin 0.8s linear infinite; }
-.comment-dock-refresh.has-new {
-    color: var(--accent-ink);
-    border-color: var(--accent);
-    background: color-mix(in srgb, var(--accent) 10%, transparent);
-}
-.comment-dock-refresh.has-new::after {
-    content: '';
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: var(--accent);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
+.comment-form.is-composing textarea {
+    min-height: 68px;
+    height: auto;
+    margin-bottom: 8px;
+    resize: vertical;
 }
 /* Once the inline composer scrolls away, the same form becomes a compact
    bottom dock so commenting and refreshing never require scrolling back up. */
@@ -2431,23 +2368,18 @@ a.tag-chip:hover { border-color: var(--accent-ink); color: var(--accent-ink); te
     box-shadow: 0 18px 50px rgba(0, 0, 0, 0.5), 0 2px 10px rgba(0, 0, 0, 0.28);
     -webkit-overflow-scrolling: touch;
 }
-.comment-form.is-docked .comment-dock-head { display: flex; }
-.comment-form.is-docked textarea {
-    min-height: 44px;
-    height: 44px;
-    margin-bottom: 6px;
-    resize: none;
-}
-.comment-form.is-docked .comment-image-hint { display: none; }
 .comment-form.is-docked .comment-pending { margin-bottom: 7px; }
 .comment-form.is-docked .comment-pending-item { width: 58px; height: 58px; }
 .comment-form.is-docked .comment-tools { gap: 8px; }
 .comment-tools {
-    display: flex;
+    display: none;
     align-items: center;
     gap: 10px;
     flex-wrap: wrap;
 }
+.comment-form.is-composing .comment-tools { display: flex; }
+.comment-tools label { margin-bottom: 0; }
+.comment-tools .comment-add-image .ui-icon { width: 15px; height: 15px; }
 .comment-drop-hint {
     display: none;
     position: absolute;
@@ -2512,11 +2444,14 @@ a.tag-chip:hover { border-color: var(--accent-ink); color: var(--accent-ink); te
 .comment-pending-remove:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .comment-image-count { font-size: 12px; font-variant-numeric: tabular-nums; }
 .comment-image-hint {
+    display: none;
     margin: 7px 0 0;
     color: var(--muted);
     font-size: 11.5px;
     line-height: 1.55;
 }
+.comment-form.is-composing .comment-image-hint { display: block; }
+.comment-form.is-docked .comment-image-hint { display: none; }
 .comment-image-error {
     margin: 7px 0 0;
     color: var(--red);
@@ -4126,7 +4061,6 @@ body.cover-crop-open { overflow: hidden; }
 }
 
 /* ------------------------------------------------ home card quick actions */
-footer.site-footer a { white-space: nowrap; }
 .video-card { position: relative; }
 .card-actions {
     position: absolute;

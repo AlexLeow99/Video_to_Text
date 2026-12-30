@@ -55,6 +55,9 @@ func fillCommentDisplayNames(list []Comment) {
 			if items[i].Username != "" {
 				items[i].DisplayName = displayNameFrom(names, items[i].Username)
 			}
+			if items[i].ReplyTo != "" {
+				items[i].ReplyToName = displayNameFrom(names, items[i].ReplyTo)
+			}
 			if len(items[i].Replies) > 0 {
 				walk(items[i].Replies)
 			}

@@ -6,7 +6,6 @@
     var commentComposer = document.getElementById('commentComposer');
     var commentList = document.getElementById('commentList');
     var commentTitle = document.getElementById('commentTitle');
-    var commentDockTitle = document.getElementById('commentDockTitle');
     var commentLoginHint = document.getElementById('commentLoginHint');
     if (!section || !commentList) return;
 
@@ -23,18 +22,19 @@
     var commentSettingsOpen = false;
     var COMMENTS_POLL_MS = 180000;
     var commentPollTimer = 0;
+    var commentSilentTimer = 0;
     var commentRefreshSeq = 0;
     var commentsSignature = '';
     var refreshBtn = document.getElementById('commentRefreshBtn');
-    var commentDockRefreshBtn = document.getElementById('commentDockRefreshBtn');
-    var commentNewNote = document.getElementById('commentNewNote');
     var commentsEtag = section.dataset.commentEtag || '';
-    var commentHintSeq = 0;
     var focusBeforeAction = '';
     var commentRefreshBusy = false;
     var commentDockActive = false;
     var commentDockScheduled = false;
     var commentDockLastKey = '';
+    var pendingImages = [];
+    var composerStateTimer = 0;
+    var commentRefreshKeepOpen = false;
 
     function el(tag, className, text) {
         var node = document.createElement(tag);
@@ -63,15 +63,6 @@
         window.setTimeout(function () { toast.classList.add('hide'); }, 3000);
         window.setTimeout(function () { if (toast.parentNode) toast.parentNode.removeChild(toast); }, 4200);
     }
-    function showNewCommentHint() {
-        commentHintSeq++;
-        if (commentNewNote) commentNewNote.hidden = false;
-        if (commentDockRefreshBtn) commentDockRefreshBtn.classList.add('has-new');
-    }
-    function hideNewCommentHint() {
-        if (commentNewNote) commentNewNote.hidden = true;
-        if (commentDockRefreshBtn) commentDockRefreshBtn.classList.remove('has-new');
-    }
     function focusMainComment() {
         var textarea = document.getElementById('commentText');
         if (textarea) textarea.focus({ preventScroll: true });
@@ -85,7 +76,36 @@
         if (kind === 'main') focusMainComment();
         else if (kind === 'reply') focusOpenReplyDraft();
         else if (kind === 'refresh' && refreshBtn) refreshBtn.focus({ preventScroll: true });
-        else if (kind === 'dock-refresh' && commentDockRefreshBtn) commentDockRefreshBtn.focus({ preventScroll: true });
+    }
+    // Tools, hints and the taller writing area appear only while the user is
+    // preparing a comment. Focus inside the form, a non-empty draft, pending
+    // images, a file drag, a visible validation error or an in-flight manual
+    // refresh keeps the composer expanded; otherwise it is one compact line.
+    function composerShouldExpand() {
+        if (!commentForm || commentForm.hidden) return false;
+        if (commentRefreshKeepOpen) return true;
+        if (commentForm.classList.contains('is-dragging')) return true;
+        if (document.activeElement && commentForm.contains(document.activeElement)) return true;
+        var input = document.getElementById('commentText');
+        if (input && input.value.trim() !== '') return true;
+        if (pendingImages.length > 0) return true;
+        var errorEl = document.getElementById('commentImageError');
+        if (errorEl && !errorEl.hidden) return true;
+        return false;
+    }
+    function syncComposerState() {
+        if (!commentForm) return;
+        var expand = composerShouldExpand();
+        if (commentForm.classList.contains('is-composing') === expand) return;
+        commentForm.classList.toggle('is-composing', expand);
+        scheduleCommentDockUpdate();
+    }
+    function scheduleComposerState() {
+        if (composerStateTimer) window.clearTimeout(composerStateTimer);
+        composerStateTimer = window.setTimeout(function () {
+            composerStateTimer = 0;
+            syncComposerState();
+        }, 0);
     }
 
     /* ---------------- comment data ---------------- */
@@ -107,7 +127,6 @@
     function updateCommentCount(delta) {
         commentCount = Math.max(0, commentCount + delta);
         if (commentTitle) commentTitle.textContent = TF('comments.title_count', { count: commentCount });
-        if (commentDockTitle) commentDockTitle.textContent = TF('comments.title_count', { count: commentCount });
     }
 
     /* ---------------- blocked words setting ---------------- */
@@ -498,7 +517,7 @@
         if (c.pinned) head.appendChild(el('span', 'comment-pin-badge', T('comments.pinned')));
         head.appendChild(el('span', 'muted', c.created_at || ''));
         main.appendChild(head);
-        if (c.reply_to) main.appendChild(el('p', 'comment-reply-to', TF('comments.reply_to', { name: c.reply_to })));
+        if (c.reply_to) main.appendChild(el('p', 'comment-reply-to', TF('comments.reply_to', { name: c.reply_to_name || c.reply_to })));
         if (c.content) main.appendChild(el('p', 'comment-content', c.content));
         var imagesEl = buildCommentImages(c);
         if (imagesEl) main.appendChild(imagesEl);
@@ -594,10 +613,48 @@
         }
     }
 
+    /* The list is rebuilt in place when comments change. Remember the comments
+       that are visible in the viewport and restore their position afterwards:
+       new comments still land at the top of the list (or inside their thread)
+       silently, but whatever the reader is looking at does not move. */
+    function captureCommentScrollAnchor() {
+        var anchors = [];
+        // While the writer is focused in the inline composer, the composer is
+        // the anchor: it sits above the list and this rebuild never moves it.
+        // Compensating for comments below would push the box they are typing
+        // in up the page. A docked composer is fixed and does not need this.
+        if (commentForm && !commentForm.hidden && !commentForm.classList.contains('is-docked')
+                && document.activeElement && commentForm.contains(document.activeElement)) {
+            return anchors;
+        }
+        var viewport = window.innerHeight || document.documentElement.clientHeight || 0;
+        var nodes = commentList.querySelectorAll('.comment');
+        for (var i = 0; i < nodes.length; i++) {
+            var node = nodes[i];
+            if (!node.id || node.id.indexOf('comment-') !== 0) continue;
+            var rect = node.getBoundingClientRect();
+            if (rect.width <= 0 || rect.height <= 0) continue;
+            if (rect.bottom <= 0 || rect.top >= viewport) continue;
+            anchors.push({ id: node.id.slice(8), top: rect.top });
+            if (anchors.length >= 8) break;
+        }
+        return anchors;
+    }
+    function restoreCommentScrollAnchor(anchors) {
+        if (!anchors || !anchors.length) return;
+        for (var i = 0; i < anchors.length; i++) {
+            var node = document.getElementById('comment-' + anchors[i].id);
+            if (!node) continue;
+            var rect = node.getBoundingClientRect();
+            if (rect.width <= 0 || rect.height <= 0) continue;
+            var delta = rect.top - anchors[i].top;
+            if (Math.abs(delta) > 0.5) window.scrollBy(0, delta);
+            return;
+        }
+    }
     async function refreshComments(options) {
         options = options || {};
         var seq = ++commentRefreshSeq;
-        var hintSeq = commentHintSeq;
         try {
             var headers = { 'Accept': 'application/json' };
             if (commentsEtag) headers['If-None-Match'] = commentsEtag;
@@ -607,7 +664,6 @@
             });
             if (seq !== commentRefreshSeq) return false;
             if (res.status === 304) {
-                if (commentHintSeq === hintSeq) hideNewCommentHint();
                 restoreCommentFocus(options.restoreFocus);
                 return true;
             }
@@ -617,12 +673,12 @@
             if (seq !== commentRefreshSeq) return false;
             if (!Array.isArray(rows)) return false;
             if (nextEtag) commentsEtag = nextEtag;
-            if (commentHintSeq === hintSeq) hideNewCommentHint();
             if (JSON.stringify(rows) === commentsSignature) {
                 restoreCommentFocus(options.restoreFocus);
                 return true;
             }
             var draft = options.preserveDraft ? captureReplyDraft() : null;
+            var anchors = captureCommentScrollAnchor();
             closeReplyForm(false);
             closeCommentMenu(false);
             setComments(rows);
@@ -633,7 +689,8 @@
             restoreReplyDraft(draft);
             if (options.restoreFocus === 'main') focusMainComment();
             else if (options.restoreFocus === 'reply' && !draft) focusOpenReplyDraft();
-            else if (options.restoreFocus === 'refresh' || options.restoreFocus === 'dock-refresh') restoreCommentFocus(options.restoreFocus);
+            else if (options.restoreFocus === 'refresh') restoreCommentFocus(options.restoreFocus);
+            restoreCommentScrollAnchor(anchors);
             scheduleCommentDockUpdate();
             return true;
         } catch (err) {
@@ -662,11 +719,12 @@
         var form = el('form', 'reply-form');
         form.dataset.parent = String(c.parent_id > 0 ? c.parent_id : c.id);
         form.dataset.replyTo = c.parent_id > 0 ? c.username : '';
-        form.appendChild(el('p', 'reply-form-label', TF('comments.reply_to', { name: c.username })));
+        var replyTargetName = c.display_name || c.username;
+        form.appendChild(el('p', 'reply-form-label', TF('comments.reply_to', { name: replyTargetName })));
         var textarea = el('textarea');
         textarea.maxLength = 500;
         textarea.placeholder = T('comments.reply_placeholder');
-        textarea.setAttribute('aria-label', TF('comments.reply_to', { name: c.username }));
+        textarea.setAttribute('aria-label', TF('comments.reply_to', { name: replyTargetName }));
         textarea.required = true;
         form.appendChild(textarea);
         var row = el('div', 'reply-form-actions');
@@ -728,7 +786,7 @@
             });
             var data = await res.json().catch(function () { return {}; });
             if (!res.ok) { alert(data.error || T('comments.pin_failed')); return; }
-            await refreshComments();
+            await refreshComments({ preserveDraft: true });
             showCommentFlash(next ? T('comments.pin_success') : T('comments.unpin_success'));
             var moved = commentEl(id);
             if (moved) moved.scrollIntoView({ block: 'nearest' });
@@ -744,7 +802,7 @@
             var res = await fetch('/api/comments/' + encodeURIComponent(FILENAME) + '/' + id + '/delete', { method: 'POST' });
             var data = await res.json().catch(function () { return {}; });
             if (!res.ok) { alert(data.error || T('comments.delete_failed')); return; }
-            await refreshComments();
+            await refreshComments({ preserveDraft: true });
             showCommentFlash(T('comments.deleted'));
         } catch (err) {
             alert(T('comments.delete_failed'));
@@ -783,7 +841,6 @@
         var pendingHost = document.getElementById('commentPending');
         var imageCountEl = document.getElementById('commentImageCount');
         var imageErrorEl = document.getElementById('commentImageError');
-        var pendingImages = [];
         var dragDepth = 0;
         var MAX_PENDING_IMAGES = Math.max(1, Number(commentForm.getAttribute('data-max-images')) || 9);
         var MAX_IMAGE_BYTES = Math.max(1, Number(commentForm.getAttribute('data-max-bytes')) || 5 * 1024 * 1024);
@@ -811,10 +868,11 @@
             if (!imageErrorEl) {
                 if (message) window.alert(message);
                 return;
-        }
-        imageErrorEl.textContent = message || '';
-        imageErrorEl.hidden = !message;
-        scheduleCommentDockUpdate();
+            }
+            imageErrorEl.textContent = message || '';
+            imageErrorEl.hidden = !message;
+            syncComposerState();
+            scheduleCommentDockUpdate();
         }
         function clearPendingError() { showPendingError(''); }
         function renderPending() {
@@ -823,6 +881,7 @@
                     ? TF('comments.image_count', { current: pendingImages.length, max: MAX_PENDING_IMAGES })
                     : '';
             }
+            syncComposerState();
             if (!pendingHost) return;
             pendingHost.textContent = '';
             pendingHost.hidden = pendingImages.length === 0;
@@ -841,6 +900,11 @@
             });
             scheduleCommentDockUpdate();
         }
+        commentForm.addEventListener('focusin', syncComposerState);
+        commentForm.addEventListener('focusout', scheduleComposerState);
+        var mainCommentInput = document.getElementById('commentText');
+        if (mainCommentInput) mainCommentInput.addEventListener('input', syncComposerState);
+        if (imageInput) imageInput.addEventListener('cancel', scheduleComposerState);
         function clearPendingImages() {
             pendingImages.forEach(function (item) {
                 if (!item.url) return;
@@ -920,6 +984,7 @@
             event.preventDefault();
             dragDepth++;
             commentForm.classList.add('is-dragging');
+            syncComposerState();
         });
         commentForm.addEventListener('dragover', function (event) {
             if (!hasFileDrag(event)) return;
@@ -930,13 +995,17 @@
         commentForm.addEventListener('dragleave', function () {
             if (!commentForm.classList.contains('is-dragging')) return;
             dragDepth = Math.max(0, dragDepth - 1);
-            if (dragDepth === 0) commentForm.classList.remove('is-dragging');
+            if (dragDepth === 0) {
+                commentForm.classList.remove('is-dragging');
+                syncComposerState();
+            }
         });
         commentForm.addEventListener('drop', function (event) {
             if (!hasFileDrag(event)) return;
             event.preventDefault();
             dragDepth = 0;
             commentForm.classList.remove('is-dragging');
+            syncComposerState();
             var files = event.dataTransfer && event.dataTransfer.files
                 ? Array.prototype.slice.call(event.dataTransfer.files)
                 : [];
@@ -979,10 +1048,15 @@
                     showPendingError(data.error || T('comments.post_failed'));
                     return;
                 }
+                // Keep the composer open for the next comment. Disabling the
+                // submit button moved focus to <body>; putting it back in the
+                // empty textarea stops the writing tools from collapsing (and
+                // the list from shifting) while the new comment is fetched.
+                focusMainComment();
                 commentForm.reset();
                 clearPendingImages();
                 clearPendingError();
-                await refreshComments();
+                await refreshComments({ preserveDraft: true });
             } catch (err) {
                 showPendingError(T('comments.network_retry'));
             } finally {
@@ -1024,9 +1098,23 @@
     }
     applyCommentFilters();
 
-    /* Comments refresh about every three minutes, plus an explicit refresh
-       button. Polling pauses while the tab is hidden and catches up on return;
-       unchanged responses leave the DOM (and any open reply draft) untouched. */
+    /* Comments refresh about every three minutes, silently when SSE reports a
+       new comment or reply, and on demand from the composer's refresh button.
+       Every rebuild keeps the reader's current comment in view. Polling pauses
+       while the tab is hidden and catches up on return; unchanged responses
+       leave the DOM (and any open reply draft) untouched. */
+    function scheduleSilentCommentRefresh(delay) {
+        if (document.hidden) return;
+        if (commentSilentTimer) window.clearTimeout(commentSilentTimer);
+        commentSilentTimer = window.setTimeout(function () {
+            commentSilentTimer = 0;
+            if (commentRefreshBusy) {
+                scheduleSilentCommentRefresh(250);
+                return;
+            }
+            refreshComments({ preserveDraft: true });
+        }, typeof delay === 'number' ? delay : 220);
+    }
     function scheduleCommentPoll() {
         if (commentPollTimer) {
             window.clearTimeout(commentPollTimer);
@@ -1035,6 +1123,10 @@
         if (document.hidden) return;
         commentPollTimer = window.setTimeout(async function () {
             commentPollTimer = 0;
+            if (commentRefreshBusy) {
+                scheduleCommentPoll();
+                return;
+            }
             await refreshComments({ preserveDraft: true });
             scheduleCommentPoll();
         }, COMMENTS_POLL_MS);
@@ -1045,11 +1137,15 @@
             return;
         }
         commentRefreshBusy = true;
+        // Keep the writing tools expanded while the button is disabled and
+        // focus briefly falls to <body>, so the manual refresh never collapses
+        // the composer under the reader.
+        commentRefreshKeepOpen = true;
         if (commentPollTimer) {
             window.clearTimeout(commentPollTimer);
             commentPollTimer = 0;
         }
-        var refreshButtons = [refreshBtn, commentDockRefreshBtn];
+        var refreshButtons = [refreshBtn];
         refreshButtons.forEach(function (button) {
             if (!button) return;
             button.disabled = true;
@@ -1065,7 +1161,6 @@
         if (!restoreFocus) {
             var trigger = document.activeElement;
             if (trigger === refreshBtn) restoreFocus = 'refresh';
-            else if (trigger === commentDockRefreshBtn) restoreFocus = 'dock-refresh';
             else if (trigger && trigger.id === 'commentText') restoreFocus = 'main';
         }
         var ok = false;
@@ -1079,13 +1174,14 @@
                 button.removeAttribute('aria-busy');
             });
             commentRefreshBusy = false;
+            commentRefreshKeepOpen = false;
         }
-        if (ok && (restoreFocus === 'refresh' || restoreFocus === 'dock-refresh')) {
+        if (ok && restoreFocus === 'refresh') {
             // The buttons were disabled while the request was in flight, so
             // focus can only be restored once they are enabled again.
-            var focusButton = restoreFocus === 'refresh' ? refreshBtn : commentDockRefreshBtn;
-            if (focusButton) focusButton.focus({ preventScroll: true });
+            refreshBtn.focus({ preventScroll: true });
         }
+        syncComposerState();
         showCommentFlash(ok ? T('comments.refreshed') : T('comments.refresh_failed'), !ok);
         scheduleCommentPoll();
     }
@@ -1172,8 +1268,6 @@
             focusBeforeAction = 'main';
         } else if (active && active === refreshBtn) {
             focusBeforeAction = 'refresh';
-        } else if (active && active === commentDockRefreshBtn) {
-            focusBeforeAction = 'dock-refresh';
         } else if (active && openReplyForm && openReplyForm.contains(active)) {
             focusBeforeAction = 'reply';
         } else {
@@ -1181,15 +1275,13 @@
         }
     }
     if (refreshBtn) refreshBtn.addEventListener('pointerdown', rememberFocusBeforeAction);
-    if (commentDockRefreshBtn) commentDockRefreshBtn.addEventListener('pointerdown', rememberFocusBeforeAction);
-    if (commentNewNote) commentNewNote.addEventListener('pointerdown', rememberFocusBeforeAction);
     if (refreshBtn) refreshBtn.addEventListener('click', refreshCommentsNow);
-    if (commentDockRefreshBtn) commentDockRefreshBtn.addEventListener('click', refreshCommentsNow);
-    if (commentNewNote) commentNewNote.addEventListener('click', refreshCommentsNow);
-    document.addEventListener('realtime:comment-new', function (event) {
-        var message = event.detail || {};
-        if (message.username && CURRENT_USER && String(message.username) === String(CURRENT_USER)) return;
-        showNewCommentHint();
+    document.addEventListener('realtime:comment-new', function () {
+        scheduleSilentCommentRefresh(220);
+    });
+    document.addEventListener('realtime:sync', function (event) {
+        var reason = event.detail && event.detail.reason;
+        if (reason === 'reconnect' || reason === 'restore') scheduleSilentCommentRefresh(220);
     });
     document.addEventListener('visibilitychange', function () {
         if (document.hidden) {
@@ -1197,9 +1289,13 @@
                 window.clearTimeout(commentPollTimer);
                 commentPollTimer = 0;
             }
+            if (commentSilentTimer) {
+                window.clearTimeout(commentSilentTimer);
+                commentSilentTimer = 0;
+            }
             return;
         }
-        refreshComments({ preserveDraft: true });
+        scheduleSilentCommentRefresh(0);
         scheduleCommentPoll();
     });
     scheduleCommentPoll();

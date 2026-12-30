@@ -693,14 +693,11 @@
                 <button class="btn primary small" type="submit">{{T "player.ask_button"}}</button>
             </form>
         </section>
-        <section class="panel comments-panel" id="commentsSection" data-owner="{{.targets.Username}}" data-count="{{.commentCount}}" data-comment-etag="{{.commentEtag}}">
+        <section class="comments-panel" id="commentsSection" data-owner="{{.targets.Username}}" data-count="{{.commentCount}}" data-comment-etag="{{.commentEtag}}">
             <div class="comment-topbar">
                 <h3 id="commentTitle">{{T "comments.title_count" "count" .commentCount}}</h3>
                 <div class="comment-topbar-actions">
-                    <button class="comment-refresh-btn" id="commentRefreshBtn" type="button" aria-label="{{T "comments.refresh"}}" title="{{T "comments.refresh"}}">
-                        <svg class="ui-icon" aria-hidden="true"><use href="#i-refresh"></use></svg>
-                    </button>
-                <button class="comment-settings-btn" id="commentSettingsBtn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="commentSettings">
+                    <button class="comment-settings-btn" id="commentSettingsBtn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="commentSettings">
                     <svg class="ui-icon" aria-hidden="true"><use href="#i-settings"></use></svg>
                     <span>{{T "comments.settings"}}</span>
                 </button>
@@ -724,25 +721,24 @@
                 </div>
                 </div>
             </div>
-            <button class="comment-new-note" id="commentNewNote" type="button" aria-live="polite" hidden>{{T "comments.new_available"}}</button>
             <button class="comment-blocked-note" id="commentBlockedNote" type="button" hidden></button>
             <p class="muted comment-login-hint" id="commentLoginHint"{{if .user}} hidden{{end}}>{{T "comments.login_hint"}} <button class="link" type="button" data-login-open data-login-focus="commentText">{{T "nav.login"}}</button></p>
             <div class="comment-composer" id="commentComposer">
             <form class="comment-form" id="commentForm" data-max-images="{{.commentImageLimit}}" data-max-bytes="{{.commentImageBytes}}" data-max-pixels="{{.commentImagePixels}}"{{if not .user}} hidden{{end}}>
-                <div class="comment-dock-head" id="commentDockHead">
-                    <span class="comment-dock-title" id="commentDockTitle">{{T "comments.title_count" "count" .commentCount}}</span>
-                    <button class="comment-dock-refresh" id="commentDockRefreshBtn" type="button" aria-label="{{T "comments.refresh"}}" title="{{T "comments.refresh"}}">
-                        <svg class="ui-icon" aria-hidden="true"><use href="#i-refresh"></use></svg>
-                        <span>{{T "comments.refresh_short"}}</span>
-                    </button>
-                </div>
-                <textarea id="commentText" maxlength="500" placeholder="{{T "comments.placeholder"}}"></textarea>
+                <textarea id="commentText" rows="1" maxlength="500" placeholder="{{T "comments.placeholder"}}"></textarea>
                 <div class="comment-drop-hint" id="commentDropHint" aria-hidden="true">{{T "comments.image_drop"}}</div>
                 <div class="comment-pending" id="commentPending" aria-live="polite" hidden></div>
                 <div class="comment-tools">
-                    <label class="btn ghost small" for="commentImage">{{T "comments.add_image"}}</label>
+                    <label class="btn ghost small comment-add-image" for="commentImage">
+                        <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="8.5" cy="10" r="1.4" fill="currentColor"/><path d="M5 17l4.6-4.2 3.1 2.8 2.2-2 4.1 3.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                        <span>{{T "comments.add_image"}}</span>
+                    </label>
                     <input type="file" id="commentImage" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden>
                     <span class="muted comment-image-count" id="commentImageCount"></span>
+                    <button class="comment-refresh-btn" id="commentRefreshBtn" type="button" aria-label="{{T "comments.refresh"}}" title="{{T "comments.refresh"}}">
+                        <svg class="ui-icon" aria-hidden="true"><use href="#i-refresh"></use></svg>
+                        <span>{{T "comments.refresh_short"}}</span>
+                    </button>
                     <button class="btn primary small" type="submit" style="margin-left:auto;">{{T "comments.post"}}</button>
                 </div>
                 <p class="comment-image-hint">{{T "comments.image_hint"}}</p>
@@ -1809,7 +1805,7 @@
             {{if .Pinned}}<span class="comment-pin-badge">{{T "comments.pinned"}}</span>{{end}}
             <span class="muted">{{.CreatedAt}}</span>
         </div>
-        {{if .ReplyTo}}<p class="comment-reply-to">{{T "comments.reply_to" "name" .ReplyTo}}</p>{{end}}
+        {{if .ReplyTo}}<p class="comment-reply-to">{{T "comments.reply_to" "name" (or .ReplyToName .ReplyTo)}}</p>{{end}}
         {{if .Content}}<p class="comment-content">{{.Content}}</p>{{end}}
         {{if .Images}}
         <div class="comment-images" data-count="{{len .Images}}">

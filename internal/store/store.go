@@ -85,6 +85,7 @@ type Comment struct {
 	CreatedAt    string         `json:"created_at"`
 	ParentID     int64          `json:"parent_id"`
 	ReplyTo      string         `json:"reply_to"`
+	ReplyToName  string         `json:"reply_to_name,omitempty"`
 	Pinned       bool           `json:"pinned"`
 	Likes        int            `json:"likes"`
 	Dislikes     int            `json:"dislikes"`
@@ -758,6 +759,7 @@ func InsertComment(c *Comment) error {
 	c.ID, _ = result.LastInsertId()
 	c.Images = images
 	c.DisplayName = DisplayNameForUsername(c.Username)
+	c.ReplyToName = DisplayNameForUsername(c.ReplyTo)
 	return nil
 }
 

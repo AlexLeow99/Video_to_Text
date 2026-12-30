@@ -135,7 +135,7 @@ func (s *server) handleComments(w http.ResponseWriter, r *http.Request) {
 		"id": comment.ID, "filename": filename, "username": user,
 		"display_name": comment.DisplayName,
 		"content":      content, "image": imageRel, "images": images, "created_at": comment.CreatedAt,
-		"parent_id": parentID, "reply_to": replyTo, "pinned": false,
+		"parent_id": parentID, "reply_to": replyTo, "reply_to_name": comment.ReplyToName, "pinned": false,
 		"likes": 0, "dislikes": 0, "user_reaction": 0,
 		"can_pin": parentID == 0 && user == record.Username, "can_delete": true,
 		"replies": []store.Comment{},

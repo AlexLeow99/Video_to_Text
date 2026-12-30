@@ -3,11 +3,13 @@ package web
 import (
 	"log"
 	"net/http"
+	"slices"
 	"strings"
 
 	"summavox/internal/ai"
 	"summavox/internal/config"
 	"summavox/internal/store"
+	"summavox/internal/tags"
 )
 
 const siteName = "MikuFans"
@@ -69,6 +71,7 @@ func (s *server) handlePlayer(w http.ResponseWriter, r *http.Request) {
 	favoriteCount, _ := store.FavoriteCount(filename)
 	favoriteFolders := []store.FavoriteFolder{}
 	favoriteFolderID := int64(0)
+	favoriteFolderIDs := []int64{}
 	if viewer != "" {
 		if value, err := store.IsFavorite(filename, viewer); err == nil {
 			favorited = value
@@ -84,15 +87,22 @@ func (s *server) handlePlayer(w http.ResponseWriter, r *http.Request) {
 			if value, err := store.FavoriteFolderIDFor(filename, viewer); err == nil {
 				favoriteFolderID = value
 			}
+			if ids, err := store.FavoriteFolderIDsFor(filename, viewer); err == nil {
+				favoriteFolderIDs = ids
+			} else {
+				log.Printf("load favorite folder memberships %s: %v", filename, err)
+			}
 		}
 	}
 	applyFavoriteCounts(related)
 	subtitle := readSubtitle(filename)
 	hasTranscript := ai.HasTranscript(subtitle)
-	// A user-written description is always shown. Legacy/AI summaries still
-	// require a usable transcript, matching the earlier grounding rule, and the
-	// AI summary feature must be enabled for this video.
-	showSummary := record.FeatureAISummary && strings.TrimSpace(record.Summarize) != "" && (hasTranscript || record.SummaryCustom)
+	// Subtitles are the master visibility switch: when they are off the
+	// description is hidden even if a dormant AI summary flag is stored. Once
+	// subtitles are on, the AI summary flag still has to be enabled, and AI
+	// summaries still require a usable transcript (owner-written descriptions
+	// stay grounded-free).
+	showSummary := record.FeatureSubtitles && record.FeatureAISummary && strings.TrimSpace(record.Summarize) != "" && (hasTranscript || record.SummaryCustom)
 	qualities, initialQuality := videoQualityOptions(r, filename)
 	renderPage(w, r, "player", record.Title+" - "+siteName, data{
 		"filename":            filename,
@@ -109,6 +119,7 @@ func (s *server) handlePlayer(w http.ResponseWriter, r *http.Request) {
 		"favoriteFolders":     favoriteFolders,
 		"favoriteFoldersData": favoriteFolderListJSON(r, favoriteFolders),
 		"favoriteFolderID":    favoriteFolderID,
+		"favoriteFolderIDs":   favoriteFolderIDs,
 		"hasTranscript":       hasTranscript,
 		"showSummary":         showSummary,
 		"commentImageLimit":   config.MaxCommentImages,
@@ -169,45 +180,66 @@ type videoInfoSave struct {
 	hasTranscript bool
 }
 
-// saveVideoInfoForm applies the shared editor fields. Feature switches are
-// applied first; fields belonging to a disabled feature are left untouched so
-// their content comes back when the feature is re-enabled.
+// saveVideoInfoForm applies the shared editor fields. The edit form posts only
+// the subtitles switch; legacy forms may still post the AI switches. Posted
+// switches are overlaid on the stored flags, so AI flags stay true as dormant
+// preferences while subtitles is off and are never normalized back on.
+//
+// Subtitles gate the subtitle text only. Description and tags are always
+// editable and saved: changing non-empty description/tags enables the matching
+// AI flag so the new content becomes visible once subtitles is on (and AI
+// generation buttons become available). Clearing content keeps the stored
+// flag. Flags are persisted once after the content edits are resolved.
 func saveVideoInfoForm(r *http.Request, filename string) videoInfoSave {
 	record, _ := store.UploadByFilename(filename)
 	result := videoInfoSave{record: record, subtitle: readSubtitle(filename)}
 	if record == nil {
 		return result
 	}
-	effective := featuresOf(record)
-	if features, present := readVideoFeatures(r); present {
-		store.UpdateFeatureFlags(filename, features.Subtitles, features.AISummary, features.AITags, features.AIAsk)
-		effective = features
-	}
 	hadTranscript := ai.HasTranscript(result.subtitle)
+	features := applyEditVideoFeatures(r, featuresOf(record))
 	if title := strings.TrimSpace(r.FormValue("title")); title != "" {
 		store.UpdateTitle(filename, title)
 	}
-	if effective.Subtitles {
+	if features.Subtitles {
 		if values, present := r.PostForm["subtitle"]; present {
 			result.subtitle = values[0]
 			writeSubtitle(filename, result.subtitle)
 		}
 	}
 	result.hasTranscript = ai.HasTranscript(result.subtitle)
-	if effective.AITags {
-		if values, present := r.PostForm["tags"]; present {
-			store.UpdateTags(filename, values)
-		}
+
+	// Description: always process the posted field (legacy guesses are still
+	// cleared by resolveSummaryUpdate when captions are added). Enabling the
+	// AI summary flag is limited to real content changes with a non-empty
+	// result, so saving an unchanged or cleared description leaves it alone.
+	oldSummary := normalizeDescription(record.Summarize)
+	oldCustom := record.SummaryCustom
+	lang := r.FormValue("summaryLanguage")
+	if lang == "" {
+		lang = record.SummaryLang
 	}
-	if effective.AISummary {
-		lang := r.FormValue("summaryLanguage")
-		if lang == "" {
-			lang = record.SummaryLang
-		}
-		summary, custom := resolveSummaryUpdate(record, hadTranscript, result.hasTranscript,
-			r.PostForm.Get("summarize"), hasPostValue(r, "summarize"))
+	summary, custom := resolveSummaryUpdate(record, hadTranscript, result.hasTranscript,
+		r.PostForm.Get("summarize"), hasPostValue(r, "summarize"))
+	descriptionChanged := summary != oldSummary || custom != oldCustom
+	if descriptionChanged && strings.TrimSpace(summary) != "" {
+		features.AISummary = true
+	}
+	if hasPostValue(r, "summarize") || descriptionChanged {
 		store.UpdateSummaryWithSource(filename, summary, lang, custom)
 	}
+
+	// Tags: always process the posted field. A non-empty edit enables AI tags;
+	// clearing the list keeps whatever flag was stored (nothing is shown).
+	if values, present := r.PostForm["tags"]; present {
+		normalized := tags.NormalizeList(values)
+		if len(normalized) > 0 && !slices.Equal(normalized, record.Tags) {
+			features.AITags = true
+		}
+		store.UpdateTags(filename, normalized)
+	}
+
+	store.UpdateFeatureFlags(filename, features.Subtitles, features.AISummary, features.AITags, features.AIAsk)
 	updated, _ := store.UploadByFilename(filename)
 	result.record = updated
 	return result
@@ -292,8 +324,12 @@ func (s *server) handleResummarize(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if !record.FeatureAISummary {
-		renderVideoInfoPage(w, r, record, subtitle, [][2]string{{"error", T(r, "flash.ai_summary_disabled")}})
+	// Regenerating a description depends on subtitles being enabled, not on
+	// the AI summary flag: a subtitles-on video can generate a description even
+	// when its AI summary flag is off, and the successful retry turns the flag
+	// on. Dormant AI flags are preserved.
+	if !record.FeatureSubtitles {
+		renderVideoInfoPage(w, r, record, subtitle, [][2]string{{"error", T(r, "flash.subtitles_disabled")}})
 		return
 	}
 	if !saved.hasTranscript {
@@ -309,6 +345,7 @@ func (s *server) handleResummarize(w http.ResponseWriter, r *http.Request) {
 		pending = append(pending, [2]string{"error", T(r, "flash.ai_error", "error", err.Error())})
 	} else {
 		store.UpdateSummary(filename, summary, lang)
+		store.UpdateFeatureFlags(filename, record.FeatureSubtitles, true, record.FeatureAITags, record.FeatureAIAsk)
 		// A successful manual retry supersedes the automatic-pass warning that
 		// the edit page shows from uploads.error.
 		store.ClearUploadError(filename)
@@ -336,8 +373,10 @@ func (s *server) handleRegenerateTags(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if !record.FeatureAITags {
-		renderVideoInfoPage(w, r, record, subtitle, [][2]string{{"error", T(r, "flash.ai_tags_disabled")}})
+	// Tag generation likewise depends on subtitles, not the AI tags flag, and
+	// enables AI tags only after a successful regeneration.
+	if !record.FeatureSubtitles {
+		renderVideoInfoPage(w, r, record, subtitle, [][2]string{{"error", T(r, "flash.subtitles_disabled")}})
 		return
 	}
 	if !saved.hasTranscript {
@@ -353,6 +392,7 @@ func (s *server) handleRegenerateTags(w http.ResponseWriter, r *http.Request) {
 		pending = append(pending, [2]string{"error", T(r, "flash.ai_error", "error", err.Error())})
 	} else {
 		store.UpdateTags(filename, generated)
+		store.UpdateFeatureFlags(filename, record.FeatureSubtitles, record.FeatureAISummary, true, record.FeatureAIAsk)
 		store.ClearUploadError(filename)
 		pending = append(pending, [2]string{"message", T(r, "flash.tags_regenerated")})
 	}
@@ -362,8 +402,11 @@ func (s *server) handleRegenerateTags(w http.ResponseWriter, r *http.Request) {
 
 // handleGenerateSubtitle is the manual "AI generate subtitles" action. It is
 // the only way subtitles are produced when automatic processing was off at
-// upload time. After generating, it fills still-empty summary/tags only for
-// the AI features enabled on the video; existing summaries and tags are kept.
+// upload time, and it requires the subtitles feature to be on. After
+// generating, it fills still-empty description/tags only for AI flags that are
+// already stored on the video (for example upload-time choices kept dormant
+// while subtitles was off, or flags enabled by editing that content); merely
+// generating subtitles never enables an AI flag. Existing content is kept.
 func (s *server) handleGenerateSubtitle(w http.ResponseWriter, r *http.Request) {
 	user, ok := requireLogin(w, r)
 	if !ok {

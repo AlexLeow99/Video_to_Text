@@ -37,13 +37,42 @@ func favoriteFolderIDFromRequest(r *http.Request) (int64, bool) {
 	return id, true
 }
 
-func favoriteFoldersPayload(r *http.Request, user string) ([]store.FavoriteFolder, []map[string]any, int64, error) {
+// favoriteFoldersState is the folder payload shared by the folder list and
+// mutation responses. Assignments and folderAssignments let clients resync
+// memberships after a folder delete moves favorites to the default folder.
+type favoriteFoldersState struct {
+	folders           []store.FavoriteFolder
+	payload           []map[string]any
+	defaultID         int64
+	assignments       map[string]int64
+	folderAssignments map[string][]int64
+}
+
+func favoriteFoldersPayload(r *http.Request, user string) (favoriteFoldersState, error) {
 	folders, err := store.ListFavoriteFolders(user)
 	if err != nil {
-		return nil, nil, 0, err
+		return favoriteFoldersState{}, err
 	}
-	defaultID := favoriteFoldersDefaultID(folders)
-	return folders, favoriteFolderListJSON(r, folders), defaultID, nil
+	assignments, folderAssignments, err := favoriteAssignmentsPayloads(user)
+	if err != nil {
+		return favoriteFoldersState{}, err
+	}
+	return favoriteFoldersState{
+		folders:           folders,
+		payload:           favoriteFolderListJSON(r, folders),
+		defaultID:         favoriteFoldersDefaultID(folders),
+		assignments:       assignments,
+		folderAssignments: folderAssignments,
+	}, nil
+}
+
+func favoriteFoldersResponse(state favoriteFoldersState) map[string]any {
+	return map[string]any{
+		"folders":            state.payload,
+		"default_id":         state.defaultID,
+		"assignments":        state.assignments,
+		"folder_assignments": state.folderAssignments,
+	}
 }
 
 // handleFavoriteFoldersList returns the user's folders (default first, then
@@ -54,12 +83,12 @@ func (s *server) handleFavoriteFoldersList(w http.ResponseWriter, r *http.Reques
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": T(r, "flash.please_login")})
 		return
 	}
-	_, payload, defaultID, err := favoriteFoldersPayload(r, user)
+	state, err := favoriteFoldersPayload(r, user)
 	if err != nil {
 		writeFavoriteFolderError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"folders": payload, "default_id": defaultID})
+	writeJSON(w, http.StatusOK, favoriteFoldersResponse(state))
 }
 
 // handleFavoriteFolderReorder persists the user's custom folder order. The
@@ -81,12 +110,12 @@ func (s *server) handleFavoriteFolderReorder(w http.ResponseWriter, r *http.Requ
 		writeFavoriteFolderError(w, r, err)
 		return
 	}
-	_, payload, defaultID, err := favoriteFoldersPayload(r, user)
+	state, err := favoriteFoldersPayload(r, user)
 	if err != nil {
 		writeFavoriteFolderError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"folders": payload, "default_id": defaultID})
+	writeJSON(w, http.StatusOK, favoriteFoldersResponse(state))
 }
 
 // handleFavoriteFolderCreate creates a custom folder.
@@ -107,16 +136,14 @@ func (s *server) handleFavoriteFolderCreate(w http.ResponseWriter, r *http.Reque
 		writeFavoriteFolderError(w, r, err)
 		return
 	}
-	_, payload, defaultID, err := favoriteFoldersPayload(r, user)
+	state, err := favoriteFoldersPayload(r, user)
 	if err != nil {
 		writeFavoriteFolderError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"folder":     favoriteFolderJSON(r, created),
-		"folders":    payload,
-		"default_id": defaultID,
-	})
+	response := favoriteFoldersResponse(state)
+	response["folder"] = favoriteFolderJSON(r, created)
+	writeJSON(w, http.StatusOK, response)
 }
 
 // handleFavoriteFolderRename renames a custom folder; the default folder cannot
@@ -142,16 +169,17 @@ func (s *server) handleFavoriteFolderRename(w http.ResponseWriter, r *http.Reque
 		writeFavoriteFolderError(w, r, err)
 		return
 	}
-	_, payload, defaultID, err := favoriteFoldersPayload(r, user)
+	state, err := favoriteFoldersPayload(r, user)
 	if err != nil {
 		writeFavoriteFolderError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"folders": payload, "default_id": defaultID})
+	writeJSON(w, http.StatusOK, favoriteFoldersResponse(state))
 }
 
-// handleFavoriteFolderDelete removes a custom folder, moving its favorites to
-// the user's default folder.
+// handleFavoriteFolderDelete removes a custom folder, moving its memberships to
+// the user's default folder while preserving memberships in other folders.
+// Assignments are computed after the move so clients can resync immediately.
 func (s *server) handleFavoriteFolderDelete(w http.ResponseWriter, r *http.Request) {
 	user := sessionUser(r)
 	if user == "" {
@@ -171,10 +199,10 @@ func (s *server) handleFavoriteFolderDelete(w http.ResponseWriter, r *http.Reque
 		writeFavoriteFolderError(w, r, err)
 		return
 	}
-	_, payload, defaultID, err := favoriteFoldersPayload(r, user)
+	state, err := favoriteFoldersPayload(r, user)
 	if err != nil {
 		writeFavoriteFolderError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"folders": payload, "default_id": defaultID})
+	writeJSON(w, http.StatusOK, favoriteFoldersResponse(state))
 }

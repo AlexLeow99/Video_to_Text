@@ -118,26 +118,44 @@ func TestFavoritesPageFoldersCountsAndAssignments(t *testing.T) {
 		t.Error("folder tabs should show custom names and the default badge")
 	}
 
-	// Every card has a move selector with all three folders, and exactly the
-	// card's current folder is selected.
-	if got := strings.Count(page, `data-favorite-move="`); got != 4 {
-		t.Errorf("move selectors = %d, want 4", got)
+	// Every card has a multi-folder trigger button. The card exposes its full
+	// membership set (single-folder here) and the trigger shows the primary
+	// folder, so the trigger text distinguishes the cards.
+	if got := strings.Count(page, `data-favorite-folder-trigger="`); got != 4 {
+		t.Errorf("folder triggers = %d, want 4", got)
 	}
-	if got := strings.Count(page, "</option>"); got != 12 {
-		t.Errorf("folder options = %d, want 12 (4 cards x 3 folders)", got)
+	if got := strings.Count(page, `data-favorite-folder-trigger-text>`); got != 4 {
+		t.Errorf("folder trigger labels = %d, want 4", got)
 	}
 	for _, tc := range []struct {
-		option string
-		want   int
+		filename    string
+		folderID    int64
+		triggerText string
 	}{
-		{`<option value="` + strconv.FormatInt(aliceDefault, 10) + `" selected>Default favorites</option>`, 1},
-		{`<option value="` + strconv.FormatInt(study.ID, 10) + `" selected>Study</option>`, 2},
-		{`<option value="` + strconv.FormatInt(music.ID, 10) + `" selected>Music</option>`, 1},
-		{`<option value="` + strconv.FormatInt(aliceDefault, 10) + `">Default favorites</option>`, 3},
+		{"alpha", study.ID, "Study"},
+		{"beta", music.ID, "Music"},
+		{"gamma", aliceDefault, "Default favorites"},
+		{"draft", study.ID, "Study"},
 	} {
-		if got := strings.Count(page, tc.option); got != tc.want {
-			t.Errorf("option %q occurs %d times, want %d", tc.option, got, tc.want)
+		card := favoriteCardTagForTest(t, page, tc.filename)
+		wantFolder := strconv.FormatInt(tc.folderID, 10)
+		if got := tagAttrForTest(t, card, "data-favorite-folder"); got != wantFolder {
+			t.Errorf("card %s primary folder = %q, want %s", tc.filename, got, wantFolder)
 		}
+		if got := favoriteCardFoldersFromPage(t, page, tc.filename); !reflect.DeepEqual(got, []string{wantFolder}) {
+			t.Errorf("card %s membership set = %v, want [%s]", tc.filename, got, wantFolder)
+		}
+		if got := favoriteCardTriggerTextForTest(t, page, tc.filename); got != tc.triggerText {
+			t.Errorf("card %s trigger text = %q, want %q", tc.filename, got, tc.triggerText)
+		}
+		trigger := favoriteCardTriggerTagForTest(t, page, tc.filename)
+		if tagAttrForTest(t, trigger, "aria-haspopup") != "menu" || tagAttrForTest(t, trigger, "aria-expanded") != "false" ||
+			tagAttrForTest(t, trigger, "data-favorite-folder-trigger-title") == "" {
+			t.Errorf("card %s trigger attributes are wrong: %q", tc.filename, trigger)
+		}
+	}
+	if strings.Contains(page, `data-favorite-move="`) || strings.Contains(page, "</option>") {
+		t.Error("favorites page should no longer render the legacy single-folder select")
 	}
 
 	// Cross-folder total counts are distinct users, not folder rows.
@@ -318,14 +336,26 @@ func TestFavoritesPageFoldersCountsAndAssignments(t *testing.T) {
 	if strings.Contains(page, `data-folder-tab="`+strconv.FormatInt(study.ID, 10)+`"`) || strings.Contains(page, ">Study<") {
 		t.Error("deleted Study folder is still rendered")
 	}
-	if !strings.Contains(page, `<option value="`+strconv.FormatInt(aliceDefault, 10)+`" selected>Default favorites</option>`) {
-		t.Error("cards moved to the default folder should select it")
+	for _, filename := range []string{"alpha", "draft", "gamma"} {
+		if got := favoriteCardTriggerTextForTest(t, page, filename); got != "Default favorites" {
+			t.Errorf("card %s trigger text after folder delete = %q, want Default favorites", filename, got)
+		}
+		if got := favoriteCardFoldersFromPage(t, page, filename); !reflect.DeepEqual(got, []string{strconv.FormatInt(aliceDefault, 10)}) {
+			t.Errorf("card %s membership set after folder delete = %v, want [%d]", filename, got, aliceDefault)
+		}
 	}
-	if got := strings.Count(page, `<option value="`+strconv.FormatInt(aliceDefault, 10)+`" selected>Default favorites</option>`); got != 3 {
-		t.Errorf("default selected options after folder delete = %d, want 3", got)
+	if got := favoriteCardTriggerTextForTest(t, page, "beta"); got != "Music" {
+		t.Errorf("beta trigger text after folder delete = %q, want Music", got)
 	}
-	if strings.Contains(page, `value="`+strconv.FormatInt(study.ID, 10)+`"`) {
-		t.Error("deleted folder id still appears in selectors")
+	if got := favoriteCardFoldersFromPage(t, page, "beta"); !reflect.DeepEqual(got, []string{strconv.FormatInt(music.ID, 10)}) {
+		t.Errorf("beta membership set after folder delete = %v, want [%d]", got, music.ID)
+	}
+	deletedID := strconv.FormatInt(study.ID, 10)
+	for _, card := range []string{"alpha", "draft", "gamma", "beta"} {
+		got := strings.Join(favoriteCardFoldersFromPage(t, page, card), ",")
+		if strings.Contains(","+got+",", ","+deletedID+",") {
+			t.Errorf("card %s still references deleted folder %d: %q", card, study.ID, got)
+		}
 	}
 	if got := strings.Count(page, `data-folder-row="`); got != 2 {
 		t.Errorf("manage rows after folder delete = %d, want 2", got)
@@ -409,7 +439,7 @@ func TestFavoritesPageFoldersCountsAndAssignments(t *testing.T) {
 	if got := favoriteFolderCountValueForTest(t, davePage, "all"); got != 0 {
 		t.Errorf("dave all tab count = %d, want 0", got)
 	}
-	if strings.Contains(davePage, `data-favorite-move="`) || strings.Contains(davePage, `data-favorite-count-text="`) {
+	if strings.Contains(davePage, `data-favorite-folder-trigger="`) || strings.Contains(davePage, `data-favorite-count-text="`) {
 		t.Error("empty favorites page must not render card controls")
 	}
 	if got := strings.Count(davePage, `data-folder-row="`); got != 1 {
@@ -442,10 +472,14 @@ func TestFavoritesPageFoldersCountsAndAssignments(t *testing.T) {
 	for _, want := range []string{
 		"我的收藏", "收藏的视频", "4 个", "默认收藏夹", `<span class="folder-default-badge">默认</span>`,
 		`<span data-favorite-count-text="alpha">2 人收藏</span>`,
-		`<option value="` + strconv.FormatInt(aliceDefault, 10) + `" selected>默认收藏夹</option>`,
 	} {
 		if !strings.Contains(zhPage, want) {
 			t.Errorf("zh favorites page missing %q", want)
+		}
+	}
+	for _, filename := range []string{"alpha", "draft", "gamma"} {
+		if got := favoriteCardTriggerTextForTest(t, zhPage, filename); got != "默认收藏夹" {
+			t.Errorf("zh card %s trigger text = %q, want 默认收藏夹", filename, got)
 		}
 	}
 	wantZhFolders := []favoriteFolderJSONTest{

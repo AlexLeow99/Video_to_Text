@@ -65,6 +65,18 @@ func featureForm(features videoFeatures, extra url.Values) url.Values {
 	return values
 }
 
+// editForm mirrors the current video info editor: it posts only the subtitles
+// switch. The three AI flags are deliberately not part of the form and must be
+// preserved by the save path (dormant while subtitles is off).
+func editForm(subtitles bool, extra url.Values) url.Values {
+	values := url.Values{}
+	for key, list := range extra {
+		values[key] = append([]string(nil), list...)
+	}
+	values["featureSubtitles"] = formFlag(subtitles)
+	return values
+}
+
 func formHeaders() map[string]string {
 	return map[string]string{"Content-Type": "application/x-www-form-urlencoded"}
 }
@@ -101,6 +113,16 @@ func stubAskVideo(t *testing.T, fn func(vttText, question string) (string, error
 	old := askVideo
 	askVideo = fn
 	t.Cleanup(func() { askVideo = old })
+}
+
+type askCall struct{ vttText, question string }
+
+// askAbout POSTs a question to the AI Q&A API and decodes its JSON response.
+func askAbout(t *testing.T, env *favoritesTestEnv, client *http.Client, filename, payload string) (int, map[string]any) {
+	t.Helper()
+	resp, body := env.request(t, client, http.MethodPost, "/api/ask/"+filename, payload,
+		map[string]string{"Content-Type": "application/json"})
+	return resp.StatusCode, decodeJSONBody(t, body)
 }
 
 func stubLookupYouTube(t *testing.T, fn func(url string) (string, string, error)) {
@@ -260,120 +282,408 @@ func TestReadVideoFeaturesNormalizationAndPresence(t *testing.T) {
 	}
 }
 
-func TestSaveVideoInfoFormFeatureGating(t *testing.T) {
-	newFavoritesTestEnv(t)
-	seedFeatureUpload(t, "edit-video", "Original Title", "owner",
-		videoFeatures{Subtitles: true, AISummary: true, AITags: true, AIAsk: true})
-	writeSubtitle("edit-video", featureVTT)
-	store.UpdateTags("edit-video", []string{"keep-tag"})
-	store.UpdateSummaryWithSource("edit-video", "Original description", "English", true)
+func TestEditVideoFeaturesOverlay(t *testing.T) {
+	allOn := videoFeatures{Subtitles: true, AISummary: true, AITags: true, AIAsk: true}
+	cases := []struct {
+		name string
+		prev videoFeatures
+		form url.Values
+		want videoFeatures
+	}{
+		{
+			name: "only subtitles posted off keeps AI flags dormant",
+			prev: allOn,
+			form: url.Values{"featureSubtitles": {"0"}},
+			want: videoFeatures{AISummary: true, AITags: true, AIAsk: true},
+		},
+		{
+			name: "only subtitles posted on keeps AI flags",
+			prev: videoFeatures{AISummary: true, AIAsk: true},
+			form: url.Values{"featureSubtitles": {"0", "1"}},
+			want: videoFeatures{Subtitles: true, AISummary: true, AIAsk: true},
+		},
+		{
+			name: "no feature fields preserves every stored flag",
+			prev: allOn,
+			form: url.Values{"title": {"A title"}},
+			want: allOn,
+		},
+		{
+			name: "legacy full form applies AI fields without normalizing subtitles",
+			prev: videoFeatures{},
+			form: url.Values{
+				"featureSubtitles": {"0"}, "featureAISummary": {"0", "1"},
+				"featureAITags": {"0"}, "featureAIAsk": {"0", "1"},
+			},
+			want: videoFeatures{AISummary: true, AIAsk: true},
+		},
+		{
+			name: "legacy AI fields without subtitles field preserve stored subtitles",
+			prev: videoFeatures{Subtitles: true, AISummary: true},
+			form: url.Values{"featureAISummary": {"0"}, "featureAIAsk": {"1"}},
+			want: videoFeatures{Subtitles: true, AIAsk: true},
+		},
+		{
+			name: "legacy hidden zero clears only its own AI flag",
+			prev: allOn,
+			form: url.Values{"featureSubtitles": {"0", "1"}, "featureAISummary": {"0"}},
+			want: videoFeatures{Subtitles: true, AITags: true, AIAsk: true},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := applyEditVideoFeatures(newFormRequest(tc.form), tc.prev)
+			if got != tc.want {
+				t.Fatalf("applyEditVideoFeatures = %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+}
 
-	// Disabling every feature preserves the data of the disabled features and
-	// still applies the title.
-	form := featureForm(videoFeatures{}, url.Values{
+func TestSaveVideoInfoFormDormantAIFlags(t *testing.T) {
+	env := newFavoritesTestEnv(t)
+	seedFeatureUpload(t, "dormant-video", "Original Title", "owner",
+		videoFeatures{Subtitles: true, AISummary: true, AITags: true, AIAsk: true})
+	writeSubtitle("dormant-video", featureVTT)
+	store.UpdateTags("dormant-video", []string{"keep-tag"})
+	store.UpdateSummaryWithSource("dormant-video", "Original description", "English", true)
+
+	// The current edit form only posts featureSubtitles. Turning subtitles off
+	// keeps the AI flags as dormant preferences, ignores pending subtitle text
+	// edits and keeps the existing description/tags.
+	form := editForm(false, url.Values{
 		"title":           {"Updated Title"},
 		"subtitle":        {"WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nnew subtitle\n"},
-		"tags":            {"new-tag"},
-		"summarize":       {"New description"},
-		"summaryLanguage": {"Chinese"},
+		"tags":            {"keep-tag"},
+		"summarize":       {"Original description"},
+		"summaryLanguage": {"English"},
 	})
-	saved := saveVideoInfoForm(newFormRequest(form), "edit-video")
-	record := mustUpload(t, "edit-video")
-	if record.FeatureSubtitles || record.FeatureAISummary || record.FeatureAITags || record.FeatureAIAsk {
-		t.Fatalf("stored flags = %+v, want all off", record)
+	saved := saveVideoInfoForm(newFormRequest(form), "dormant-video")
+	record := mustUpload(t, "dormant-video")
+	if got, want := featuresOf(record), (videoFeatures{AISummary: true, AITags: true, AIAsk: true}); got != want {
+		t.Fatalf("dormant flags = %+v, want %+v (AI preserved, subtitles off)", got, want)
 	}
 	if record.Title != "Updated Title" {
 		t.Fatalf("title = %q, want Updated Title", record.Title)
 	}
-	if got := readSubtitle("edit-video"); got != featureVTT {
-		t.Fatalf("disabled subtitles must be preserved, got %q", got)
+	if got := readSubtitle("dormant-video"); got != featureVTT {
+		t.Fatalf("subtitle changed while subtitles were off: %q", got)
 	}
 	if saved.subtitle != featureVTT || !saved.hasTranscript {
 		t.Fatalf("saved subtitle state = (%q, %v), want stored VTT with transcript", saved.subtitle, saved.hasTranscript)
 	}
-	if got := record.Tags; len(got) != 1 || got[0] != "keep-tag" {
-		t.Fatalf("disabled tags must be preserved, got %v", got)
-	}
 	if record.Summarize != "Original description" || record.SummaryLang != "English" || !record.SummaryCustom {
-		t.Fatalf("disabled summary must be preserved, got %+v", record)
-	}
-
-	// Re-enabling only subtitles saves subtitle edits but still ignores tags and
-	// description.
-	form = featureForm(videoFeatures{Subtitles: true}, url.Values{
-		"title":           {"Updated Title"},
-		"subtitle":        {"WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nedited cue\n"},
-		"tags":            {"ignored-tag"},
-		"summarize":       {"Ignored description"},
-		"summaryLanguage": {"Chinese"},
-	})
-	saved = saveVideoInfoForm(newFormRequest(form), "edit-video")
-	record = mustUpload(t, "edit-video")
-	if !record.FeatureSubtitles || record.FeatureAISummary || record.FeatureAITags || record.FeatureAIAsk {
-		t.Fatalf("stored flags = %+v, want only subtitles on", record)
-	}
-	if got := readSubtitle("edit-video"); !strings.Contains(got, "edited cue") {
-		t.Fatalf("enabled subtitles were not saved, got %q", got)
+		t.Fatalf("description changed while subtitles were off: %+v", record)
 	}
 	if got := record.Tags; len(got) != 1 || got[0] != "keep-tag" {
-		t.Fatalf("tags changed while AI tags were disabled: %v", got)
+		t.Fatalf("tags = %v, want [keep-tag]", got)
 	}
-	if record.Summarize != "Original description" || record.SummaryLang != "English" {
-		t.Fatalf("summary changed while AI summary was disabled: %+v", record)
+	if saved.record == nil || !saved.record.FeatureAISummary || saved.record.FeatureSubtitles {
+		t.Fatalf("saved record = %+v, want dormant AI flags and subtitles off", saved.record)
 	}
 
-	// AI summary/tags posted without subtitles: the invariant keeps subtitles
-	// enabled and the data updates.
-	form = featureForm(videoFeatures{AISummary: true, AITags: true}, url.Values{
-		"title":           {"Updated Title"},
-		"subtitle":        {"WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nAI cue\n"},
-		"tags":            {"new-tag", "Second Tag"},
-		"summarize":       {"AI style description"},
-		"summaryLanguage": {"Chinese"},
+	// Player + Ask API: subtitles are the master switch, so a guest cannot see
+	// the description and AI Q&A is denied even though the AI flags are true.
+	guest := env.newClient(t)
+	askCalls := make(chan askCall, 4)
+	stubAskVideo(t, func(vttText, question string) (string, error) {
+		askCalls <- askCall{vttText, question}
+		return "Stub answer", nil
 	})
-	saved = saveVideoInfoForm(newFormRequest(form), "edit-video")
-	record = mustUpload(t, "edit-video")
-	if !record.FeatureSubtitles || !record.FeatureAISummary || !record.FeatureAITags || record.FeatureAIAsk {
-		t.Fatalf("stored flags = %+v, want subtitles forced on with summary and tags", record)
+	resp, body := env.request(t, guest, http.MethodGet, "/player/dormant-video", "", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("dormant player status = %d, want 200", resp.StatusCode)
 	}
-	if got := readSubtitle("edit-video"); !strings.Contains(got, "AI cue") {
-		t.Fatalf("normalized subtitles were not saved, got %q", got)
+	for _, hidden := range []string{"Original description", "keep-tag", `id="tagsPanel"`, `id="askPanel"`} {
+		if strings.Contains(body, hidden) {
+			t.Fatalf("player showed %q while subtitles were off", hidden)
+		}
 	}
-	if got := record.Tags; len(got) != 2 || got[0] != "new-tag" || got[1] != "Second Tag" {
-		t.Fatalf("tags = %v, want [new-tag Second Tag]", got)
+	status, payload := askAbout(t, env, guest, "dormant-video", `{"question":"What is this about?"}`)
+	if status != http.StatusForbidden || payload["error"] != i18n.T("en", "flash.ai_ask_disabled") {
+		t.Fatalf("dormant ask = %d %v, want 403 %q", status, payload, i18n.T("en", "flash.ai_ask_disabled"))
 	}
-	if record.Summarize != "AI style description" || record.SummaryLang != "Chinese" {
-		t.Fatalf("summary = %q / %q, want AI style description / Chinese", record.Summarize, record.SummaryLang)
+	if len(askCalls) != 0 {
+		t.Fatalf("dormant ask called AI %d time(s)", len(askCalls))
 	}
 
-	// A legacy direct POST without any feature key preserves the stored flags.
-	store.UpdateFeatureFlags("edit-video", true, true, false, true)
-	writeSubtitle("edit-video", featureVTT)
-	store.UpdateTags("edit-video", []string{"keep-tag"})
-	store.UpdateSummaryWithSource("edit-video", "Original description", "English", true)
-	form = url.Values{
-		"title":           {"Legacy Title"},
-		"subtitle":        {"WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nlegacy cue\n"},
-		"tags":            {"should-not-save"},
-		"summarize":       {"Legacy new description"},
+	// Turning subtitles back on restores the features and visibility: the AI
+	// flags were never cleared and the content was never lost.
+	form = editForm(true, url.Values{
+		"title":           {"Updated Title"},
+		"subtitle":        {featureVTT},
+		"tags":            {"keep-tag"},
+		"summarize":       {"Original description"},
 		"summaryLanguage": {"English"},
+	})
+	saved = saveVideoInfoForm(newFormRequest(form), "dormant-video")
+	record = mustUpload(t, "dormant-video")
+	if got, want := featuresOf(record), (videoFeatures{Subtitles: true, AISummary: true, AITags: true, AIAsk: true}); got != want {
+		t.Fatalf("restored flags = %+v, want %+v", got, want)
 	}
-	saved = saveVideoInfoForm(newFormRequest(form), "edit-video")
-	record = mustUpload(t, "edit-video")
-	if !record.FeatureSubtitles || !record.FeatureAISummary || record.FeatureAITags || !record.FeatureAIAsk {
-		t.Fatalf("absent feature keys must preserve flags, got %+v", record)
+	if saved.record == nil || !saved.record.FeatureSubtitles {
+		t.Fatalf("saved record did not reload the restored flags: %+v", saved.record)
+	}
+	if record.Summarize != "Original description" || len(record.Tags) != 1 || record.Tags[0] != "keep-tag" {
+		t.Fatalf("content was not preserved across subtitles toggle: %+v", record)
+	}
+	_, body = env.request(t, guest, http.MethodGet, "/player/dormant-video", "", nil)
+	for _, shown := range []string{"Original description", "keep-tag", `id="tagsPanel"`, `id="askPanel"`} {
+		if !strings.Contains(body, shown) {
+			t.Fatalf("player did not restore %q after subtitles were re-enabled", shown)
+		}
+	}
+	status, payload = askAbout(t, env, guest, "dormant-video", `{"question":"What is this about?"}`)
+	if status != http.StatusOK || payload["answer"] != "Stub answer" {
+		t.Fatalf("restored ask = %d %v, want 200 Stub answer", status, payload)
+	}
+	if len(askCalls) != 1 {
+		t.Fatalf("restored ask AI calls = %d, want 1", len(askCalls))
+	}
+}
+
+func TestSaveVideoInfoFormAutoEnablesContentFlags(t *testing.T) {
+	env := newFavoritesTestEnv(t)
+	seedFeatureUpload(t, "subs-only-edit", "Subs Only", "owner", videoFeatures{Subtitles: true})
+	writeSubtitle("subs-only-edit", featureVTT)
+	store.UpdateSummaryWithSource("subs-only-edit", "Original description", "English", true)
+	store.UpdateTags("subs-only-edit", []string{"original-tag"})
+
+	// A minimal EDIT POST that carries only title + featureSubtitles leaves the
+	// AI flags off and keeps the stored subtitle/description/tags untouched.
+	saveVideoInfoForm(newFormRequest(editForm(true, url.Values{"title": {"Subs Only"}})), "subs-only-edit")
+	record := mustUpload(t, "subs-only-edit")
+	if got, want := featuresOf(record), (videoFeatures{Subtitles: true}); got != want {
+		t.Fatalf("minimal edit flags = %+v, want %+v", got, want)
+	}
+	if record.Summarize != "Original description" || !record.SummaryCustom ||
+		len(record.Tags) != 1 || record.Tags[0] != "original-tag" || readSubtitle("subs-only-edit") != featureVTT {
+		t.Fatalf("minimal edit changed content: %+v", record)
+	}
+
+	// Saving the editor unchanged (CRLF textarea line endings included) must
+	// not enable either AI flag.
+	form := editForm(true, url.Values{
+		"title":           {"Subs Only"},
+		"subtitle":        {featureVTT},
+		"tags":            {"original-tag"},
+		"summarize":       {"Original description\r\n"},
+		"summaryLanguage": {"English"},
+	})
+	saveVideoInfoForm(newFormRequest(form), "subs-only-edit")
+	record = mustUpload(t, "subs-only-edit")
+	if got, want := featuresOf(record), (videoFeatures{Subtitles: true}); got != want {
+		t.Fatalf("unchanged save flags = %+v, want %+v", got, want)
+	}
+	if record.Summarize != "Original description" || !record.SummaryCustom ||
+		len(record.Tags) != 1 || record.Tags[0] != "original-tag" {
+		t.Fatalf("unchanged save changed content: %+v", record)
+	}
+
+	// Editing the description while its AI flag is off stores the description
+	// and auto-enables AI summary, without touching the tags flag.
+	form = editForm(true, url.Values{
+		"title":           {"Subs Only"},
+		"subtitle":        {featureVTT},
+		"tags":            {"original-tag"},
+		"summarize":       {"Fresh description"},
+		"summaryLanguage": {"English"},
+	})
+	saveVideoInfoForm(newFormRequest(form), "subs-only-edit")
+	record = mustUpload(t, "subs-only-edit")
+	if got, want := featuresOf(record), (videoFeatures{Subtitles: true, AISummary: true}); got != want {
+		t.Fatalf("description edit flags = %+v, want %+v", got, want)
+	}
+	if record.Summarize != "Fresh description" || !record.SummaryCustom {
+		t.Fatalf("description = %q (custom=%v), want Fresh description custom", record.Summarize, record.SummaryCustom)
+	}
+	if len(record.Tags) != 1 || record.Tags[0] != "original-tag" {
+		t.Fatalf("tags changed with the description edit: %v", record.Tags)
+	}
+
+	// Editing tags while their AI flag is off stores them and auto-enables AI
+	// tags, preserving the already-enabled AI summary flag.
+	form = editForm(true, url.Values{
+		"title":           {"Subs Only"},
+		"subtitle":        {featureVTT},
+		"tags":            {"fresh-tag", "Second Tag"},
+		"summarize":       {"Fresh description"},
+		"summaryLanguage": {"English"},
+	})
+	saveVideoInfoForm(newFormRequest(form), "subs-only-edit")
+	record = mustUpload(t, "subs-only-edit")
+	if got, want := featuresOf(record), (videoFeatures{Subtitles: true, AISummary: true, AITags: true}); got != want {
+		t.Fatalf("tag edit flags = %+v, want %+v", got, want)
+	}
+	if got := record.Tags; len(got) != 2 || got[0] != "fresh-tag" || got[1] != "Second Tag" {
+		t.Fatalf("tags = %v, want [fresh-tag Second Tag]", got)
+	}
+
+	// Clearing the tags keeps the stored AI tags flag (there is simply nothing
+	// to show) and does not disturb the description.
+	form = editForm(true, url.Values{
+		"title":           {"Subs Only"},
+		"subtitle":        {featureVTT},
+		"tags":            {""},
+		"summarize":       {"Fresh description"},
+		"summaryLanguage": {"English"},
+	})
+	saveVideoInfoForm(newFormRequest(form), "subs-only-edit")
+	record = mustUpload(t, "subs-only-edit")
+	if got, want := featuresOf(record), (videoFeatures{Subtitles: true, AISummary: true, AITags: true}); got != want {
+		t.Fatalf("cleared tags flags = %+v, want %+v", got, want)
+	}
+	if len(record.Tags) != 0 {
+		t.Fatalf("cleared tags = %v, want none", record.Tags)
+	}
+
+	// Clearing the description keeps its flag too, and stores the empty text.
+	form = editForm(true, url.Values{
+		"title":           {"Subs Only"},
+		"subtitle":        {featureVTT},
+		"tags":            {""},
+		"summarize":       {""},
+		"summaryLanguage": {"English"},
+	})
+	saveVideoInfoForm(newFormRequest(form), "subs-only-edit")
+	record = mustUpload(t, "subs-only-edit")
+	if got, want := featuresOf(record), (videoFeatures{Subtitles: true, AISummary: true, AITags: true}); got != want {
+		t.Fatalf("cleared description flags = %+v, want %+v", got, want)
+	}
+	if record.Summarize != "" || record.SummaryCustom {
+		t.Fatalf("cleared description = %q (custom=%v), want empty non-custom", record.Summarize, record.SummaryCustom)
+	}
+
+	// Content edits save even when both AI flags are off AND subtitles is off;
+	// the changed content auto-enables the matching flags but stays dormant
+	// (subtitles remains off, so the player hides it).
+	seedFeatureUpload(t, "dormant-edit", "Dormant", "owner", videoFeatures{})
+	writeSubtitle("dormant-edit", featureVTT)
+	form = editForm(false, url.Values{
+		"title":           {"Dormant"},
+		"subtitle":        {"WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nignored while off\n"},
+		"tags":            {"owner-tag"},
+		"summarize":       {"Owner notes"},
+		"summaryLanguage": {"English"},
+	})
+	saveVideoInfoForm(newFormRequest(form), "dormant-edit")
+	record = mustUpload(t, "dormant-edit")
+	if got, want := featuresOf(record), (videoFeatures{AISummary: true, AITags: true}); got != want {
+		t.Fatalf("dormant content edit flags = %+v, want %+v", got, want)
+	}
+	if record.Summarize != "Owner notes" || !record.SummaryCustom || len(record.Tags) != 1 || record.Tags[0] != "owner-tag" {
+		t.Fatalf("content was not saved with AI flags off and subtitles off: %+v", record)
+	}
+	if got := readSubtitle("dormant-edit"); got != featureVTT {
+		t.Fatalf("subtitle changed while subtitles were off: %q", got)
+	}
+	guest := env.newClient(t)
+	_, body := env.request(t, guest, http.MethodGet, "/player/dormant-edit", "", nil)
+	for _, hidden := range []string{"Owner notes", "owner-tag", `id="tagsPanel"`} {
+		if strings.Contains(body, hidden) {
+			t.Fatalf("player showed %q saved while subtitles are off", hidden)
+		}
+	}
+
+	// Enabling subtitles later surfaces the stored content without re-saving it.
+	form = editForm(true, url.Values{
+		"title":           {"Dormant"},
+		"subtitle":        {featureVTT},
+		"tags":            {"owner-tag"},
+		"summarize":       {"Owner notes"},
+		"summaryLanguage": {"English"},
+	})
+	saveVideoInfoForm(newFormRequest(form), "dormant-edit")
+	record = mustUpload(t, "dormant-edit")
+	if got, want := featuresOf(record), (videoFeatures{Subtitles: true, AISummary: true, AITags: true}); got != want {
+		t.Fatalf("surfaced flags = %+v, want %+v", got, want)
+	}
+	_, body = env.request(t, guest, http.MethodGet, "/player/dormant-edit", "", nil)
+	for _, shown := range []string{"Owner notes", "owner-tag", `id="tagsPanel"`} {
+		if !strings.Contains(body, shown) {
+			t.Fatalf("player did not show %q after subtitles were enabled", shown)
+		}
+	}
+}
+
+func TestSaveVideoInfoFormLegacyFeatureFields(t *testing.T) {
+	newFavoritesTestEnv(t)
+	seedFeatureUpload(t, "legacy-edit", "Original Title", "owner", videoFeatures{Subtitles: true})
+	writeSubtitle("legacy-edit", featureVTT)
+	store.UpdateTags("legacy-edit", []string{"keep-tag"})
+	store.UpdateSummaryWithSource("legacy-edit", "Original description", "English", true)
+
+	// Legacy forms still post all four switches. Present fields are applied on
+	// top of the stored flags, while unchanged content leaves flags alone.
+	form := featureForm(videoFeatures{Subtitles: true, AITags: true, AIAsk: true}, url.Values{
+		"title":           {"Legacy Title"},
+		"subtitle":        {featureVTT},
+		"tags":            {"keep-tag"},
+		"summarize":       {"Original description"},
+		"summaryLanguage": {"English"},
+	})
+	saveVideoInfoForm(newFormRequest(form), "legacy-edit")
+	record := mustUpload(t, "legacy-edit")
+	if got, want := featuresOf(record), (videoFeatures{Subtitles: true, AITags: true, AIAsk: true}); got != want {
+		t.Fatalf("legacy form flags = %+v, want %+v", got, want)
 	}
 	if record.Title != "Legacy Title" {
 		t.Fatalf("title = %q, want Legacy Title", record.Title)
 	}
-	if got := readSubtitle("edit-video"); !strings.Contains(got, "legacy cue") {
-		t.Fatalf("subtitles were not saved with preserved flags, got %q", got)
+
+	// A legacy form that checks an AI switch while leaving subtitles unchecked
+	// no longer forces subtitles on: the AI flag is stored as a dormant
+	// preference and subtitle text edits are ignored until subtitles is on.
+	form = featureForm(videoFeatures{AISummary: true, AIAsk: true}, url.Values{
+		"title":           {"Legacy Title"},
+		"subtitle":        {"WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nlegacy cue\n"},
+		"tags":            {"keep-tag"},
+		"summarize":       {"Original description"},
+		"summaryLanguage": {"English"},
+	})
+	saveVideoInfoForm(newFormRequest(form), "legacy-edit")
+	record = mustUpload(t, "legacy-edit")
+	if got, want := featuresOf(record), (videoFeatures{AISummary: true, AIAsk: true}); got != want {
+		t.Fatalf("legacy dormant flags = %+v, want %+v", got, want)
 	}
-	if got := record.Tags; len(got) != 1 || got[0] != "keep-tag" {
-		t.Fatalf("tags changed while the preserved AI tags flag is off: %v", got)
+	if got := readSubtitle("legacy-edit"); got != featureVTT {
+		t.Fatalf("subtitle changed while legacy form posted subtitles off: %q", got)
 	}
-	if record.Summarize != "Legacy new description" {
-		t.Fatalf("summary = %q, want Legacy new description", record.Summarize)
+
+	// Re-enable subtitles with a legacy form; the pending subtitle edit saves.
+	form = featureForm(videoFeatures{Subtitles: true, AISummary: true, AIAsk: true}, url.Values{
+		"title":           {"Legacy Title"},
+		"subtitle":        {"WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nlegacy cue\n"},
+		"tags":            {"keep-tag"},
+		"summarize":       {"Original description"},
+		"summaryLanguage": {"English"},
+	})
+	saveVideoInfoForm(newFormRequest(form), "legacy-edit")
+	record = mustUpload(t, "legacy-edit")
+	if got, want := featuresOf(record), (videoFeatures{Subtitles: true, AISummary: true, AIAsk: true}); got != want {
+		t.Fatalf("legacy re-enabled flags = %+v, want %+v", got, want)
+	}
+	if got := readSubtitle("legacy-edit"); !strings.Contains(got, "legacy cue") {
+		t.Fatalf("legacy subtitle edit was not saved after subtitles was enabled: %q", got)
+	}
+
+	// A direct POST without any feature fields preserves the stored flags.
+	// Changed tags/description still save and auto-enable their flags, so keep
+	// content unchanged here and change only the title.
+	form = url.Values{
+		"title":           {"Direct Title"},
+		"subtitle":        {featureVTT},
+		"tags":            {"keep-tag"},
+		"summarize":       {"Original description"},
+		"summaryLanguage": {"English"},
+	}
+	saveVideoInfoForm(newFormRequest(form), "legacy-edit")
+	record = mustUpload(t, "legacy-edit")
+	if got, want := featuresOf(record), (videoFeatures{Subtitles: true, AISummary: true, AIAsk: true}); got != want {
+		t.Fatalf("absent feature keys must preserve flags, got %+v, want %+v", got, want)
+	}
+	if record.Title != "Direct Title" {
+		t.Fatalf("title = %q, want Direct Title", record.Title)
 	}
 }
 
@@ -662,6 +972,70 @@ func TestGenerateSubtitleOnlyRunsEnabledAI(t *testing.T) {
 	if record.Summarize != "" || len(record.Tags) != 0 {
 		t.Fatalf("disabled AI features stored content: summary=%q tags=%v", record.Summarize, record.Tags)
 	}
+	// Generating subtitles must never enable a dormant AI preference by itself.
+	if got, want := featuresOf(record), (videoFeatures{Subtitles: true}); got != want {
+		t.Fatalf("generating subtitles changed flags = %+v, want %+v", got, want)
+	}
+}
+
+func TestGenerateSubtitleUsesDormantAIFlagsWhenSubtitlesEnabled(t *testing.T) {
+	env := newFavoritesTestEnv(t)
+	owner := env.newClient(t)
+	env.register(t, owner, "owner")
+	// Upload-time AI choices kept dormant while subtitles is off.
+	seedFeatureUpload(t, "dormant-gen", "Dormant Gen", "owner",
+		videoFeatures{AISummary: true, AITags: true, AIAsk: true})
+	generated := "WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nDormant AI generated\n"
+	genCalls := make(chan genSubtitleCall, 4)
+	stubGenerateSubtitles(t, func(filename, model, language string, progress func(int)) (string, error) {
+		genCalls <- genSubtitleCall{filename, model, language, progress == nil}
+		return generated, nil
+	})
+	summaryCalls := make(chan aiTextCall, 4)
+	stubSummarize(t, func(vttText, title, lang string) (string, error) {
+		summaryCalls <- aiTextCall{vttText, title, lang}
+		return "Dormant summary", nil
+	})
+	tagCalls := make(chan aiTextCall, 4)
+	stubGenerateVideoTags(t, func(vttText, title, lang string) ([]string, error) {
+		tagCalls <- aiTextCall{vttText, title, lang}
+		return []string{"dormant-tag"}, nil
+	})
+
+	// The new edit form posts only the subtitles switch. The dormant AI flags
+	// must survive the save and then drive the automatic fill after generation.
+	form := editForm(true, url.Values{
+		"filename":        {"dormant-gen"},
+		"title":           {"Dormant Gen"},
+		"summarize":       {""},
+		"summaryLanguage": {"English"},
+	})
+	resp, body := env.request(t, owner, http.MethodPost, "/generateSubtitle", form.Encode(), formHeaders())
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("generate status = %d, want 200: %s", resp.StatusCode, body)
+	}
+	for _, want := range []string{
+		i18n.T("en", "flash.subtitle_generated"),
+		i18n.T("en", "flash.summary_regenerated"),
+		i18n.T("en", "flash.tags_regenerated"),
+	} {
+		if !hasFlash(body, want) {
+			t.Errorf("generate response missing %q", want)
+		}
+	}
+	if len(genCalls) != 1 || len(summaryCalls) != 1 || len(tagCalls) != 1 {
+		t.Fatalf("calls: gen=%d summary=%d tags=%d, want 1 each", len(genCalls), len(summaryCalls), len(tagCalls))
+	}
+	if got := readSubtitle("dormant-gen"); got != generated {
+		t.Fatalf("base subtitle = %q, want generated VTT", got)
+	}
+	record := mustUpload(t, "dormant-gen")
+	if got, want := featuresOf(record), (videoFeatures{Subtitles: true, AISummary: true, AITags: true, AIAsk: true}); got != want {
+		t.Fatalf("flags after dormant generate = %+v, want %+v", got, want)
+	}
+	if record.Summarize != "Dormant summary" || len(record.Tags) != 1 || record.Tags[0] != "dormant-tag" {
+		t.Fatalf("dormant AI content = summary %q, tags %v; want Dormant summary / [dormant-tag]", record.Summarize, record.Tags)
+	}
 }
 
 func TestGenerateSubtitleAIErrorsStillSaveSubtitles(t *testing.T) {
@@ -949,11 +1323,12 @@ func TestGenerateSubtitleDefaultsSummaryLanguageToEnglish(t *testing.T) {
 	}
 }
 
-func TestAIButtonsRespectFeatureFlags(t *testing.T) {
+func TestAIButtonsDependOnSubtitlesAndEnableTheirFlag(t *testing.T) {
 	env := newFavoritesTestEnv(t)
 	owner := env.newClient(t)
 	env.register(t, owner, "owner")
-	seedFeatureUpload(t, "no-ai", "No AI", "owner", videoFeatures{Subtitles: true})
+	// Subtitles on, AI summary/tags off, AI ask on (must be preserved).
+	seedFeatureUpload(t, "no-ai", "No AI", "owner", videoFeatures{Subtitles: true, AIAsk: true})
 	writeSubtitle("no-ai", featureVTT)
 	// A previous automatic AI pass left a warning on the ready row.
 	store.FinishUpload("no-ai", "No AI", 5, "Original description", "stale automatic warning")
@@ -970,90 +1345,187 @@ func TestAIButtonsRespectFeatureFlags(t *testing.T) {
 		return []string{"fresh-tag"}, nil
 	})
 
-	// AI summary disabled in the posted form: the button renders the guard and
-	// never calls the AI; existing content stays untouched.
-	form := featureForm(videoFeatures{Subtitles: true}, url.Values{"filename": {"no-ai"}, "title": {"No AI"}})
-	resp, body := env.request(t, owner, http.MethodPost, "/resummarize", form.Encode(), formHeaders())
+	// Subtitles on, AI tags off: the tags button still works. Regenerating
+	// tags enables only AI tags, preserving the stored flags (AI ask stays on,
+	// AI summary stays off).
+	form := editForm(true, url.Values{
+		"filename":        {"no-ai"},
+		"title":           {"No AI"},
+		"tags":            {"original-tag"},
+		"summarize":       {"Original description"},
+		"summaryLanguage": {"English"},
+	})
+	resp, body := env.request(t, owner, http.MethodPost, "/regenerateTags", form.Encode(), formHeaders())
 	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("disabled resummarize status = %d, want 200: %s", resp.StatusCode, body)
+		t.Fatalf("regenerateTags status = %d, want 200: %s", resp.StatusCode, body)
 	}
-	if want := i18n.T("en", "flash.ai_summary_disabled"); !hasFlash(body, want) {
-		t.Fatalf("disabled resummarize response missing %q", want)
+	if want := i18n.T("en", "flash.tags_regenerated"); !hasFlash(body, want) {
+		t.Fatalf("regenerateTags response missing %q", want)
 	}
-	if len(summaryCalls) != 0 || len(tagCalls) != 0 {
-		t.Fatalf("disabled resummarize called AI: summary=%d tags=%d", len(summaryCalls), len(tagCalls))
+	if len(tagCalls) != 1 || len(summaryCalls) != 0 {
+		t.Fatalf("regenerateTags AI calls: summary=%d tags=%d, want 0/1", len(summaryCalls), len(tagCalls))
 	}
-	if record := mustUpload(t, "no-ai"); record.Summarize != "Original description" || !record.SummaryCustom || record.Error != "stale automatic warning" {
-		t.Fatalf("disabled resummarize changed the summary: %+v", record)
+	record := mustUpload(t, "no-ai")
+	if got, want := featuresOf(record), (videoFeatures{Subtitles: true, AITags: true, AIAsk: true}); got != want {
+		t.Fatalf("flags after regenerateTags = %+v, want %+v", got, want)
+	}
+	if len(record.Tags) != 1 || record.Tags[0] != "fresh-tag" {
+		t.Fatalf("regenerated tags = %v, want [fresh-tag]", record.Tags)
+	}
+	if record.Error != "" {
+		t.Fatalf("successful tag regeneration left the stale upload warning: %q", record.Error)
 	}
 
-	// AI tags disabled: the tags button renders its guard and never calls AI.
-	resp, body = env.request(t, owner, http.MethodPost, "/regenerateTags", form.Encode(), formHeaders())
+	// Regenerating the description likewise works with the AI summary flag off,
+	// enabling it on success while preserving the AI tags/ask flags.
+	form = editForm(true, url.Values{
+		"filename":        {"no-ai"},
+		"title":           {"No AI"},
+		"tags":            {"fresh-tag"},
+		"summarize":       {"Original description"},
+		"summaryLanguage": {"English"},
+	})
+	resp, body = env.request(t, owner, http.MethodPost, "/resummarize", form.Encode(), formHeaders())
 	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("disabled regenerateTags status = %d, want 200: %s", resp.StatusCode, body)
+		t.Fatalf("resummarize status = %d, want 200: %s", resp.StatusCode, body)
 	}
-	if want := i18n.T("en", "flash.ai_tags_disabled"); !hasFlash(body, want) {
-		t.Fatalf("disabled regenerateTags response missing %q", want)
+	if want := i18n.T("en", "flash.summary_regenerated"); !hasFlash(body, want) {
+		t.Fatalf("resummarize response missing %q", want)
 	}
-	if len(summaryCalls) != 0 || len(tagCalls) != 0 {
-		t.Fatalf("disabled regenerateTags called AI: summary=%d tags=%d", len(summaryCalls), len(tagCalls))
+	if len(summaryCalls) != 1 || len(tagCalls) != 1 {
+		t.Fatalf("resummarize AI calls: summary=%d tags=%d, want 1/1", len(summaryCalls), len(tagCalls))
 	}
-	if record := mustUpload(t, "no-ai"); len(record.Tags) != 1 || record.Tags[0] != "original-tag" || record.Error != "stale automatic warning" {
-		t.Fatalf("disabled regenerateTags changed the tags: %v", record.Tags)
+	record = mustUpload(t, "no-ai")
+	if got, want := featuresOf(record), (videoFeatures{Subtitles: true, AISummary: true, AITags: true, AIAsk: true}); got != want {
+		t.Fatalf("flags after resummarize = %+v, want %+v", got, want)
+	}
+	if record.Summarize != "Fresh summary" || record.SummaryCustom {
+		t.Fatalf("summary = %q (custom=%v), want Fresh summary non-custom", record.Summarize, record.SummaryCustom)
+	}
+	if record.Error != "" {
+		t.Fatalf("successful regeneration left the stale upload warning: %q", record.Error)
 	}
 
-	// A legacy POST without feature keys preserves the stored (disabled) flags.
-	legacy := url.Values{"filename": {"no-ai"}, "title": {"No AI"}}
+	// A legacy POST that still posts all four switches works too: with
+	// subtitles on, the AI switches posted false do not block regeneration and
+	// the generated content enables the matching flag (AI ask is preserved).
+	store.UpdateFeatureFlags("no-ai", true, false, false, true)
+	legacy := featureForm(videoFeatures{Subtitles: true, AIAsk: true}, url.Values{
+		"filename": {"no-ai"}, "title": {"No AI"},
+	})
 	resp, body = env.request(t, owner, http.MethodPost, "/resummarize", legacy.Encode(), formHeaders())
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("legacy resummarize status = %d, want 200: %s", resp.StatusCode, body)
 	}
-	if want := i18n.T("en", "flash.ai_summary_disabled"); !hasFlash(body, want) {
+	if want := i18n.T("en", "flash.summary_regenerated"); !hasFlash(body, want) {
 		t.Fatalf("legacy resummarize response missing %q", want)
 	}
-	resp, body = env.request(t, owner, http.MethodPost, "/regenerateTags", legacy.Encode(), formHeaders())
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("legacy regenerateTags status = %d, want 200: %s", resp.StatusCode, body)
+	if len(summaryCalls) != 2 || len(tagCalls) != 1 {
+		t.Fatalf("legacy resummarize AI calls: summary=%d tags=%d, want 2/1", len(summaryCalls), len(tagCalls))
 	}
-	if want := i18n.T("en", "flash.ai_tags_disabled"); !hasFlash(body, want) {
-		t.Fatalf("legacy regenerateTags response missing %q", want)
-	}
-	if len(summaryCalls) != 0 || len(tagCalls) != 0 {
-		t.Fatalf("legacy disabled buttons called AI: summary=%d tags=%d", len(summaryCalls), len(tagCalls))
+	record = mustUpload(t, "no-ai")
+	if got, want := featuresOf(record), (videoFeatures{Subtitles: true, AISummary: true, AIAsk: true}); got != want {
+		t.Fatalf("legacy resummarize flags = %+v, want %+v", got, want)
 	}
 
-	// Enabling both AI features makes the same buttons call AI and store results.
-	enabled := featureForm(videoFeatures{Subtitles: true, AISummary: true, AITags: true},
-		url.Values{"filename": {"no-ai"}, "title": {"No AI"}})
-	resp, body = env.request(t, owner, http.MethodPost, "/regenerateTags", enabled.Encode(), formHeaders())
+	// Dormant AI flags with subtitles off: both buttons are refused with the
+	// subtitles guard, call no AI, and keep the dormant flags and content.
+	seedFeatureUpload(t, "dormant-buttons", "Dormant Buttons", "owner",
+		videoFeatures{AISummary: true, AITags: true, AIAsk: true})
+	writeSubtitle("dormant-buttons", featureVTT)
+	store.UpdateSummaryWithSource("dormant-buttons", "Dormant description", "English", true)
+	store.UpdateTags("dormant-buttons", []string{"dormant-tag"})
+	dormant := editForm(false, url.Values{
+		"filename":        {"dormant-buttons"},
+		"title":           {"Dormant Buttons"},
+		"tags":            {"dormant-tag"},
+		"summarize":       {"Dormant description"},
+		"summaryLanguage": {"English"},
+	})
+	resp, body = env.request(t, owner, http.MethodPost, "/resummarize", dormant.Encode(), formHeaders())
 	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("enabled regenerateTags status = %d, want 200: %s", resp.StatusCode, body)
+		t.Fatalf("disabled resummarize status = %d, want 200: %s", resp.StatusCode, body)
 	}
-	if want := i18n.T("en", "flash.tags_regenerated"); !hasFlash(body, want) {
-		t.Fatalf("enabled regenerateTags response missing %q", want)
+	if want := i18n.T("en", "flash.subtitles_disabled"); !hasFlash(body, want) {
+		t.Fatalf("disabled resummarize response missing %q", want)
 	}
-	if len(tagCalls) != 1 || len(summaryCalls) != 0 {
-		t.Fatalf("enabled regenerateTags AI calls: summary=%d tags=%d, want 0/1", len(summaryCalls), len(tagCalls))
+	if len(summaryCalls) != 2 || len(tagCalls) != 1 {
+		t.Fatalf("disabled resummarize called AI: summary=%d tags=%d", len(summaryCalls), len(tagCalls))
 	}
-	if record := mustUpload(t, "no-ai"); len(record.Tags) != 1 || record.Tags[0] != "fresh-tag" {
-		t.Fatalf("enabled regenerateTags tags = %v, want [fresh-tag]", record.Tags)
+	resp, body = env.request(t, owner, http.MethodPost, "/regenerateTags", dormant.Encode(), formHeaders())
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("disabled regenerateTags status = %d, want 200: %s", resp.StatusCode, body)
 	}
-	if record := mustUpload(t, "no-ai"); record.Error != "" {
-		t.Fatalf("successful tag regeneration left the stale upload warning: %q", record.Error)
+	if want := i18n.T("en", "flash.subtitles_disabled"); !hasFlash(body, want) {
+		t.Fatalf("disabled regenerateTags response missing %q", want)
+	}
+	if len(summaryCalls) != 2 || len(tagCalls) != 1 {
+		t.Fatalf("disabled regenerateTags called AI: summary=%d tags=%d", len(summaryCalls), len(tagCalls))
+	}
+	record = mustUpload(t, "dormant-buttons")
+	if got, want := featuresOf(record), (videoFeatures{AISummary: true, AITags: true, AIAsk: true}); got != want {
+		t.Fatalf("disabled buttons changed dormant flags = %+v, want %+v", got, want)
+	}
+	if record.Summarize != "Dormant description" || len(record.Tags) != 1 || record.Tags[0] != "dormant-tag" {
+		t.Fatalf("disabled buttons changed content: %+v", record)
 	}
 
-	resp, body = env.request(t, owner, http.MethodPost, "/resummarize", enabled.Encode(), formHeaders())
+	// Transcript requirement is unchanged: subtitles on but no usable cues
+	// renders the transcript guard and calls no AI.
+	seedFeatureUpload(t, "no-transcript", "No Transcript", "owner", videoFeatures{Subtitles: true})
+	noVTT := editForm(true, url.Values{
+		"filename":        {"no-transcript"},
+		"title":           {"No Transcript"},
+		"summarize":       {""},
+		"summaryLanguage": {"English"},
+	})
+	resp, body = env.request(t, owner, http.MethodPost, "/resummarize", noVTT.Encode(), formHeaders())
 	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("enabled resummarize status = %d, want 200: %s", resp.StatusCode, body)
+		t.Fatalf("no-transcript resummarize status = %d, want 200: %s", resp.StatusCode, body)
 	}
-	if want := i18n.T("en", "flash.summary_regenerated"); !hasFlash(body, want) {
-		t.Fatalf("enabled resummarize response missing %q", want)
+	if want := i18n.T("en", "flash.need_transcript"); !hasFlash(body, want) {
+		t.Fatalf("no-transcript resummarize response missing %q", want)
 	}
-	if len(summaryCalls) != 1 || len(tagCalls) != 1 {
-		t.Fatalf("enabled resummarize AI calls: summary=%d tags=%d, want 1/1", len(summaryCalls), len(tagCalls))
+	resp, body = env.request(t, owner, http.MethodPost, "/regenerateTags", noVTT.Encode(), formHeaders())
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("no-transcript regenerateTags status = %d, want 200: %s", resp.StatusCode, body)
 	}
-	if record := mustUpload(t, "no-ai"); record.Summarize != "Fresh summary" || !record.FeatureAISummary || !record.FeatureAITags {
-		t.Fatalf("enabled resummarize record = %+v, want Fresh summary with AI features on", record)
+	if want := i18n.T("en", "flash.tags_need_transcript"); !hasFlash(body, want) {
+		t.Fatalf("no-transcript regenerateTags response missing %q", want)
+	}
+	if len(summaryCalls) != 2 || len(tagCalls) != 1 {
+		t.Fatalf("no-transcript buttons called AI: summary=%d tags=%d", len(summaryCalls), len(tagCalls))
+	}
+	record = mustUpload(t, "no-transcript")
+	if got, want := featuresOf(record), (videoFeatures{Subtitles: true}); got != want {
+		t.Fatalf("failed transcript guard changed flags = %+v, want %+v", got, want)
+	}
+
+	// Subtitles off wins over the missing-transcript guard: both buttons report
+	// the subtitles guard and leave the dormant flags alone.
+	seedFeatureUpload(t, "dormant-empty", "Dormant Empty", "owner",
+		videoFeatures{AISummary: true, AITags: true})
+	noSubsNoVTT := editForm(false, url.Values{"filename": {"dormant-empty"}, "title": {"Dormant Empty"}})
+	resp, body = env.request(t, owner, http.MethodPost, "/resummarize", noSubsNoVTT.Encode(), formHeaders())
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("subtitles-off empty resummarize status = %d, want 200: %s", resp.StatusCode, body)
+	}
+	if want := i18n.T("en", "flash.subtitles_disabled"); !hasFlash(body, want) {
+		t.Fatalf("subtitles-off empty resummarize response missing %q", want)
+	}
+	resp, body = env.request(t, owner, http.MethodPost, "/regenerateTags", noSubsNoVTT.Encode(), formHeaders())
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("subtitles-off empty regenerateTags status = %d, want 200: %s", resp.StatusCode, body)
+	}
+	if want := i18n.T("en", "flash.subtitles_disabled"); !hasFlash(body, want) {
+		t.Fatalf("subtitles-off empty regenerateTags response missing %q", want)
+	}
+	if len(summaryCalls) != 2 || len(tagCalls) != 1 {
+		t.Fatalf("subtitles-off empty buttons called AI: summary=%d tags=%d", len(summaryCalls), len(tagCalls))
+	}
+	record = mustUpload(t, "dormant-empty")
+	if got, want := featuresOf(record), (videoFeatures{AISummary: true, AITags: true}); got != want {
+		t.Fatalf("subtitles-off empty buttons changed flags = %+v, want %+v", got, want)
 	}
 }
 
@@ -1139,23 +1611,20 @@ func TestAskFeatureGate(t *testing.T) {
 	writeSubtitle("ask-video", featureVTT)
 	seedFeatureUpload(t, "ask-empty", "Ask Empty", "owner", videoFeatures{Subtitles: true, AIAsk: true})
 	seedFeatureUpload(t, "ask-disabled-empty", "Ask Disabled Empty", "owner", videoFeatures{Subtitles: true})
+	// Dormant AI Ask preference: flag on while subtitles is off.
+	seedFeatureUpload(t, "ask-dormant", "Ask Dormant", "owner", videoFeatures{AIAsk: true})
+	writeSubtitle("ask-dormant", featureVTT)
 
-	type askCall struct{ vttText, question string }
 	askCalls := make(chan askCall, 8)
 	stubAskVideo(t, func(vttText, question string) (string, error) {
 		askCalls <- askCall{vttText, question}
 		return "Stub answer", nil
 	})
-	ask := func(filename string) (int, map[string]any) {
-		t.Helper()
-		resp, body := env.request(t, guest, http.MethodPost, "/api/ask/"+filename,
-			`{"question":"What is this about?"}`,
-			map[string]string{"Content-Type": "application/json"})
-		return resp.StatusCode, decodeJSONBody(t, body)
-	}
+	const question = `{"question":"What is this about?"}`
 
-	// AI Q&A disabled: 403 with the localized error and no AI call.
-	status, payload := ask("ask-video")
+	// AI Q&A disabled while subtitles is on: 403 with the localized error and
+	// no AI call.
+	status, payload := askAbout(t, env, guest, "ask-video", question)
 	if status != http.StatusForbidden {
 		t.Fatalf("disabled ask status = %d, want 403: %v", status, payload)
 	}
@@ -1166,9 +1635,40 @@ func TestAskFeatureGate(t *testing.T) {
 		t.Fatalf("disabled ask called AI %d time(s)", len(askCalls))
 	}
 
-	// Enabling AI Ask lets the question through to the AI with the transcript.
+	// Dormant AI Ask with subtitles off is still forbidden, and the gate wins
+	// even before empty-question validation.
+	status, payload = askAbout(t, env, guest, "ask-dormant", `{"question":""}`)
+	if status != http.StatusForbidden {
+		t.Fatalf("dormant ask with empty question status = %d, want 403: %v", status, payload)
+	}
+	if got := payload["error"]; got != i18n.T("en", "flash.ai_ask_disabled") {
+		t.Fatalf("dormant ask error = %v, want %q", got, i18n.T("en", "flash.ai_ask_disabled"))
+	}
+	status, payload = askAbout(t, env, guest, "ask-dormant", question)
+	if status != http.StatusForbidden {
+		t.Fatalf("dormant ask status = %d, want 403: %v", status, payload)
+	}
+	if len(askCalls) != 0 {
+		t.Fatalf("dormant ask called AI %d time(s)", len(askCalls))
+	}
+
+	// Turning subtitles back on activates the stored AI Ask preference.
+	store.UpdateFeatureFlags("ask-dormant", true, false, false, true)
+	status, payload = askAbout(t, env, guest, "ask-dormant", question)
+	if status != http.StatusOK || payload["answer"] != "Stub answer" {
+		t.Fatalf("restored ask = %d %v, want 200 Stub answer", status, payload)
+	}
+	if len(askCalls) != 1 {
+		t.Fatalf("restored ask AI calls = %d, want 1", len(askCalls))
+	}
+	if call := <-askCalls; call.vttText != featureVTT || call.question != "What is this about?" {
+		t.Fatalf("ask args = %+v, want transcript and question", call)
+	}
+
+	// Enabling AI Ask with subtitles on lets the question through to the AI
+	// with the transcript.
 	store.UpdateFeatureFlags("ask-video", true, false, false, true)
-	status, payload = ask("ask-video")
+	status, payload = askAbout(t, env, guest, "ask-video", question)
 	if status != http.StatusOK {
 		t.Fatalf("enabled ask status = %d, want 200: %v", status, payload)
 	}
@@ -1183,7 +1683,7 @@ func TestAskFeatureGate(t *testing.T) {
 	}
 
 	// The empty-transcript 400 behavior is unchanged when AI Ask is enabled.
-	status, payload = ask("ask-empty")
+	status, payload = askAbout(t, env, guest, "ask-empty", question)
 	if status != http.StatusBadRequest {
 		t.Fatalf("empty transcript ask status = %d, want 400: %v", status, payload)
 	}
@@ -1195,7 +1695,7 @@ func TestAskFeatureGate(t *testing.T) {
 	}
 
 	// Disabled wins over empty transcript: no AI call in either case.
-	status, payload = ask("ask-disabled-empty")
+	status, payload = askAbout(t, env, guest, "ask-disabled-empty", question)
 	if status != http.StatusForbidden {
 		t.Fatalf("disabled empty ask status = %d, want 403: %v", status, payload)
 	}

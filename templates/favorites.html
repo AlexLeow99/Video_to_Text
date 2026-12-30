@@ -106,7 +106,7 @@
         <div class="favorites-list" id="favoritesGrid"{{if not .favorites}} hidden{{end}}>
             {{range .favorites}}
             {{$fav := .}}
-            <article class="cache-entry favorite-entry" data-favorite-card="{{.Filename}}" data-favorite-folder="{{.FavoriteFolderID}}">
+            <article class="cache-entry favorite-entry" data-favorite-card="{{.Filename}}" data-favorite-folder="{{.FavoriteFolderID}}" data-favorite-folders="{{range $i, $id := .FavoriteFolderIDs}}{{if $i}},{{end}}{{$id}}{{end}}">
                 <a class="cache-entry-thumb favorite-entry-thumb" href="/player/{{.Filename}}" aria-label="{{T "library.play"}} {{.Title}}">
                     <img src="/cover/{{.Filename}}" alt="{{.Title}}" loading="lazy">
                     {{if not .Published}}<span class="chip yellow favorite-unpublished">{{T "player.unpublished_badge"}}</span>{{end}}
@@ -128,15 +128,19 @@
                         </span>
                     </div>
                     <div class="favorite-folder-row">
-                        <label class="favorite-folder-label" for="favoriteFolderSelect-{{.Filename}}">
+                        <span class="favorite-folder-label">
                             <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.5A2.5 2.5 0 0 1 6 5h3.2l1.8 2H18a2.5 2.5 0 0 1 2.5 2.5v7A2.5 2.5 0 0 1 18 19H6a2.5 2.5 0 0 1-2.5-2.5v-9Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
                             {{T "library.favorite_folder"}}
-                        </label>
-                        <select class="favorite-folder-select" id="favoriteFolderSelect-{{.Filename}}" data-favorite-move="{{.Filename}}" aria-label="{{T "library.move_to_folder_aria" "title" .Title}}">
-                            {{range $.folders}}
-                            <option value="{{.ID}}"{{if eq .ID $fav.FavoriteFolderID}} selected{{end}}>{{.DisplayName}}</option>
-                            {{end}}
-                        </select>
+                        </span>
+                        <button class="favorite-folder-trigger" type="button"
+                                id="favoriteFolderTrigger-{{.Filename}}"
+                                data-favorite-folder-trigger="{{.Filename}}"
+                                data-favorite-folder-trigger-title="{{.Title}}"
+                                aria-haspopup="menu" aria-expanded="false"
+                                aria-label="{{T "library.favorite_folders_edit_aria" "title" .Title}}">
+                            <span class="favorite-folder-trigger-text" data-favorite-folder-trigger-text>{{range $.folders}}{{if eq .ID $fav.FavoriteFolderID}}{{.DisplayName}}{{end}}{{end}}</span>
+                            <svg class="ui-icon favorite-folder-trigger-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                        </button>
                     </div>
                 </div>
                 <div class="cache-entry-actions favorite-entry-actions">

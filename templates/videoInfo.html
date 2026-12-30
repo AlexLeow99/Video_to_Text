@@ -68,30 +68,6 @@
                             <small>{{T "upload.feature_subtitles_desc"}}</small>
                         </span>
                     </label>
-                    <label class="feature-option">
-                        <input type="hidden" name="featureAISummary" value="0">
-                        <input type="checkbox" name="featureAISummary" value="1"{{if .targets.FeatureAISummary}} checked{{end}}>
-                        <span>
-                            <strong>{{T "upload.feature_ai_summary"}}</strong>
-                            <small>{{T "upload.feature_ai_summary_desc"}}</small>
-                        </span>
-                    </label>
-                    <label class="feature-option">
-                        <input type="hidden" name="featureAITags" value="0">
-                        <input type="checkbox" name="featureAITags" value="1"{{if .targets.FeatureAITags}} checked{{end}}>
-                        <span>
-                            <strong>{{T "upload.feature_ai_tags"}}</strong>
-                            <small>{{T "upload.feature_ai_tags_desc"}}</small>
-                        </span>
-                    </label>
-                    <label class="feature-option">
-                        <input type="hidden" name="featureAIAsk" value="0">
-                        <input type="checkbox" name="featureAIAsk" value="1"{{if .targets.FeatureAIAsk}} checked{{end}}>
-                        <span>
-                            <strong>{{T "upload.feature_ai_ask"}}</strong>
-                            <small>{{T "upload.feature_ai_ask_desc"}}</small>
-                        </span>
-                    </label>
                 </div>
             </fieldset>
 
@@ -113,7 +89,7 @@
                 <p class="muted field-hint">{{T "edit.generate_subtitle_hint" "language" (or .targets.Language "Auto-Detect") "model" (or .targets.Model "small")}}</p>
             </div>
 
-            <div class="field{{if not .targets.FeatureAISummary}} is-feature-hidden{{end}}" data-feature-show="summary">
+            <div class="field{{if not .targets.FeatureSubtitles}} is-feature-hidden{{end}}" data-feature-show="subtitles">
                 <label for="summaryLanguage">{{T "upload.summary_language"}}</label>
                 <select id="summaryLanguage" name="summaryLanguage">
                     {{range .summaryLanguages}}
@@ -122,20 +98,20 @@
                 </select>
             </div>
 
-            <div class="field{{if not .targets.FeatureAISummary}} is-feature-hidden{{end}}" data-feature-show="summary">
+            <div class="field">
                 <label for="summarize">{{T "edit.description_label"}}</label>
                 <textarea id="summarize" name="summarize" placeholder="{{T "edit.description_placeholder"}}">{{.targets.Summarize}}</textarea>
                 {{if not .hasTranscript}}
-                <p class="muted edit-note" id="summaryNeedsVtt" style="margin-top:8px;">{{T "edit.description_needs_vtt"}}</p>
+                <p class="muted edit-note{{if not .targets.FeatureSubtitles}} is-feature-hidden{{end}}" data-feature-show="subtitles" id="summaryNeedsVtt" style="margin-top:8px;">{{T "edit.description_needs_vtt"}}</p>
                 {{end}}
             </div>
 
             <div class="btn-row">
                 <button class="btn primary" type="submit" formaction="/videoInfo">{{T "edit.save"}}</button>
-                <button class="btn soft{{if not .targets.FeatureAISummary}} is-feature-hidden{{end}}" type="submit" formaction="/resummarize" data-feature-show="summary">{{T "edit.regenerate"}}</button>
+                <button class="btn soft{{if not .targets.FeatureSubtitles}} is-feature-hidden{{end}}" type="submit" formaction="/resummarize" data-feature-show="subtitles">{{T "edit.regenerate"}}</button>
             </div>
 
-            <div class="tags-module{{if not .targets.FeatureAITags}} is-feature-hidden{{end}}" id="tagsField" data-feature-show="tags">
+            <div class="tags-module" id="tagsField">
                 <div class="field-label-row">
                     <label for="tagInput">{{T "edit.tags_label"}}</label>
                 </div>
@@ -153,9 +129,9 @@
                 <div class="tag-add-row">
                     <input type="text" id="tagInput" maxlength="32" placeholder="{{T "edit.tag_placeholder"}}" aria-label="{{T "edit.tag_placeholder"}}">
                     <button class="btn ghost small" id="tagAddBtn" type="button">{{T "edit.add_tag"}}</button>
-                    <button class="btn soft small" id="generateTagsBtn" type="submit" formaction="/regenerateTags" data-loading-tip="{{T "edit.loading_tags_tip"}}">{{T "edit.generate_tags"}}</button>
+                    <button class="btn soft small{{if not .targets.FeatureSubtitles}} is-feature-hidden{{end}}" id="generateTagsBtn" type="submit" formaction="/regenerateTags" data-feature-show="subtitles" data-loading-tip="{{T "edit.loading_tags_tip"}}">{{T "edit.generate_tags"}}</button>
                 </div>
-                {{if not .hasTranscript}}<p class="muted field-hint" id="tagsNeedVtt">{{T "edit.tags_need_vtt"}}</p>{{end}}
+                {{if not .hasTranscript}}<p class="muted field-hint{{if not .targets.FeatureSubtitles}} is-feature-hidden{{end}}" data-feature-show="subtitles" id="tagsNeedVtt">{{T "edit.tags_need_vtt"}}</p>{{end}}
             </div>
         </form>
     </div>

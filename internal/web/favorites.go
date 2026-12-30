@@ -128,6 +128,63 @@ func favoriteFoldersDefaultID(folders []store.FavoriteFolder) int64 {
 	return 0
 }
 
+// favoriteAssignmentsPayloads returns the legacy primary-folder map and the
+// multi-folder membership map for every favorite the user owns. It is shared
+// by get /api/favorites and the favorite-folder mutation responses so clients
+// can resync after a folder delete moves memberships to the default folder.
+func favoriteAssignmentsPayloads(user string) (map[string]int64, map[string][]int64, error) {
+	memberships, err := store.ListFavoriteFolderAssignments(user)
+	if err != nil {
+		return nil, nil, err
+	}
+	primary := make(map[string]int64, len(memberships))
+	for filename, folderIDs := range memberships {
+		if len(folderIDs) > 0 {
+			primary[filename] = folderIDs[0]
+		}
+	}
+	return primary, memberships, nil
+}
+
+// applyFavoriteFolderMemberships decorates visible favorites with their primary
+// folder and full, display-ordered membership list. It returns per-folder counts
+// (one per membership, so a video in two folders counts once in each) and the
+// primary/multi assignment maps embedded in the page. Favorites without a
+// usable membership fall back to the default folder, mirroring the store.
+func applyFavoriteFolderMemberships(favorites []store.Upload, folders []store.FavoriteFolder, memberships map[string][]int64, defaultID int64) (map[int64]int, map[string]int64, map[string][]int64) {
+	known := make(map[int64]bool, len(folders))
+	for _, folder := range folders {
+		known[folder.ID] = true
+	}
+	folderCounts := map[int64]int{}
+	assignments := map[string]int64{}
+	folderAssignments := map[string][]int64{}
+	for i := range favorites {
+		ids := make([]int64, 0, len(memberships[favorites[i].Filename]))
+		for _, id := range memberships[favorites[i].Filename] {
+			if known[id] {
+				ids = append(ids, id)
+			}
+		}
+		if len(ids) == 0 && known[defaultID] {
+			ids = []int64{defaultID}
+		}
+		favorites[i].FavoriteFolderID = 0
+		favorites[i].FavoriteFolderIDs = []int64{}
+		if len(ids) == 0 {
+			continue
+		}
+		favorites[i].FavoriteFolderID = ids[0]
+		favorites[i].FavoriteFolderIDs = ids
+		assignments[favorites[i].Filename] = ids[0]
+		folderAssignments[favorites[i].Filename] = append([]int64(nil), ids...)
+		for _, id := range ids {
+			folderCounts[id]++
+		}
+	}
+	return folderCounts, assignments, folderAssignments
+}
+
 // handleFavorites renders the signed-in user's account favorites (grouped by
 // their custom folders) and the browser-local offline cache manager (rendered
 // by cache.js).
@@ -148,31 +205,26 @@ func (s *server) handleFavorites(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Could not load favorites.", http.StatusInternalServerError)
 		return
 	}
-	assignments, err := store.ListFavoriteAssignments(user)
+	memberships, err := store.ListFavoriteFolderAssignments(user)
 	if err != nil {
-		log.Printf("list favorite assignments for %s: %v", user, err)
+		log.Printf("list favorite folder memberships for %s: %v", user, err)
+		memberships = map[string][]int64{}
 	}
 	defaultID := favoriteFoldersDefaultID(folders)
-	folderCounts := map[int64]int{}
-	for i := range favorites {
-		folderID := assignments[favorites[i].Filename]
-		if folderID <= 0 {
-			folderID = defaultID
-		}
-		favorites[i].FavoriteFolderID = folderID
-		folderCounts[folderID]++
-	}
+	folderCounts, assignments, favoriteFolderIDs := applyFavoriteFolderMemberships(favorites, folders, memberships, defaultID)
 	applyFavoriteCounts(favorites)
 	displayFolders := localizedFavoriteFolders(r, folders)
 	for i := range displayFolders {
 		displayFolders[i].Count = folderCounts[displayFolders[i].ID]
 	}
 	renderPage(w, r, "favorites", T(r, "library.title"), data{
-		"favorites":           favorites,
-		"favoriteCount":       len(favorites),
-		"folders":             displayFolders,
-		"favoriteFoldersData": favoriteFolderListJSON(r, folders),
-		"defaultFolderID":     defaultID,
+		"favorites":               favorites,
+		"favoriteCount":           len(favorites),
+		"folders":                 displayFolders,
+		"favoriteFoldersData":     favoriteFolderListJSON(r, folders),
+		"defaultFolderID":         defaultID,
+		"favoriteAssignmentsData": assignments,
+		"favoriteFolderIDs":       favoriteFolderIDs,
 	})
 }
 
@@ -197,33 +249,40 @@ func (s *server) handleFavoritesList(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": T(r, "library.load_failed")})
 		return
 	}
-	assignments, err := store.ListFavoriteAssignments(user)
+	memberships, err := store.ListFavoriteFolderAssignments(user)
 	if err != nil {
-		log.Printf("list favorite assignments for %s: %v", user, err)
+		log.Printf("list favorite folder memberships for %s: %v", user, err)
+		memberships = map[string][]int64{}
 	}
 	filenames := make([]string, 0, len(favorites))
 	visibleAssignments := map[string]int64{}
+	visibleFolderAssignments := map[string][]int64{}
+	defaultID := favoriteFoldersDefaultID(folders)
 	for _, favorite := range favorites {
 		filenames = append(filenames, favorite.Filename)
-		if folderID := assignments[favorite.Filename]; folderID > 0 {
-			visibleAssignments[favorite.Filename] = folderID
+		ids := memberships[favorite.Filename]
+		if len(ids) == 0 && defaultID > 0 {
+			ids = []int64{defaultID}
 		}
+		if len(ids) == 0 {
+			continue
+		}
+		visibleAssignments[favorite.Filename] = ids[0]
+		visibleFolderAssignments[favorite.Filename] = append([]int64(nil), ids...)
 	}
-	defaultID := favoriteFoldersDefaultID(folders)
 	writeJSON(w, http.StatusOK, map[string]any{
-		"favorites":   filenames,
-		"count":       len(filenames),
-		"folders":     favoriteFolderListJSON(r, folders),
-		"assignments": visibleAssignments,
-		"default_id":  defaultID,
+		"favorites":          filenames,
+		"count":              len(filenames),
+		"folders":            favoriteFolderListJSON(r, folders),
+		"assignments":        visibleAssignments,
+		"folder_assignments": visibleFolderAssignments,
+		"default_id":         defaultID,
 	})
 }
 
-// favoriteFolderNameFor loads the localized folder name for a favorite. It
-// returns an empty string when the folder cannot be resolved.
-func favoriteFolderNameFor(r *http.Request, user, filename string) string {
-	folderID, err := store.FavoriteFolderIDFor(filename, user)
-	if err != nil || folderID <= 0 {
+// favoriteFolderNameForID resolves the localized display name for folderID.
+func favoriteFolderNameForID(r *http.Request, user string, folderID int64) string {
+	if folderID <= 0 {
 		return ""
 	}
 	folders, err := store.ListFavoriteFolders(user)
@@ -238,10 +297,45 @@ func favoriteFolderNameFor(r *http.Request, user, filename string) string {
 	return ""
 }
 
+// favoriteFolderNameFor loads the localized folder name for a favorite's
+// primary folder. It returns an empty string when the folder cannot be
+// resolved.
+func favoriteFolderNameFor(r *http.Request, user, filename string) string {
+	folderID, err := store.FavoriteFolderIDFor(filename, user)
+	if err != nil || folderID <= 0 {
+		return ""
+	}
+	return favoriteFolderNameForID(r, user, folderID)
+}
+
+// favoriteJSONPayload builds the favorite state body shared by GET and POST.
+// folderIDs is sorted in folder display order (primary first) and is rendered
+// as [] when the viewer has not favorited the video.
+func favoriteJSONPayload(r *http.Request, filename, user string, favorited bool, folderIDs []int64) map[string]any {
+	if folderIDs == nil {
+		folderIDs = []int64{}
+	}
+	folderID := int64(0)
+	folderName := ""
+	if favorited && len(folderIDs) > 0 {
+		folderID = folderIDs[0]
+		folderName = favoriteFolderNameForID(r, user, folderID)
+	}
+	count, _ := store.FavoriteCount(filename)
+	return map[string]any{
+		"filename": filename, "favorited": favorited,
+		"folder_id": folderID, "folder_name": folderName,
+		"folder_ids": folderIDs, "count": count,
+	}
+}
+
 // handleFavorite reads or updates one video's favorite state. It mirrors the
 // reaction API: login is required, the video must be visible to the caller, and
-// writes must be same-origin JSON. An optional folder_id chooses/moves the
-// favorite folder; omitting it keeps an existing folder or uses the default.
+// writes must be same-origin JSON. Writes accept either the multi-folder
+// folder_ids list (an explicit membership set) or the legacy single folder_id
+// (omitting it keeps an existing favorite's folders, or uses the default for a
+// new favorite). favorited=false removes the favorite everywhere; explicit
+// folder ids are still validated first.
 func (s *server) handleFavorite(w http.ResponseWriter, r *http.Request) {
 	user := sessionUser(r)
 	if user == "" {
@@ -264,22 +358,23 @@ func (s *server) handleFavorite(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": T(r, "library.favorite_failed")})
 			return
 		}
-		folderID := int64(0)
-		folderName := ""
+		folderIDs := []int64{}
 		if favorited {
-			folderID, _ = store.FavoriteFolderIDFor(filename, user)
-			folderName = favoriteFolderNameFor(r, user, filename)
+			ids, err := store.FavoriteFolderIDsFor(filename, user)
+			if err != nil {
+				log.Printf("favorite folders %s for %s: %v", filename, user, err)
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": T(r, "library.favorite_failed")})
+				return
+			}
+			folderIDs = ids
 		}
-		count, _ := store.FavoriteCount(filename)
-		writeJSON(w, http.StatusOK, map[string]any{
-			"filename": filename, "favorited": favorited,
-			"folder_id": folderID, "folder_name": folderName, "count": count,
-		})
+		writeJSON(w, http.StatusOK, favoriteJSONPayload(r, filename, user, favorited, folderIDs))
 		return
 	}
 	var body struct {
-		Favorited *bool  `json:"favorited"`
-		FolderID  *int64 `json:"folder_id"`
+		Favorited *bool   `json:"favorited"`
+		FolderID  *int64  `json:"folder_id"`
+		FolderIDs []int64 `json:"folder_ids"`
 	}
 	if !decodeSameOriginJSON(w, r, &body) {
 		return
@@ -288,27 +383,40 @@ func (s *server) handleFavorite(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": T(r, "profile.invalid_request")})
 		return
 	}
-	if err := store.SetFavoriteInFolder(filename, user, *body.Favorited, body.FolderID); err != nil {
-		if errors.Is(err, store.ErrFavoriteFolderNotFound) {
+	// A present-but-empty folder_ids list is never a valid membership set; the
+	// legacy request omits the field entirely.
+	if body.FolderIDs != nil && len(body.FolderIDs) == 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": T(r, "profile.invalid_request")})
+		return
+	}
+	var setErr error
+	if body.FolderIDs != nil {
+		// Multi-folder membership set (takes precedence over the legacy field).
+		setErr = store.SetFavoriteInFolders(filename, user, *body.Favorited, body.FolderIDs)
+	} else {
+		setErr = store.SetFavoriteInFolder(filename, user, *body.Favorited, body.FolderID)
+	}
+	if setErr != nil {
+		if errors.Is(setErr, store.ErrFavoriteFolderNotFound) {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": T(r, "library.folder_not_found")})
 			return
 		}
-		log.Printf("set favorite %s for %s: %v", filename, user, err)
+		log.Printf("set favorite %s for %s: %v", filename, user, setErr)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": T(r, "library.favorite_failed")})
 		return
 	}
 	favorited, _ := store.IsFavorite(filename, user)
-	folderID := int64(0)
-	folderName := ""
+	folderIDs := []int64{}
 	if favorited {
-		folderID, _ = store.FavoriteFolderIDFor(filename, user)
-		folderName = favoriteFolderNameFor(r, user, filename)
+		ids, err := store.FavoriteFolderIDsFor(filename, user)
+		if err != nil {
+			log.Printf("favorite folders %s for %s: %v", filename, user, err)
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": T(r, "library.favorite_failed")})
+			return
+		}
+		folderIDs = ids
 	}
-	count, _ := store.FavoriteCount(filename)
-	writeJSON(w, http.StatusOK, map[string]any{
-		"filename": filename, "favorited": favorited,
-		"folder_id": folderID, "folder_name": folderName, "count": count,
-	})
+	writeJSON(w, http.StatusOK, favoriteJSONPayload(r, filename, user, favorited, folderIDs))
 }
 
 // decodeSameOriginJSON validates a same-origin JSON request body with strict

@@ -52,6 +52,10 @@ type Upload struct {
 	FavoriteCount int
 	// FavoriteFolderID is the folder containing the viewer's favorite.
 	FavoriteFolderID int64
+	// FavoriteFolderIDs lists every folder that contains the viewer's favorite,
+	// in folder display order (the primary folder first). It is filled by the
+	// web layer and is not a column in the uploads table.
+	FavoriteFolderIDs []int64
 	// WatchLater is viewer-specific and filled by the web layer.
 	WatchLater bool
 }
@@ -185,6 +189,12 @@ var schemaStatements = []string{
 		is_default INTEGER NOT NULL DEFAULT 0,
 		sort_order INTEGER NOT NULL DEFAULT 0,
 		created_at TEXT NOT NULL)`,
+	`CREATE TABLE IF NOT EXISTS video_favorite_folders (
+		filename TEXT NOT NULL,
+		username TEXT NOT NULL,
+		folder_id INTEGER NOT NULL,
+		created_at TEXT NOT NULL,
+		PRIMARY KEY (filename, username, folder_id))`,
 	`CREATE TABLE IF NOT EXISTS video_watch_later (
 		filename TEXT NOT NULL,
 		username TEXT NOT NULL,
@@ -197,6 +207,7 @@ var schemaStatements = []string{
 	`CREATE INDEX IF NOT EXISTS idx_comment_reactions_comment ON comment_reactions(comment_id)`,
 	`CREATE INDEX IF NOT EXISTS idx_danmaku_username ON danmaku(username)`,
 	`CREATE INDEX IF NOT EXISTS idx_video_favorites_username ON video_favorites(username, created_at DESC)`,
+	`CREATE INDEX IF NOT EXISTS idx_video_favorite_folders_username ON video_favorite_folders(username, folder_id)`,
 	`CREATE UNIQUE INDEX IF NOT EXISTS idx_favorite_folders_name ON favorite_folders(username, name COLLATE NOCASE)`,
 	`CREATE UNIQUE INDEX IF NOT EXISTS idx_favorite_folders_default ON favorite_folders(username) WHERE is_default = 1`,
 	`CREATE INDEX IF NOT EXISTS idx_video_watch_later_username ON video_watch_later(username, created_at DESC)`,
@@ -224,6 +235,12 @@ func Init(path string) error {
 		return err
 	}
 	migrateLegacy()
+	// Backfill the multi-folder membership table for databases created before
+	// it existed. Lazy entry points repeat this work, so rows inserted behind
+	// the store's back are repaired as well.
+	if err := ensureAllFavoriteFolderMemberships(); err != nil {
+		return err
+	}
 	return nil
 }
 

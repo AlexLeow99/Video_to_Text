@@ -345,13 +345,16 @@ func (s *server) handleCommentPin(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleAsk answers a question about a video using its subtitle transcript.
+// Subtitles are the master switch for the AI Q&A feature: a dormant AI ask
+// flag is not enough while subtitles are off. The gate runs before question
+// validation so a disabled video always gets the localized 403.
 func (s *server) handleAsk(w http.ResponseWriter, r *http.Request) {
 	filename := r.PathValue("filename")
 	record, ok := visibleUploadForAPI(w, r, filename)
 	if !ok {
 		return
 	}
-	if !record.FeatureAIAsk {
+	if !record.FeatureSubtitles || !record.FeatureAIAsk {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": T(r, "flash.ai_ask_disabled")})
 		return
 	}

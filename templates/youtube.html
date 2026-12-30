@@ -25,14 +25,6 @@
                     </span>
                 </label>
                 <label class="feature-option is-feature-hidden" data-feature-show="subtitles">
-                    <input type="hidden" name="autoProcess" value="0">
-                    <input type="checkbox" name="autoProcess" value="1">
-                    <span>
-                        <strong>{{T "upload.feature_auto_process"}}</strong>
-                        <small>{{T "upload.feature_auto_process_desc"}}</small>
-                    </span>
-                </label>
-                <label class="feature-option">
                     <input type="hidden" name="featureAISummary" value="0">
                     <input type="checkbox" name="featureAISummary" value="1">
                     <span>
@@ -40,7 +32,7 @@
                         <small>{{T "upload.feature_ai_summary_desc"}}</small>
                     </span>
                 </label>
-                <label class="feature-option">
+                <label class="feature-option is-feature-hidden" data-feature-show="subtitles">
                     <input type="hidden" name="featureAITags" value="0">
                     <input type="checkbox" name="featureAITags" value="1">
                     <span>
@@ -48,7 +40,7 @@
                         <small>{{T "upload.feature_ai_tags_desc"}}</small>
                     </span>
                 </label>
-                <label class="feature-option">
+                <label class="feature-option is-feature-hidden" data-feature-show="subtitles">
                     <input type="hidden" name="featureAIAsk" value="0">
                     <input type="checkbox" name="featureAIAsk" value="1">
                     <span>
@@ -56,8 +48,16 @@
                         <small>{{T "upload.feature_ai_ask_desc"}}</small>
                     </span>
                 </label>
+                <label class="feature-option feature-option-auto is-feature-hidden" data-feature-show="subtitles">
+                    <input type="hidden" name="autoProcess" value="0">
+                    <input type="checkbox" name="autoProcess" value="1">
+                    <span>
+                        <strong>{{T "upload.feature_auto_process"}}</strong>
+                        <small>{{T "upload.feature_auto_process_desc"}}</small>
+                    </span>
+                </label>
             </div>
-            <p class="feature-options-footnote">{{T "upload.features_footnote"}}</p>
+            <p class="feature-options-footnote is-feature-hidden" data-feature-show="subtitles">{{T "upload.features_footnote"}}</p>
         </fieldset>
 
         <div class="form-grid">

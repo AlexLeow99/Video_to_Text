@@ -619,6 +619,7 @@
                     <button class="library-btn favorite-btn{{if .favorited}} is-favorited{{end}}" id="favoriteBtn" type="button"
                             data-favorite-filename="{{.filename}}" data-favorite-title="{{.targets.Title}}"
                             data-favorite-picker="true" data-favorite-folder="{{.favoriteFolderID}}"
+                            data-favorite-folders="{{range $i, $id := .favoriteFolderIDs}}{{if $i}},{{end}}{{$id}}{{end}}"
                             aria-haspopup="menu" aria-expanded="false"
                             aria-pressed="{{if .favorited}}true{{else}}false{{end}}"
                             aria-label="{{if .favorited}}{{T "library.toggle_aria" "action" (T "library.favorited") "title" .targets.Title}}{{else}}{{T "library.toggle_aria" "action" (T "library.favorite") "title" .targets.Title}}{{end}}">
@@ -660,14 +661,14 @@
         </div>
 
         {{$isOwner := and .user (eq .user .targets.Username)}}
-        {{$showDescription := and .targets.FeatureAISummary (or .showSummary $isOwner)}}
-        {{$showTags := and .targets.FeatureAITags .targets.Tags}}
+        {{$showDescription := and .targets.FeatureSubtitles .targets.FeatureAISummary (or .showSummary $isOwner)}}
+        {{$showTags := and .targets.FeatureSubtitles .targets.FeatureAITags .targets.Tags}}
         {{if or $showDescription $showTags}}
         <section class="panel description-panel" id="summaryPanel">
             <div class="summary-head">
                 <h3>{{if $showDescription}}{{T "player.description_title"}}{{else}}{{T "player.tags_title"}}{{end}}</h3>
                 <div class="summary-head-actions">
-                    {{if and $isOwner .targets.FeatureAISummary}}
+                    {{if and $isOwner .targets.FeatureSubtitles .targets.FeatureAISummary}}
                     <form class="summary-edit-form" action="/manageVideo" method="post">
                         <input type="hidden" name="filename" value="{{.filename}}">
                         <button class="link" type="submit">{{T "player.edit_description"}}</button>
@@ -689,7 +690,7 @@
         </section>
         {{end}}
 
-        {{if .targets.FeatureAIAsk}}
+        {{if and .targets.FeatureSubtitles .targets.FeatureAIAsk}}
         <section class="panel" id="askPanel">
             <h3>{{T "player.ask_title"}}</h3>
             {{if not .hasTranscript}}<p class="ask-needs-subtitle">{{T "player.ask_needs_subtitle"}}</p>{{end}}

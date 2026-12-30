@@ -272,13 +272,30 @@ func TestFavoriteFoldersMigrateLegacySchemaRows(t *testing.T) {
 		}
 	})
 
+	// Init now backfills the default folder and the multi-folder membership
+	// table for legacy favorites (not just the folder_id column), so the row is
+	// already assigned to the default folder before any lazy entry point runs.
 	var folderID int64
 	if err := db.QueryRow(
 		`SELECT folder_id FROM video_favorites WHERE filename = 'old-video' AND username = 'alice'`).Scan(&folderID); err != nil {
 		t.Fatalf("read migrated column: %v", err)
 	}
-	if folderID != 0 {
-		t.Fatalf("legacy rows should start with folder_id 0, got %d", folderID)
+	var initDefaultID int64
+	if err := db.QueryRow(
+		`SELECT id FROM favorite_folders WHERE username = 'alice' AND is_default = 1`).Scan(&initDefaultID); err != nil {
+		t.Fatalf("Init should create the default folder for users with favorites: %v", err)
+	}
+	if folderID != initDefaultID {
+		t.Fatalf("Init backfill assigned folder_id %d, want default %d", folderID, initDefaultID)
+	}
+	var mapped int
+	if err := db.QueryRow(
+		`SELECT COUNT(*) FROM video_favorite_folders
+		 WHERE filename = 'old-video' AND username = 'alice' AND folder_id = ?`, initDefaultID).Scan(&mapped); err != nil {
+		t.Fatalf("read backfilled membership: %v", err)
+	}
+	if mapped != 1 {
+		t.Fatalf("Init should backfill one membership in default %d, got %d", initDefaultID, mapped)
 	}
 	folders, err := ListFavoriteFolders("alice")
 	if err != nil {

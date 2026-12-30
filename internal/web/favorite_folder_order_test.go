@@ -89,20 +89,59 @@ func favoriteFolderManageRowOrderFromPage(t *testing.T, page string) []string {
 	return out
 }
 
-func favoriteFolderMoveOptionsFromPage(t *testing.T, page, filename string) []string {
+// The favorites page renders the folder control as a multi-select trigger
+// button (not a <select>) and exposes the membership set on the card as
+// data-favorite-folders. The helpers below assert that server-rendered
+// contract; the menu itself is built client-side from favoriteFoldersData.
+
+// favoriteCardTagForTest returns the opening <article> tag of one favorite card.
+func favoriteCardTagForTest(t *testing.T, page, filename string) string {
 	t.Helper()
-	re := regexp.MustCompile(`(?s)<select[^>]*\bdata-favorite-move="` + regexp.QuoteMeta(filename) + `"[^>]*>(.*?)</select>`)
-	match := re.FindStringSubmatch(page)
+	re := regexp.MustCompile(`(?s)<article[^>]*\bdata-favorite-card="` + regexp.QuoteMeta(filename) + `"[^>]*>`)
+	tag := re.FindString(page)
+	if tag == "" {
+		t.Fatalf("favorite card %q not found in page", filename)
+	}
+	return tag
+}
+
+// favoriteCardFoldersFromPage returns the card's data-favorite-folders ids in
+// rendered (server display) order.
+func favoriteCardFoldersFromPage(t *testing.T, page, filename string) []string {
+	t.Helper()
+	value := tagAttrForTest(t, favoriteCardTagForTest(t, page, filename), "data-favorite-folders")
+	if value == "" {
+		return []string{}
+	}
+	return strings.Split(value, ",")
+}
+
+// favoriteCardTriggerTagForTest returns the card's folder trigger button tag.
+func favoriteCardTriggerTagForTest(t *testing.T, page, filename string) string {
+	t.Helper()
+	re := regexp.MustCompile(`(?s)<button[^>]*\bdata-favorite-folder-trigger="` + regexp.QuoteMeta(filename) + `"[^>]*>`)
+	tag := re.FindString(page)
+	if tag == "" {
+		t.Fatalf("favorite folder trigger for %q not found in page", filename)
+	}
+	return tag
+}
+
+// favoriteCardTriggerTextForTest returns the localized primary folder label
+// rendered inside the card's folder trigger.
+func favoriteCardTriggerTextForTest(t *testing.T, page, filename string) string {
+	t.Helper()
+	buttonRe := regexp.MustCompile(`(?s)<button[^>]*\bdata-favorite-folder-trigger="` + regexp.QuoteMeta(filename) + `"[^>]*>.*?</button>`)
+	button := buttonRe.FindString(page)
+	if button == "" {
+		t.Fatalf("favorite folder trigger for %q not found in page", filename)
+	}
+	textRe := regexp.MustCompile(`(?s)<span[^>]*\bdata-favorite-folder-trigger-text[^>]*>(.*?)</span>`)
+	match := textRe.FindStringSubmatch(button)
 	if match == nil {
-		t.Fatalf("folder move select for %q not found in page", filename)
+		t.Fatalf("favorite folder trigger text for %q not found in page", filename)
 	}
-	optionRe := regexp.MustCompile(`<option value="(\d+)"`)
-	optionMatches := optionRe.FindAllStringSubmatch(match[1], -1)
-	out := make([]string, 0, len(optionMatches))
-	for _, option := range optionMatches {
-		out = append(out, option[1])
-	}
-	return out
+	return strings.TrimSpace(match[1])
 }
 
 func TestFavoriteFolderReorderAPIGuestAuthAndRequestValidation(t *testing.T) {
@@ -430,16 +469,27 @@ func TestFavoritesPageRendersPersistedFolderOrder(t *testing.T) {
 	if got := favoriteFolderManageRowOrderFromPage(t, page); !reflect.DeepEqual(got, aliceOrderStrings) {
 		t.Fatalf("folder manager row order = %v, want %v", got, aliceOrderStrings)
 	}
-	// The per-card folder select lists the options in the persisted order.
-	if got := favoriteFolderMoveOptionsFromPage(t, page, "alpha"); !reflect.DeepEqual(got, aliceOrderStrings) {
-		t.Fatalf("favorite card select order = %v, want %v", got, aliceOrderStrings)
+	// The card's multi-folder control reflects the favorite's actual primary
+	// folder and full membership set; the menu is built client-side from
+	// favoriteFoldersData, whose persisted order is asserted here and below.
+	alphaCard := favoriteCardTagForTest(t, page, "alpha")
+	if got := tagAttrForTest(t, alphaCard, "data-favorite-folder"); got != strconv.FormatInt(study.ID, 10) {
+		t.Fatalf("alpha card primary folder = %q, want Study %d", got, study.ID)
 	}
-	// The selected option still reflects the favorite's actual folder, not the
-	// display order.
-	if !strings.Contains(page, `<option value="`+strconv.FormatInt(study.ID, 10)+`" selected>Study</option>`) {
-		t.Fatalf("alpha's select should still select Study (folder %d)", study.ID)
+	if got := favoriteCardFoldersFromPage(t, page, "alpha"); !reflect.DeepEqual(got, []string{strconv.FormatInt(study.ID, 10)}) {
+		t.Fatalf("alpha card membership set = %v, want [%d]", got, study.ID)
 	}
-	// The embedded JSON that drives client-side tabs/manager/selects matches.
+	alphaTrigger := favoriteCardTriggerTagForTest(t, page, "alpha")
+	if tagAttrForTest(t, alphaTrigger, "data-favorite-folder-trigger-title") != "Alpha Video" ||
+		tagAttrForTest(t, alphaTrigger, "aria-haspopup") != "menu" ||
+		tagAttrForTest(t, alphaTrigger, "aria-expanded") != "false" ||
+		!strings.Contains(alphaTrigger, `id="favoriteFolderTrigger-alpha"`) {
+		t.Fatalf("alpha folder trigger attributes are wrong: %q", alphaTrigger)
+	}
+	if got := favoriteCardTriggerTextForTest(t, page, "alpha"); got != "Study" {
+		t.Fatalf("alpha folder trigger text = %q, want Study", got)
+	}
+	// The embedded JSON that drives client-side tabs/manager/menus matches.
 	wantFolders := []favoriteFolderJSONTest{
 		{ID: aliceDefault, Name: "Default favorites", IsDefault: true},
 		{ID: books.ID, Name: "Books", IsDefault: false},
@@ -478,8 +528,8 @@ func TestFavoritesPageRendersPersistedFolderOrder(t *testing.T) {
 	if got := favoriteFoldersDataFromPageForTest(t, page); !reflect.DeepEqual(got, wantRenamed) {
 		t.Fatalf("favoriteFoldersData after rename = %+v, want %+v", got, wantRenamed)
 	}
-	if !strings.Contains(page, `<option value="`+strconv.FormatInt(books.ID, 10)+`">Reading</option>`) {
-		t.Fatalf("renamed folder option missing from page")
+	if !strings.Contains(page, `<span class="folder-tab-name">Reading</span>`) {
+		t.Fatalf("renamed folder Reading missing from page tabs")
 	}
 
 	// Deleting a folder removes its tab/row/option while preserving the order
@@ -501,8 +551,8 @@ func TestFavoritesPageRendersPersistedFolderOrder(t *testing.T) {
 	if got := favoriteFolderManageRowOrderFromPage(t, page); !reflect.DeepEqual(got, afterDeleteStrings) {
 		t.Fatalf("folder manager rows after delete = %v, want %v", got, afterDeleteStrings)
 	}
-	if got := favoriteFolderMoveOptionsFromPage(t, page, "alpha"); !reflect.DeepEqual(got, afterDeleteStrings) {
-		t.Fatalf("card select after delete = %v, want %v", got, afterDeleteStrings)
+	if got := favoriteCardFoldersFromPage(t, page, "alpha"); !reflect.DeepEqual(got, []string{strconv.FormatInt(study.ID, 10)}) {
+		t.Fatalf("alpha card membership set after delete = %v, want [%d]", got, study.ID)
 	}
 	if strings.Contains(page, `data-folder-tab="`+strconv.FormatInt(books.ID, 10)+`"`) || strings.Contains(page, `data-folder-row="`+strconv.FormatInt(books.ID, 10)+`"`) {
 		t.Fatalf("deleted folder %d is still rendered", books.ID)
@@ -522,8 +572,11 @@ func TestFavoritesPageRendersPersistedFolderOrder(t *testing.T) {
 	if got := favoriteFolderManageRowOrderFromPage(t, page); !reflect.DeepEqual(got, wantAfterCreateStrings) {
 		t.Fatalf("folder manager rows after create = %v, want %v", got, wantAfterCreateStrings)
 	}
-	if got := favoriteFolderMoveOptionsFromPage(t, page, "alpha"); !reflect.DeepEqual(got, wantAfterCreateStrings) {
-		t.Fatalf("card select after create = %v, want %v", got, wantAfterCreateStrings)
+	if got := favoriteCardFoldersFromPage(t, page, "alpha"); !reflect.DeepEqual(got, []string{strconv.FormatInt(study.ID, 10)}) {
+		t.Fatalf("alpha card membership set after create = %v, want [%d]", got, study.ID)
+	}
+	if got := favoriteCardTriggerTextForTest(t, page, "alpha"); got != "Study" {
+		t.Fatalf("alpha folder trigger text after create = %q, want Study", got)
 	}
 
 	// Bob's page only shows Bob's folders, pinned default first, and is
@@ -540,8 +593,11 @@ func TestFavoritesPageRendersPersistedFolderOrder(t *testing.T) {
 	if got := favoriteFolderManageRowOrderFromPage(t, bobPage); !reflect.DeepEqual(got, bobOrderStrings) {
 		t.Fatalf("bob folder manager rows = %v, want %v", got, bobOrderStrings)
 	}
-	if got := favoriteFolderMoveOptionsFromPage(t, bobPage, "beta"); !reflect.DeepEqual(got, bobOrderStrings) {
-		t.Fatalf("bob card select = %v, want %v", got, bobOrderStrings)
+	if got := favoriteCardFoldersFromPage(t, bobPage, "beta"); !reflect.DeepEqual(got, []string{strconv.FormatInt(bobFolder.ID, 10)}) {
+		t.Fatalf("bob card membership set = %v, want [%d]", got, bobFolder.ID)
+	}
+	if got := favoriteCardTriggerTextForTest(t, bobPage, "beta"); got != "Bob Folder" {
+		t.Fatalf("bob folder trigger text = %q, want Bob Folder", got)
 	}
 	wantBobFolders := []favoriteFolderJSONTest{
 		{ID: bobDefault, Name: "Default favorites", IsDefault: true},

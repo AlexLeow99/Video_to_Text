@@ -67,7 +67,7 @@ func TestOfflineShellAndServiceWorkerRoutes(t *testing.T) {
 		t.Fatalf("Service-Worker-Allowed = %q, want /", got)
 	}
 	for _, want := range []string{
-		"mikufans-offline-shell-v3",
+        "mikufans-offline-shell-v4",
 		"skipWaiting",
 		"clients.claim",
 		"request.mode !== 'navigate'",

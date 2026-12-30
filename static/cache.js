@@ -7,9 +7,10 @@
     'use strict';
 
     var CACHE_NAME = 'mikufans-media-v1';
-    var SHELL_CACHE = 'mikufans-offline-shell-v3';
+    var SHELL_CACHE = 'mikufans-offline-shell-v4';
     var SHELL_URL = '/offline';
     var META_KEY = 'mikufans.videoCache.v1';
+    var PROGRESS_KEY = 'mikufans.offlineProgress.v1';
     var LANG_KEY = 'mikufans.uiLang';
     var VIDEO_PREFIX = '/__mikufans_cache__/video/';
     var COVER_PREFIX = '/__mikufans_cache__/cover/';
@@ -152,6 +153,94 @@
         return entry && entry.danmakuUpdatedAt
             ? txt('library.cache_danmaku_update')
             : txt('library.cache_danmaku_download');
+    }
+
+    // ------------------------------------------------------------ offline playback progress
+
+    // The offline shell (static/offline.html) writes this shared record; the
+    // cache manager only reads it, plus deletes the matching entry when its
+    // cache is removed. Keep the key and shape in sync with the offline player:
+    // {"version":1,"entries":{"<filename>":{"time":<s>,"duration":<s>,"updatedAt":"<iso>"}}}
+    function readProgressEntries() {
+        try {
+            var raw = window.localStorage.getItem(PROGRESS_KEY);
+            if (!raw) return null;
+            var parsed = JSON.parse(raw);
+            if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+            if (parsed.version != null && parsed.version !== 1) return null;
+            var entries = parsed.entries;
+            if (!entries || typeof entries !== 'object' || Array.isArray(entries)) return null;
+            return entries;
+        } catch (err) {
+            return null;
+        }
+    }
+    function formatClock(value) {
+        var total = Number(value);
+        if (!isFinite(total) || total < 0) total = 0;
+        total = Math.floor(total);
+        var hours = Math.floor(total / 3600);
+        var minutes = Math.floor((total % 3600) / 60);
+        var seconds = total % 60;
+        var ss = seconds < 10 ? '0' + seconds : String(seconds);
+        if (hours > 0) {
+            var mm = minutes < 10 ? '0' + minutes : String(minutes);
+            return hours + ':' + mm + ':' + ss;
+        }
+        return minutes + ':' + ss;
+    }
+    // Returns null unless the stored entry is usable for display. Finished
+    // takes precedence over resumable; a playhead under 2s that has not
+    // finished shows nothing (the row keeps the plain "Play offline" action).
+    function progressState(filename) {
+        if (!filename) return null;
+        var entries = readProgressEntries();
+        if (!entries || !Object.prototype.hasOwnProperty.call(entries, filename)) return null;
+        var item = entries[filename];
+        if (!item || typeof item !== 'object' || Array.isArray(item)) return null;
+        var time = item.time;
+        var duration = item.duration;
+        if (typeof time !== 'number' || typeof duration !== 'number') return null;
+        if (!isFinite(time) || !isFinite(duration) || time < 0 || duration <= 0) return null;
+        var finished = time >= duration - 2 || time >= duration * 0.98;
+        var resumable = !finished && time >= 2 && (duration - time) > 2;
+        if (!finished && !resumable) return null;
+        var percent = Math.round((time / duration) * 100);
+        if (percent < 0) percent = 0;
+        if (percent > 100) percent = 100;
+        return {
+            finished: finished,
+            percent: percent,
+            time: time,
+            duration: duration,
+            timeText: formatClock(time),
+            durationText: formatClock(duration)
+        };
+    }
+    function progressText(progress) {
+        return progress.finished
+            ? txt('library.cache_finished')
+            : fmt('library.cache_progress_meta', { time: progress.timeText, duration: progress.durationText });
+    }
+    // Best-effort cleanup: a missing/malformed record or a failed localStorage
+    // write must never block removing the cache itself.
+    function clearProgressEntry(filename) {
+        if (!filename) return false;
+        try {
+            var raw = window.localStorage.getItem(PROGRESS_KEY);
+            if (!raw) return false;
+            var parsed = JSON.parse(raw);
+            if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return false;
+            if (parsed.version != null && parsed.version !== 1) return false;
+            var entries = parsed.entries;
+            if (!entries || typeof entries !== 'object' || Array.isArray(entries)) return false;
+            if (!Object.prototype.hasOwnProperty.call(entries, filename)) return false;
+            delete entries[filename];
+            window.localStorage.setItem(PROGRESS_KEY, JSON.stringify({ version: 1, entries: entries }));
+            return true;
+        } catch (err) {
+            return false;
+        }
     }
 
     // ------------------------------------------------------------ metadata + keys
@@ -616,6 +705,7 @@
             if (!saveMeta(next)) throw makeError('storage', 'Could not save cache metadata');
             state.entries = next;
             rebuildMap();
+            clearProgressEntry(filename);
             paintAllCacheButtons();
             document.dispatchEvent(new CustomEvent('cache:change', {
                 detail: { filename: filename, entries: state.entries.slice() }
@@ -785,6 +875,24 @@
         main.appendChild(meta);
         main.appendChild(el('p', 'cache-entry-meta cache-entry-danmaku muted', danmakuMetaText(entry)));
 
+        var progress = progressState(entry.filename);
+        if (progress) {
+            var progressBox = el('div', 'cache-entry-progress');
+            progressBox.setAttribute('data-cache-progress', entry.filename);
+            var track = el('div', 'cache-progress-track');
+            track.setAttribute('role', 'progressbar');
+            track.setAttribute('aria-valuemin', '0');
+            track.setAttribute('aria-valuemax', '100');
+            track.setAttribute('aria-valuenow', String(progress.percent));
+            track.setAttribute('aria-label', fmt('library.cache_progress_aria', { percent: progress.percent }));
+            var fill = el('span', 'cache-progress-fill');
+            fill.style.width = progress.percent + '%';
+            track.appendChild(fill);
+            progressBox.appendChild(track);
+            progressBox.appendChild(el('span', 'cache-entry-progress-text muted', progressText(progress)));
+            main.appendChild(progressBox);
+        }
+
         var actions = el('div', 'cache-entry-actions');
         if (confirming === entry.filename) {
             var confirmBox = el('div', 'cache-entry-confirm');
@@ -815,7 +923,9 @@
             play.className = 'btn primary small';
             play.href = offlineUrl(entry.filename);
             play.setAttribute('data-cache-play', entry.filename);
-            play.textContent = txt('library.cache_play_offline');
+            play.textContent = progress
+                ? txt(progress.finished ? 'library.cache_replay' : 'library.cache_continue')
+                : txt('library.cache_play_offline');
             var removeBtn = makeButton(txt('library.cache_remove'), 'ghost small', 'remove', function () {
                 confirming = entry.filename;
                 renderManager();
@@ -1634,11 +1744,16 @@
     });
 
     window.addEventListener('storage', function (event) {
-        if (event.key !== META_KEY) return;
-        state.entries = readMeta();
-        rebuildMap();
-        paintAllCacheButtons();
-        if (managerPresent()) renderManager();
+        if (event.key === META_KEY) {
+            state.entries = readMeta();
+            rebuildMap();
+            paintAllCacheButtons();
+            if (managerPresent()) renderManager();
+            return;
+        }
+        // The offline player may be open in another tab; repaint the manager
+        // when playback progress is written or cleared.
+        if ((event.key === PROGRESS_KEY || event.key === null) && managerPresent()) renderManager();
     });
 
     window.VideoCache = {

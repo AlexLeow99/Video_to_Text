@@ -423,16 +423,16 @@
                 </div>
             </div>
             <div class="mini-player-ui" id="miniPlayerUi" role="region" aria-label="{{T "player.mini_player"}}" hidden>
-                <button class="mini-player-grip" id="miniMoveBtn" type="button" data-mini-drag="true" aria-label="{{T "player.mini_move"}}" title="{{T "player.mini_drag_hint"}}">
-                    <svg class="ui-icon" aria-hidden="true"><use href="#i-grip"></use></svg>
+                <button class="mini-player-btn mini-player-play" id="miniPlayBtn" type="button" aria-label="{{T "player.video_play"}}" title="{{T "player.video_play"}}">
+                    <svg class="ui-icon mini-play-icon" aria-hidden="true"><use href="#i-play"></use></svg>
+                    <svg class="ui-icon mini-pause-icon" aria-hidden="true"><use href="#i-pause"></use></svg>
                 </button>
                 <div class="mini-player-actions" id="miniPlayerActions">
-                    <button class="mini-player-btn mini-player-play" id="miniPlayBtn" type="button" aria-label="{{T "player.video_play"}}" title="{{T "player.video_play"}}">
-                        <svg class="ui-icon mini-play-icon" aria-hidden="true"><use href="#i-play"></use></svg>
-                        <svg class="ui-icon mini-pause-icon" aria-hidden="true"><use href="#i-pause"></use></svg>
-                    </button>
                     <button class="mini-player-btn" id="miniRestoreBtn" type="button" aria-label="{{T "player.mini_restore"}}" title="{{T "player.mini_restore"}}">
                         <svg class="ui-icon" aria-hidden="true"><use href="#i-mini-restore"></use></svg>
+                    </button>
+                    <button class="mini-player-btn mini-player-close" id="miniCloseBtn" type="button" aria-label="{{T "player.mini_close"}}" title="{{T "player.mini_close"}}">
+                        <svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
                     </button>
                 </div>
             </div>
@@ -724,7 +724,15 @@
             <button class="comment-new-note" id="commentNewNote" type="button" aria-live="polite" hidden>{{T "comments.new_available"}}</button>
             <button class="comment-blocked-note" id="commentBlockedNote" type="button" hidden></button>
             <p class="muted comment-login-hint" id="commentLoginHint"{{if .user}} hidden{{end}}>{{T "comments.login_hint"}} <button class="link" type="button" data-login-open data-login-focus="commentText">{{T "nav.login"}}</button></p>
+            <div class="comment-composer" id="commentComposer">
             <form class="comment-form" id="commentForm" data-max-images="{{.commentImageLimit}}" data-max-bytes="{{.commentImageBytes}}" data-max-pixels="{{.commentImagePixels}}"{{if not .user}} hidden{{end}}>
+                <div class="comment-dock-head" id="commentDockHead">
+                    <span class="comment-dock-title" id="commentDockTitle">{{T "comments.title_count" "count" .commentCount}}</span>
+                    <button class="comment-dock-refresh" id="commentDockRefreshBtn" type="button" aria-label="{{T "comments.refresh"}}" title="{{T "comments.refresh"}}">
+                        <svg class="ui-icon" aria-hidden="true"><use href="#i-refresh"></use></svg>
+                        <span>{{T "comments.refresh_short"}}</span>
+                    </button>
+                </div>
                 <textarea id="commentText" maxlength="500" placeholder="{{T "comments.placeholder"}}"></textarea>
                 <div class="comment-drop-hint" id="commentDropHint" aria-hidden="true">{{T "comments.image_drop"}}</div>
                 <div class="comment-pending" id="commentPending" aria-live="polite" hidden></div>
@@ -737,6 +745,7 @@
                 <p class="comment-image-hint">{{T "comments.image_hint"}}</p>
                 <p class="comment-image-error" id="commentImageError" role="alert" hidden></p>
             </form>
+            </div>
             <div class="comment-list" id="commentList" role="list">
                 {{range .comments}}{{template "commentItem" .}}{{end}}
             </div>

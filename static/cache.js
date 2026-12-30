@@ -7,12 +7,13 @@
     'use strict';
 
     var CACHE_NAME = 'mikufans-media-v1';
-    var SHELL_CACHE = 'mikufans-offline-shell-v2';
+    var SHELL_CACHE = 'mikufans-offline-shell-v3';
     var SHELL_URL = '/offline';
     var META_KEY = 'mikufans.videoCache.v1';
     var LANG_KEY = 'mikufans.uiLang';
     var VIDEO_PREFIX = '/__mikufans_cache__/video/';
     var COVER_PREFIX = '/__mikufans_cache__/cover/';
+    var DANMAKU_PREFIX = '/__mikufans_cache__/danmaku/';
     var SW_TIMEOUT_MS = 8000;
 
     var hasCacheApi = typeof window.caches !== 'undefined'
@@ -25,6 +26,7 @@
         entries: [],
         map: new Map(),
         busy: new Map(),
+        danmakuBusy: new Map(),
         swState: 'idle',
         swPromise: null,
         readyPromise: Promise.resolve()
@@ -98,6 +100,9 @@
     function coverKey(filename) {
         return new URL(COVER_PREFIX + encodeURIComponent(filename), window.location.origin).href;
     }
+    function danmakuKey(filename) {
+        return new URL(DANMAKU_PREFIX + encodeURIComponent(filename), window.location.origin).href;
+    }
     function shellKey() {
         return new URL(SHELL_URL, window.location.origin).href;
     }
@@ -136,6 +141,18 @@
             return date.toISOString().slice(0, 10);
         }
     }
+    function danmakuMetaText(entry) {
+        if (!entry || !entry.danmakuUpdatedAt) return txt('library.cache_danmaku_missing');
+        return fmt('library.cache_danmaku_meta', {
+            count: Number(entry.danmakuCount) || 0,
+            date: formatDate(entry.danmakuUpdatedAt) || txt('library.cached')
+        });
+    }
+    function danmakuActionLabel(entry) {
+        return entry && entry.danmakuUpdatedAt
+            ? txt('library.cache_danmaku_update')
+            : txt('library.cache_danmaku_download');
+    }
 
     // ------------------------------------------------------------ metadata + keys
 
@@ -161,6 +178,11 @@
                 cachedAt: typeof item.cachedAt === 'string' && item.cachedAt ? item.cachedAt : new Date().toISOString()
             };
             if (typeof item.quality === 'string' && item.quality) entry.quality = item.quality.slice(0, 24);
+            if (typeof item.danmakuUpdatedAt === 'string' && item.danmakuUpdatedAt) {
+                entry.danmakuUpdatedAt = item.danmakuUpdatedAt;
+                var count = Number(item.danmakuCount);
+                entry.danmakuCount = isFinite(count) && count > 0 ? Math.floor(count) : 0;
+            }
             out.push(entry);
         });
         return out;
@@ -250,13 +272,28 @@
                     return entry;
                 });
             });
-            return Promise.all(checks).then(function (results) {
-                var kept = results.filter(Boolean);
-                state.entries = kept;
+        return Promise.all(checks).then(function (results) {
+            var kept = results.filter(Boolean);
+            // A preserved metadata record may claim a danmaku snapshot that
+            // is no longer in Cache Storage (e.g. a partial browser cleanup).
+            // Drop the stale claim so the UI offers "Download danmaku".
+            return Promise.all(kept.map(function (entry) {
+                if (!entry.danmakuUpdatedAt) return entry;
+                return cache.match(danmakuKey(entry.filename)).then(function (res) {
+                    if (res) return entry;
+                    var copy = Object.assign({}, entry);
+                    delete copy.danmakuUpdatedAt;
+                    delete copy.danmakuCount;
+                    return copy;
+                }, function () { return entry; });
+            })).then(function (reconciled) {
+                state.entries = reconciled;
                 rebuildMap();
-                if (kept.length !== meta.length) saveMeta(kept);
+                if (reconciled.length !== meta.length || reconciled.some(function (entry, i) { return entry !== kept[i]; })) {
+                    saveMeta(reconciled);
+                }
                 return cache.keys().then(function (requests) {
-                    var known = new Set(kept.map(function (entry) { return entry.filename; }));
+                    var known = new Set(reconciled.map(function (entry) { return entry.filename; }));
                     var removals = [];
                     requests.forEach(function (req) {
                         var pathname = new URL(req.url).pathname;
@@ -268,9 +305,14 @@
                             if (!known.has(filename)) {
                                 removals.push(req);
                                 removals.push(coverKey(filename));
+                                removals.push(danmakuKey(filename));
                             }
                         } else if (pathname.indexOf(COVER_PREFIX) === 0) {
                             encoded = pathname.slice(COVER_PREFIX.length);
+                            try { filename = decodeURIComponent(encoded); } catch (err) { filename = encoded; }
+                            if (!known.has(filename)) removals.push(req);
+                        } else if (pathname.indexOf(DANMAKU_PREFIX) === 0) {
+                            encoded = pathname.slice(DANMAKU_PREFIX.length);
                             try { filename = decodeURIComponent(encoded); } catch (err) { filename = encoded; }
                             if (!known.has(filename)) removals.push(req);
                         }
@@ -280,6 +322,7 @@
                     }));
                 });
             });
+        });
         }).catch(function (err) {
             if (window.console && console.warn) console.warn('cache reconcile failed', err);
             state.entries = readMeta();
@@ -402,6 +445,8 @@
         var task = (async function () {
             var key = videoKey(filename);
             var cover = coverKey(filename);
+            var danmaku = danmakuKey(filename);
+            var danmakuSnapshot = null;
             var cache = null;
             var reader = null;
             try {
@@ -415,6 +460,29 @@
                     }
                     await cache.delete(key);
                     await cache.delete(cover);
+                    await cache.delete(danmaku);
+                }
+                // Download the danmaku snapshot first, then the video. A
+                // danmaku failure never blocks offline video playback; the
+                // user can retry it later with the manual update action.
+                try {
+                    var dmResp = await fetch('/api/danmaku/' + encodeURIComponent(filename), {
+                        method: 'GET',
+                        cache: 'no-store',
+                        credentials: 'same-origin',
+                        signal: signal
+                    });
+                    if (!dmResp.ok) throw makeError('http', 'HTTP ' + dmResp.status);
+                    var dmItems = await dmResp.json();
+                    if (!Array.isArray(dmItems)) throw makeError('invalid', 'Invalid danmaku response');
+                    var dmHeaders = new Headers();
+                    dmHeaders.set('Content-Type', 'application/json; charset=utf-8');
+                    await cache.put(new Request(danmaku), new Response(JSON.stringify(dmItems), { status: 200, statusText: 'OK', headers: dmHeaders }));
+                    danmakuSnapshot = { count: dmItems.length, updatedAt: new Date().toISOString() };
+                } catch (dmErr) {
+                    if ((dmErr && dmErr.name === 'AbortError') || (signal && signal.aborted)) {
+                        throw makeError('canceled', 'Canceled');
+                    }
                 }
                 var resp = await fetch(src, {
                     method: 'GET',
@@ -491,6 +559,10 @@
 
                 var entry = { filename: filename, title: titleText, size: loaded, cachedAt: new Date().toISOString() };
                 if (quality) entry.quality = quality;
+                if (danmakuSnapshot) {
+                    entry.danmakuCount = danmakuSnapshot.count;
+                    entry.danmakuUpdatedAt = danmakuSnapshot.updatedAt;
+                }
                 if (!entry.size) {
                     try {
                         var stored = await cache.match(key);
@@ -521,6 +593,7 @@
                 if (cache) {
                     try { await cache.delete(key); } catch (deleteErr) {}
                     try { await cache.delete(cover); } catch (deleteErr) {}
+                    try { await cache.delete(danmaku); } catch (deleteErr) {}
                 }
                 throw normalizeError(err, signal);
             } finally {
@@ -535,8 +608,9 @@
     function removeVideo(filename) {
         if (!state.supported) return Promise.reject(makeError('unsupported', txt('library.cache_unsupported')));
         if (state.busy.has(filename)) return Promise.reject(makeError('busy', 'Caching in progress'));
+        if (state.danmakuBusy.has(filename)) return Promise.reject(makeError('busy', 'Updating danmaku'));
         return caches.open(CACHE_NAME).then(function (cache) {
-            return Promise.all([cache.delete(videoKey(filename)), cache.delete(coverKey(filename))]);
+            return Promise.all([cache.delete(videoKey(filename)), cache.delete(coverKey(filename)), cache.delete(danmakuKey(filename))]);
         }).then(function () {
             var next = state.entries.filter(function (entry) { return entry.filename !== filename; });
             if (!saveMeta(next)) throw makeError('storage', 'Could not save cache metadata');
@@ -550,6 +624,75 @@
         }).catch(function (err) {
             throw normalizeError(err, null);
         });
+    }
+
+    // Fetch the latest danmaku snapshot for an already cached video. The
+    // manual update is intentionally explicit: no background polling touches
+    // the offline snapshot while the user is just watching.
+    function updateDanmaku(filename, options) {
+        options = options || {};
+        if (!filename) return Promise.reject(makeError('invalid', 'Missing filename'));
+        if (!state.supported) return Promise.reject(makeError('unsupported', txt('library.cache_unsupported')));
+        if (state.busy.has(filename)) return Promise.reject(makeError('busy', 'Caching in progress'));
+        if (state.danmakuBusy.has(filename)) return state.danmakuBusy.get(filename);
+        var task = (async function () {
+            var cache = await caches.open(CACHE_NAME);
+            var video = await cache.match(videoKey(filename));
+            if (!video) throw makeError('missing', 'Cached video missing');
+            var controller = options.controller || (typeof AbortController !== 'undefined' ? new AbortController() : null);
+            var signal = controller ? controller.signal : undefined;
+            var res;
+            try {
+                res = await fetch('/api/danmaku/' + encodeURIComponent(filename), {
+                    method: 'GET',
+                    cache: 'no-store',
+                    credentials: 'same-origin',
+                    signal: signal
+                });
+            } catch (err) {
+                if ((err && err.name === 'AbortError') || (signal && signal.aborted)) throw makeError('canceled', 'Canceled');
+                if (err && err.name === 'TypeError') throw makeError('network', 'Network error');
+                throw makeError('unknown', (err && err.message) || 'Danmaku update failed');
+            }
+            if (!res.ok) throw makeError('http', 'HTTP ' + res.status);
+            var items;
+            try { items = await res.json(); } catch (err) { throw makeError('invalid', 'Invalid danmaku response'); }
+            if (!Array.isArray(items)) throw makeError('invalid', 'Invalid danmaku response');
+            var updatedAt = new Date().toISOString();
+            var headers = new Headers();
+            headers.set('Content-Type', 'application/json; charset=utf-8');
+            await cache.put(new Request(danmakuKey(filename)), new Response(JSON.stringify(items), { status: 200, statusText: 'OK', headers: headers }));
+            var next = state.entries.map(function (entry) {
+                if (entry.filename !== filename) return entry;
+                return Object.assign({}, entry, { danmakuCount: items.length, danmakuUpdatedAt: updatedAt });
+            });
+            if (!next.some(function (entry) { return entry.filename === filename; })) {
+                next = readMeta().map(function (entry) {
+                    if (entry.filename !== filename) return entry;
+                    return Object.assign({}, entry, { danmakuCount: items.length, danmakuUpdatedAt: updatedAt });
+                });
+            }
+            if (!next.some(function (entry) { return entry.filename === filename; })) {
+                throw makeError('missing', 'Cached video metadata missing');
+            }
+            if (!saveMeta(next)) throw makeError('storage', 'Could not save cache metadata');
+            state.entries = next;
+            rebuildMap();
+            paintAllCacheButtons();
+            document.dispatchEvent(new CustomEvent('cache:change', {
+                detail: { filename: filename, entries: state.entries.slice(), danmaku: true }
+            }));
+            return { filename: filename, count: items.length, updatedAt: updatedAt, entry: state.map.get(filename) };
+        })();
+        var tracked = task.then(function (result) {
+            if (state.danmakuBusy.get(filename) === tracked) state.danmakuBusy.delete(filename);
+            return result;
+        }, function (err) {
+            if (state.danmakuBusy.get(filename) === tracked) state.danmakuBusy.delete(filename);
+            throw err;
+        });
+        state.danmakuBusy.set(filename, tracked);
+        return tracked;
     }
 
     // ------------------------------------------------------------ manager (favorites page)
@@ -595,6 +738,24 @@
         if (handler) btn.addEventListener('click', handler);
         return btn;
     }
+    function managerUpdateDanmaku(filename) {
+        if (state.danmakuBusy.has(filename)) return;
+        if (navigator.onLine === false) {
+            toast(txt('library.cache_danmaku_offline'), true);
+            return;
+        }
+        updateDanmaku(filename).then(function (result) {
+            renderManager();
+            toast(fmt('library.cache_danmaku_updated', { count: result.count }));
+            var next = findManagerRowButton(filename, 'data-cache-danmaku');
+            if (next) next.focus({ preventScroll: true });
+        }).catch(function () {
+            renderManager();
+            toast(txt(navigator.onLine === false ? 'library.cache_danmaku_offline' : 'library.cache_danmaku_failed'), true);
+            var next = findManagerRowButton(filename, 'data-cache-danmaku');
+            if (next) next.focus({ preventScroll: true });
+        });
+    }
     function buildManagerRow(entry) {
         var row = el('article', 'cache-entry');
         row.setAttribute('data-cache-entry', entry.filename);
@@ -622,6 +783,7 @@
         }
         main.appendChild(title);
         main.appendChild(meta);
+        main.appendChild(el('p', 'cache-entry-meta cache-entry-danmaku muted', danmakuMetaText(entry)));
 
         var actions = el('div', 'cache-entry-actions');
         if (confirming === entry.filename) {
@@ -642,6 +804,13 @@
             confirmBox.appendChild(remove);
             actions.appendChild(confirmBox);
         } else {
+            var updatingDanmaku = state.danmakuBusy.has(entry.filename);
+            var danmakuBtn = makeButton(updatingDanmaku ? txt('library.cache_danmaku_updating') : danmakuActionLabel(entry), 'ghost small', 'update-danmaku', function () {
+                managerUpdateDanmaku(entry.filename);
+            });
+            danmakuBtn.setAttribute('data-cache-danmaku', entry.filename);
+            if (updatingDanmaku) danmakuBtn.disabled = true;
+            actions.appendChild(danmakuBtn);
             var play = document.createElement('a');
             play.className = 'btn primary small';
             play.href = offlineUrl(entry.filename);
@@ -914,18 +1083,65 @@
         updateProgressDOM(ctx, ctx.progress || { loaded: 0, total: 0, percent: null });
     }
 
+    function buildCacheDanmakuBlock(ctx) {
+        var entry = ctx.entry || state.map.get(ctx.filename) || {};
+        var block = el('div', 'cache-danmaku-block');
+        block.id = 'cacheDialogDanmaku';
+        block.appendChild(el('p', 'cache-danmaku-status muted', danmakuMetaText(entry)));
+        var updating = state.danmakuBusy.has(ctx.filename);
+        var button = makeButton(updating ? txt('library.cache_danmaku_updating') : danmakuActionLabel(entry), 'ghost small', 'update-danmaku', function () {
+            dialogUpdateDanmaku(ctx, button);
+        });
+        button.setAttribute('data-cache-danmaku', ctx.filename);
+        button.setAttribute('data-cache-danmaku-dialog', ctx.filename);
+        if (updating) button.disabled = true;
+        block.appendChild(button);
+        return block;
+    }
+    function refreshDialogDanmakuBlock(ctx) {
+        if (!modal) return;
+        var old = modal.bodyEl.querySelector('#cacheDialogDanmaku');
+        if (old) old.replaceWith(buildCacheDanmakuBlock(ctx));
+    }
+    function dialogUpdateDanmaku(ctx, button) {
+        if (!ctx || state.danmakuBusy.has(ctx.filename)) return;
+        if (navigator.onLine === false) {
+            toast(txt('library.cache_danmaku_offline'), true);
+            return;
+        }
+        if (button) {
+            button.disabled = true;
+            button.textContent = txt('library.cache_danmaku_updating');
+        }
+        updateDanmaku(ctx.filename).then(function (result) {
+            ctx.entry = result.entry || state.map.get(ctx.filename) || ctx.entry;
+            refreshDialogDanmakuBlock(ctx);
+            toast(fmt('library.cache_danmaku_updated', { count: result.count }));
+            var next = modal && modal.bodyEl.querySelector('#cacheDialogDanmaku [data-cache-danmaku]');
+            if (next) next.focus({ preventScroll: true });
+        }).catch(function () {
+            if (button && button.isConnected) {
+                button.disabled = false;
+                button.textContent = danmakuActionLabel(ctx.entry || state.map.get(ctx.filename));
+            }
+            toast(txt(navigator.onLine === false ? 'library.cache_danmaku_offline' : 'library.cache_danmaku_failed'), true);
+        });
+    }
+
     function renderDone(ctx) {
         if (!modal) return;
         setDialogHeader(txt('library.cache_done_title'), ctx.filename, ctx.title);
         updateDialogCloseLabel('done');
         modal.bodyEl.textContent = '';
         var entry = ctx.entry || state.map.get(ctx.filename) || { filename: ctx.filename, title: ctx.title, size: 0 };
+        ctx.entry = entry;
         var result = el('div', 'cache-result');
         result.appendChild(el('span', 'cache-state-icon success', '✓'));
         result.appendChild(el('p', 'cache-result-desc', fmt('library.cache_done_desc', { size: entrySize(entry) })));
         if (entry.quality) {
             result.appendChild(el('p', 'cache-quality-note muted', fmt('library.cache_quality_meta', { quality: entry.quality })));
         }
+        result.appendChild(buildCacheDanmakuBlock(ctx));
         var note = el('p', 'cache-offline-note');
         note.id = 'cacheOfflineNote';
         result.appendChild(note);
@@ -958,6 +1174,7 @@
         if (ctx.entry && ctx.entry.quality) {
             result.appendChild(el('p', 'cache-quality-note muted', fmt('library.cache_quality_meta', { quality: ctx.entry.quality })));
         }
+        result.appendChild(buildCacheDanmakuBlock(ctx));
         var note = el('p', 'cache-offline-note');
         note.id = 'cacheOfflineNote';
         result.appendChild(note);
@@ -1139,13 +1356,20 @@
                     return caches.open(CACHE_NAME).then(function (cache) {
                         return Promise.all([
                             cache.delete(videoKey(ctx.filename)),
-                            cache.delete(coverKey(ctx.filename))
+                            cache.delete(coverKey(ctx.filename)),
+                            cache.delete(danmakuKey(ctx.filename))
                         ]);
                     }).then(function () {
                         if (current === ctx) startCaching(ctx);
                     });
                 }
                 if (!exists && inMeta) {
+                    caches.open(CACHE_NAME).then(function (cache) {
+                        return Promise.all([
+                            cache.delete(coverKey(ctx.filename)),
+                            cache.delete(danmakuKey(ctx.filename))
+                        ]);
+                    }).catch(function () {});
                     state.entries = state.entries.filter(function (entry) { return entry.filename !== ctx.filename; });
                     rebuildMap();
                     saveMeta(state.entries);
@@ -1305,12 +1529,15 @@
                     title: entry.title,
                     size: entry.size,
                     cachedAt: entry.cachedAt,
-                    quality: entry.quality || ''
+                    quality: entry.quality || '',
+                    danmakuCount: entry.danmakuUpdatedAt ? (Number(entry.danmakuCount) || 0) : 0,
+                    danmakuUpdatedAt: entry.danmakuUpdatedAt || ''
                 };
             });
         },
         isCached: function (filename) { return state.map.has(filename); },
         cacheVideo: cacheVideo,
+        updateDanmaku: updateDanmaku,
         removeVideo: removeVideo,
         openDialog: openCacheDialog,
         ensureOfflineShell: ensureOfflineShell,
@@ -1324,7 +1551,8 @@
             return {
                 supported: state.supported,
                 swState: state.swState,
-                busy: Array.from(state.busy.keys())
+                busy: Array.from(state.busy.keys()),
+                danmakuBusy: Array.from(state.danmakuBusy.keys())
             };
         }
     };

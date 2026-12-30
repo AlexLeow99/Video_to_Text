@@ -12,9 +12,9 @@
     var miniActions = document.getElementById('miniPlayerActions');
     var miniPlayBtn = document.getElementById('miniPlayBtn');
     var miniRestoreBtn = document.getElementById('miniRestoreBtn');
-    var miniMoveBtn = document.getElementById('miniMoveBtn');
+    var miniCloseBtn = document.getElementById('miniCloseBtn');
     var videoControls = document.getElementById('videoControls');
-    if (!video || !playerWrap || !spacer || !miniUi || !miniActions || !miniPlayBtn || !miniRestoreBtn || !miniMoveBtn || !videoControls) return;
+    if (!video || !playerWrap || !spacer || !miniUi || !miniActions || !miniPlayBtn || !miniRestoreBtn || !miniCloseBtn || !videoControls) return;
 
     var studio = document.getElementById('danmakuStudio');
     var headerEl = document.querySelector('.site-header');
@@ -37,6 +37,8 @@
     var miniDimensions = null;
     var vhProbe = null;
     var lastInputWasKeyboard = false;
+    var dismissed = false;
+    var commentDock = { active: false, height: 0, left: 0, right: 0 };
 
     function viewportWidth() {
         return Math.max(1, document.documentElement.clientWidth || window.innerWidth || 1);
@@ -65,13 +67,19 @@
         }
         return { width: Math.max(120, Math.round(width)), height: Math.max(68, Math.round(height)) };
     }
+    function dockBottomInset(left, width) {
+        if (!commentDock.active || commentDock.height <= 0) return 0;
+        if (left + width <= commentDock.left - 8 || left >= commentDock.right + 8) return 0;
+        return commentDock.height + 10;
+    }
     function clampPosition(left, top, width, height) {
         var margin = edge();
         var maxLeft = Math.max(margin, viewportWidth() - width - margin);
-        var maxTop = Math.max(margin, viewportHeight() - height - margin);
+        var clampedLeft = Math.max(margin, Math.min(left, maxLeft));
+        var maxTop = Math.max(margin, viewportHeight() - height - margin - dockBottomInset(clampedLeft, width));
         var minTop = Math.min(headerCoverTop() + margin, maxTop);
         return {
-            left: Math.max(margin, Math.min(left, maxLeft)),
+            left: clampedLeft,
             top: Math.max(minTop, Math.min(top, maxTop)),
         };
     }
@@ -146,17 +154,24 @@
     function focusInMini() {
         return miniUi.contains(document.activeElement);
     }
+    function keyboardFocusInMini() {
+        // Mouse/touch clicks leave focus on the clicked button, but that should
+        // not pin the overlay open once the pointer leaves. Only keyboard focus
+        // keeps the chrome visible (and Tab navigation reveals it via keydown).
+        return lastInputWasKeyboard && focusInMini();
+    }
     function scheduleChromeIdle(delay) {
         if (chromeTimer) {
             window.clearTimeout(chromeTimer);
             chromeTimer = 0;
         }
-        if (!active || !canHover || video.paused || video.ended || drag || pointerInside || focusInMini()) return;
+        if (!active || drag || pointerInside || keyboardFocusInMini()) return;
+        var wait = typeof delay === 'number' ? delay : (canHover ? 2200 : 1400);
         chromeTimer = window.setTimeout(function () {
             chromeTimer = 0;
-            if (!active || !canHover || video.paused || video.ended || drag || pointerInside || focusInMini()) return;
+            if (!active || drag || pointerInside || keyboardFocusInMini()) return;
             playerWrap.classList.add('mini-ui-idle');
-        }, typeof delay === 'number' ? delay : 2200);
+        }, wait);
     }
     function showMiniChrome(restartTimer) {
         if (!active) return;
@@ -170,13 +185,11 @@
     function syncPlayUi() {
         var playing = !video.paused && !video.ended;
         miniActions.classList.toggle('is-playing', playing);
+        miniUi.classList.toggle('is-playing', playing);
+        playerWrap.classList.toggle('mini-paused', !playing);
         var label = T(playing ? 'player.video_pause' : 'player.video_play');
         miniPlayBtn.setAttribute('aria-label', label);
         miniPlayBtn.title = label;
-        if (active) {
-            if (playing) showMiniChrome(true);
-            else showMiniChrome(false);
-        }
     }
 
     function showMini() {
@@ -186,6 +199,7 @@
         fallbackAspect = rect.width / rect.height;
         var size = miniSize();
         var focusWasInControls = !!(lastInputWasKeyboard && document.activeElement && videoControls.contains(document.activeElement));
+        dismissed = false;
         lockScrollAnchoring();
 
         // Claim the player's original flow space before taking it out of flow,
@@ -205,12 +219,16 @@
         }
         setPosition(pos.left, pos.top);
         playerWrap.classList.add('player-mini');
-        playerWrap.classList.remove('mini-ui-idle');
+        playerWrap.classList.add('mini-ui-idle');
         miniUi.hidden = false;
         active = true;
         miniDimensions = size;
-        if (playerWrap.matches && playerWrap.matches(':hover')) pointerInside = true;
+        // Touch browsers can keep a sticky :hover on the last tapped element
+        // (including the video that just became the mini). Without real hover
+        // support that must not count as the pointer resting on the window.
+        pointerInside = !!(canHover && playerWrap.matches && playerWrap.matches(':hover'));
         syncPlayUi();
+        if (pointerInside || keyboardFocusInMini()) showMiniChrome(true);
         applyDanmakuScale();
         if (focusWasInControls) miniPlayBtn.focus({ preventScroll: true });
     }
@@ -240,6 +258,7 @@
         playerWrap.classList.remove('player-mini');
         playerWrap.classList.remove('controls-idle');
         playerWrap.classList.remove('mini-ui-idle');
+        playerWrap.classList.remove('mini-paused');
         miniUi.hidden = true;
         spacer.style.height = '';
         delete spacer.dataset.active;
@@ -257,6 +276,7 @@
 
     function restoreToPlayer() {
         if (!active) return;
+        dismissed = false;
         hideMini();
         var header = document.querySelector('.site-header');
         var offset = (header ? header.getBoundingClientRect().height : 0) + 12;
@@ -277,6 +297,14 @@
         }
         var mainPlay = document.getElementById('videoPlayBtn');
         if (mainPlay) mainPlay.focus({ preventScroll: true });
+    }
+
+    function closeMini() {
+        if (!active) return;
+        dismissed = true;
+        try { video.pause(); } catch (err) {}
+        hideMini();
+        scheduleUpdate();
     }
 
     function handleResize() {
@@ -325,6 +353,8 @@
             return;
         }
         if (blocked()) return;
+        if (naturalBottom > cover + EXIT_HYSTERESIS) dismissed = false;
+        if (dismissed) return;
         if (naturalBottom <= cover) showMini();
     }
 
@@ -374,7 +404,6 @@
         if (event.pointerType === 'touch') {
             canHover = false;
             pointerInside = false;
-            showMiniChrome(false);
         } else if (event.pointerType === 'mouse') {
             canHover = true;
         }
@@ -404,7 +433,7 @@
             drag.moved = true;
             suppressClick = true;
             playerWrap.classList.add('is-dragging');
-            showMiniChrome(true);
+            if (canHover) showMiniChrome(true);
             try { playerWrap.setPointerCapture(drag.id); } catch (err) {}
         }
         if (event.cancelable) event.preventDefault();
@@ -447,7 +476,6 @@
         if (event.pointerType === 'touch') {
             canHover = false;
             pointerInside = false;
-            showMiniChrome(false);
             return;
         }
         if (event.pointerType === 'mouse') canHover = true;
@@ -459,7 +487,6 @@
         if (event.pointerType === 'touch') {
             canHover = false;
             pointerInside = false;
-            showMiniChrome(false);
             return;
         }
         if (event.pointerType === 'mouse') canHover = true;
@@ -469,20 +496,17 @@
     playerWrap.addEventListener('pointerleave', function () {
         if (!active) return;
         pointerInside = false;
-        if (!canHover || video.paused || video.ended) return;
+        if (!canHover) return;
         scheduleChromeIdle(600);
     });
     miniUi.addEventListener('focusin', function () {
-        if (active) showMiniChrome(true);
+        if (active && lastInputWasKeyboard) showMiniChrome(true);
     });
     miniUi.addEventListener('focusout', function () {
         window.setTimeout(function () {
-            if (!active || focusInMini()) return;
-            if (video.paused || video.ended) {
-                showMiniChrome(false);
-                return;
-            }
-            if (!pointerInside) scheduleChromeIdle(600);
+            if (!active || keyboardFocusInMini()) return;
+            if (pointerInside) return;
+            playerWrap.classList.add('mini-ui-idle');
         }, 0);
     });
 
@@ -496,33 +520,7 @@
         }
     });
     miniRestoreBtn.addEventListener('click', restoreToPlayer);
-    miniMoveBtn.addEventListener('keydown', function (event) {
-        if (!active) return;
-        var step = event.shiftKey ? 40 : 16;
-        var dx = 0, dy = 0;
-        if (event.key === 'ArrowLeft') dx = -step;
-        else if (event.key === 'ArrowRight') dx = step;
-        else if (event.key === 'ArrowUp') dy = -step;
-        else if (event.key === 'ArrowDown') dy = step;
-        else if (event.key === 'Home') {
-            event.preventDefault();
-            hasCustomPosition = false;
-            var size = miniSize();
-            pos = clampPosition(viewportWidth() - size.width - edge(), viewportHeight() - size.height - edge(), size.width, size.height);
-            setPosition(pos.left, pos.top);
-            showMiniChrome(true);
-            return;
-        } else {
-            return;
-        }
-        event.preventDefault();
-        var rect = playerWrap.getBoundingClientRect();
-        var next = clampPosition(rect.left + dx, rect.top + dy, rect.width, rect.height);
-        pos = next;
-        hasCustomPosition = true;
-        setPosition(next.left, next.top);
-        showMiniChrome(true);
-    });
+    miniCloseBtn.addEventListener('click', closeMini);
     video.addEventListener('play', syncPlayUi);
     video.addEventListener('pause', syncPlayUi);
     video.addEventListener('ended', syncPlayUi);
@@ -549,6 +547,15 @@
         }).observe(headerEl);
     }
     document.addEventListener('auth:login', scheduleUpdate);
+    window.addEventListener('comments:dock', function (event) {
+        var detail = event.detail || {};
+        commentDock.active = !!detail.active;
+        commentDock.height = Number(detail.height) || 0;
+        commentDock.left = Number(detail.left) || 0;
+        commentDock.right = Number(detail.right) || 0;
+        if (active) handleResize();
+        else scheduleUpdate();
+    });
     window.addEventListener('scroll', scheduleUpdate, { passive: true });
     window.addEventListener('resize', handleResize);
     window.addEventListener('pageshow', scheduleUpdate);
@@ -560,6 +567,7 @@
     window.VideoMiniPlayer = {
         isActive: function () { return active; },
         restore: restoreToPlayer,
+        close: closeMini,
         refresh: scheduleUpdate,
     };
 

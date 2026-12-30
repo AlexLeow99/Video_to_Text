@@ -1532,45 +1532,23 @@ body.profile-modal-open { overflow: hidden; }
     position: absolute;
     inset: 0;
     z-index: 110;
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 8px;
     pointer-events: none;
-    transition: opacity 0.16s ease;
 }
 .mini-player-ui[hidden] { display: none !important; }
-.player-wrap.player-mini.mini-ui-idle .mini-player-ui { opacity: 0; }
-.player-wrap.player-mini.mini-ui-idle .mini-player-grip,
-.player-wrap.player-mini.mini-ui-idle .mini-player-btn { pointer-events: none; }
-.mini-player-grip {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 28px;
-    height: 28px;
-    padding: 0;
-    flex: 0 0 auto;
-    -webkit-appearance: none;
-    appearance: none;
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    border-radius: 9px;
-    background: rgba(9, 12, 18, 0.64);
-    color: rgba(255, 255, 255, 0.88);
-    cursor: grab;
-    pointer-events: auto;
-    backdrop-filter: blur(6px);
-    -webkit-backdrop-filter: blur(6px);
-}
-.mini-player-grip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.player-wrap.player-mini.is-dragging .mini-player-grip { cursor: grabbing; }
-.mini-player-grip .ui-icon { width: 14px; height: 14px; opacity: 0.9; }
 .mini-player-actions {
+    position: absolute;
+    top: 8px;
+    right: 8px;
     display: flex;
     align-items: center;
     gap: 5px;
+    opacity: 0;
     pointer-events: none;
+    transition: opacity 0.16s ease;
+}
+.player-wrap.player-mini:not(.mini-ui-idle) .mini-player-actions {
+    opacity: 1;
+    pointer-events: auto;
 }
 .mini-player-btn {
     -webkit-appearance: none;
@@ -1586,7 +1564,7 @@ body.profile-modal-open { overflow: hidden; }
     background: rgba(9, 12, 18, 0.64);
     color: #fff;
     cursor: pointer;
-    pointer-events: auto;
+    pointer-events: inherit;
     backdrop-filter: blur(6px);
     -webkit-backdrop-filter: blur(6px);
     transition: background 0.14s ease, transform 0.13s var(--ease-out);
@@ -1595,9 +1573,37 @@ body.profile-modal-open { overflow: hidden; }
 .mini-player-btn:active { transform: scale(0.94); }
 .mini-player-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .mini-player-btn .ui-icon { width: 16px; height: 16px; }
+.mini-player-close:hover { background: rgba(156, 48, 65, 0.92); }
+.mini-player-play {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 42px;
+    height: 42px;
+    margin: -21px 0 0 -21px;
+    border-radius: 50%;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.16s ease, background 0.14s ease, transform 0.13s var(--ease-out);
+}
+.mini-player-play .ui-icon { width: 21px; height: 21px; }
 .mini-player-play .mini-pause-icon { display: none; }
-.mini-player-actions.is-playing .mini-player-play .mini-play-icon { display: none; }
-.mini-player-actions.is-playing .mini-player-play .mini-pause-icon { display: block; }
+.mini-player-ui.is-playing .mini-player-play .mini-play-icon { display: none; }
+.mini-player-ui.is-playing .mini-player-play .mini-pause-icon { display: block; }
+.player-wrap.player-mini:not(.mini-ui-idle) .mini-player-play,
+.player-wrap.player-mini.mini-paused .mini-player-play {
+    opacity: 1;
+    pointer-events: auto;
+}
+@media (hover: none), (pointer: coarse) {
+    /* Touch screens have no hover: when playback is paused, reveal the
+       top-right actions together with the centered play control. */
+    .player-wrap.player-mini.mini-paused .mini-player-actions,
+    .player-wrap.player-mini.mini-paused:not(.mini-ui-idle) .mini-player-actions {
+        opacity: 1;
+        pointer-events: auto;
+    }
+}
 
 .danmaku-layer {
     position: absolute;
@@ -2322,8 +2328,86 @@ a.tag-chip:hover { border-color: var(--accent-ink); color: var(--accent-ink); te
 .comment-new-note:active { transform: scale(0.98); }
 .comment-new-note:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .comment-new-note[hidden] { display: none !important; }
+.comment-composer { position: relative; }
 .comment-form { position: relative; }
 .comment-form textarea { min-height: 64px; margin-bottom: 8px; }
+.comment-dock-head {
+    display: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 7px;
+}
+.comment-dock-title {
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1.3;
+}
+.comment-dock-refresh {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 9px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 11.5px;
+    font-weight: 600;
+    line-height: 1.4;
+    cursor: pointer;
+    transition: color 0.13s ease, border-color 0.13s ease, background 0.13s ease;
+}
+.comment-dock-refresh .ui-icon { width: 13px; height: 13px; }
+.comment-dock-refresh:hover { color: var(--accent-ink); border-color: var(--accent-ink); }
+.comment-dock-refresh:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.comment-dock-refresh:disabled { opacity: 0.55; cursor: progress; }
+.comment-dock-refresh.is-busy .ui-icon { animation: spin 0.8s linear infinite; }
+.comment-dock-refresh.has-new {
+    color: var(--accent-ink);
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.comment-dock-refresh.has-new::after {
+    content: '';
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
+}
+/* Once the inline composer scrolls away, the same form becomes a compact
+   bottom dock so commenting and refreshing never require scrolling back up. */
+.comment-form.is-docked {
+    position: fixed;
+    left: var(--comment-dock-left, 16px);
+    width: var(--comment-dock-width, calc(100vw - 32px));
+    bottom: max(10px, env(safe-area-inset-bottom));
+    z-index: 65;
+    box-sizing: border-box;
+    max-height: min(66vh, calc(100vh - 20px));
+    overflow-y: auto;
+    padding: 10px 12px 11px;
+    border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--border));
+    border-radius: 15px;
+    background: var(--panel);
+    box-shadow: 0 18px 50px rgba(0, 0, 0, 0.5), 0 2px 10px rgba(0, 0, 0, 0.28);
+    -webkit-overflow-scrolling: touch;
+}
+.comment-form.is-docked .comment-dock-head { display: flex; }
+.comment-form.is-docked textarea {
+    min-height: 44px;
+    height: 44px;
+    margin-bottom: 6px;
+    resize: none;
+}
+.comment-form.is-docked .comment-image-hint { display: none; }
+.comment-form.is-docked .comment-pending { margin-bottom: 7px; }
+.comment-form.is-docked .comment-pending-item { width: 58px; height: 58px; }
+.comment-form.is-docked .comment-tools { gap: 8px; }
 .comment-tools {
     display: flex;
     align-items: center;
@@ -4445,6 +4529,20 @@ body.cache-modal-open { overflow: hidden; }
 .cache-state-icon.success { background: color-mix(in srgb, var(--green) 18%, transparent); color: var(--green); }
 .cache-state-icon.error { background: color-mix(in srgb, var(--red) 16%, transparent); color: var(--red); }
 .cache-result-desc { margin: 0; color: var(--text); font-size: 13.5px; line-height: 1.65; }
+.cache-danmaku-block {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 7px 10px;
+    align-self: stretch;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--panel-2);
+}
+.cache-danmaku-status { margin: 0; min-width: 0; font-size: 12px; line-height: 1.5; }
+.cache-danmaku-block .btn { flex: 0 0 auto; white-space: nowrap; }
 .cache-offline-note {
     margin: 2px 0 0;
     padding: 8px 10px;

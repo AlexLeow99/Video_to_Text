@@ -330,9 +330,38 @@ button:focus-visible, a:focus-visible, video:focus-visible {
     box-shadow: 0 20px 60px rgba(0, 0, 0, 0.28);
 }
 #offlineVideo { display: block; width: 100%; max-height: 72vh; background: #000; object-fit: contain; }
+.offline-danmaku-layer {
+    position: absolute;
+    inset: 0 0 46px 0;
+    z-index: 1;
+    overflow: hidden;
+    pointer-events: none;
+    transition: opacity 0.16s ease;
+}
+.offline-danmaku-layer.is-hidden { opacity: 0 !important; }
+.offline-danmaku-layer .danmaku-item {
+    position: absolute;
+    left: 0;
+    white-space: nowrap;
+    font-size: 22px;
+    font-weight: 700;
+    text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.9), 0 0 6px rgba(0, 0, 0, 0.6);
+    will-change: transform;
+}
+.offline-danmaku-layer .danmaku-fixed {
+    left: 50%;
+    transform: translateX(-50%);
+}
+.offline-danmaku-layer .danmaku-pro {
+    line-height: 1.12;
+    white-space: pre;
+    text-align: left;
+    font-weight: 400;
+}
 .video-status {
     position: absolute;
     inset: 0;
+    z-index: 4;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -358,6 +387,7 @@ button:focus-visible, a:focus-visible, video:focus-visible {
 .big-play {
     position: absolute;
     inset: 0;
+    z-index: 5;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -385,6 +415,26 @@ button:focus-visible, a:focus-visible, video:focus-visible {
 }
 .big-play:hover .big-play-circle { transform: scale(1.05); }
 .big-play-circle svg { width: 28px; height: 28px; margin-left: 2px; }
+.player-danmaku-tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 10px;
+    margin-top: 12px;
+    padding: 9px 11px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--panel) 76%, transparent);
+}
+.offline-danmaku-status {
+    flex: 1 1 180px;
+    min-width: 0;
+    color: var(--muted);
+    font-size: 12.5px;
+    line-height: 1.5;
+}
+.player-danmaku-tools .btn { min-height: 30px; padding: 5px 11px; font-size: 12px; }
+.player-danmaku-tools .btn:disabled { opacity: 0.6; cursor: progress; }
 .player-note { margin: 12px 2px 0; color: var(--muted); font-size: 12.5px; line-height: 1.6; }
 .player-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 16px; }
 .player-confirm {
@@ -442,6 +492,7 @@ button:focus-visible, a:focus-visible, video:focus-visible {
     .video-shell { border-radius: 14px; }
     .big-play-circle { width: 54px; height: 54px; }
     .player-actions > .btn { flex: 1 1 auto; }
+    .player-danmaku-tools .btn { flex: 1 1 auto; }
 }
 @media (max-width: 390px) {
     .offline-header { flex-wrap: wrap; row-gap: 10px; }
@@ -517,6 +568,7 @@ button:focus-visible, a:focus-visible, video:focus-visible {
         </div>
         <div class="video-shell" id="videoShell">
             <video id="offlineVideo" controls playsinline preload="metadata"></video>
+            <div class="offline-danmaku-layer" id="offlineDanmakuLayer" aria-hidden="true"></div>
             <div class="video-status" id="videoStatus" role="status">
                 <span class="spinner" aria-hidden="true"></span>
                 <span id="videoStatusText"></span>
@@ -527,6 +579,11 @@ button:focus-visible, a:focus-visible, video:focus-visible {
                 </span>
                 <span data-i18n="bigPlay"></span>
             </button>
+        </div>
+        <div class="player-danmaku-tools" id="offlineDanmakuTools">
+            <span class="offline-danmaku-status" id="offlineDanmakuStatus" role="status"></span>
+            <button class="btn ghost small" id="offlineDanmakuToggle" type="button" aria-pressed="true" hidden></button>
+            <button class="btn ghost small" id="offlineDanmakuUpdate" type="button"></button>
         </div>
         <p class="player-note" data-i18n="playerNote"></p>
         <div class="player-actions">
@@ -544,6 +601,7 @@ button:focus-visible, a:focus-visible, video:focus-visible {
 </main>
 <div class="toast-host" id="toastHost" aria-live="polite"></div>
 
+<!--INLINE_DANMAKU_RUNTIME-->
 <script>
 (function () {
     'use strict';
@@ -553,6 +611,7 @@ button:focus-visible, a:focus-visible, video:focus-visible {
     var LANG_KEY = 'mikufans.uiLang';
     var VIDEO_PREFIX = '/__mikufans_cache__/video/';
     var COVER_PREFIX = '/__mikufans_cache__/cover/';
+    var DANMAKU_PREFIX = '/__mikufans_cache__/danmaku/';
 
     var I18N = {
         zh: {
@@ -569,12 +628,26 @@ button:focus-visible, a:focus-visible, video:focus-visible {
             emptyAction: '去发现视频',
             unsupportedTitle: '无法读取本机缓存',
             unsupportedHint: '当前浏览器环境不支持读取离线缓存，请通过 HTTPS 或 localhost 打开。',
-            footnote: '离线播放使用浏览器原生控件；弹幕、评论和 AI 功能需要联网。缓存只保存在此浏览器，不会上传到服务器。',
+            footnote: '离线播放使用浏览器原生控件；视频和弹幕来自本机缓存，评论和 AI 功能需要联网。缓存只保存在此浏览器，不会上传到服务器。',
             back: '返回列表',
             play: '播放',
             playAria: '播放 {title}',
     cachedOn: '缓存于 {date}',
     quality: '清晰度：{quality}',
+    danmakuCachedAt: '{count} 条弹幕 · 更新于 {date}',
+    danmakuCount: '{count} 条弹幕',
+    danmakuNotCachedShort: '未缓存弹幕',
+    danmakuEmpty: '此缓存中暂无弹幕',
+    danmakuMissing: '尚未缓存弹幕',
+    danmakuLoading: '正在读取弹幕…',
+    danmakuUpdate: '更新弹幕',
+    danmakuDownload: '下载弹幕',
+    danmakuUpdating: '正在更新弹幕…',
+    danmakuUpdated: '弹幕已更新（{count} 条）。',
+    danmakuUpdateFailed: '更新弹幕失败，请重试。',
+    danmakuOffline: '当前离线，联网后才能更新弹幕。',
+    danmakuToggleOff: '关闭弹幕',
+    danmakuToggleOn: '开启弹幕',
     sizeUnknown: '大小未知',
             remove: '移除缓存',
             removeConfirmTitle: '移除这个本机缓存？',
@@ -587,7 +660,7 @@ button:focus-visible, a:focus-visible, video:focus-visible {
             loadError: '无法读取本机缓存，请重新缓存后再试。',
             removed: '已从本机移除缓存。',
             removeFailed: '移除缓存失败，请重试。',
-            playerNote: '离线播放中 · 弹幕、评论和 AI 功能暂不可用',
+            playerNote: '离线播放中 · 弹幕来自本机缓存；评论和 AI 需要联网',
             cacheUnavailable: '当前浏览器无法读取本机缓存。'
         },
         en: {
@@ -604,12 +677,26 @@ button:focus-visible, a:focus-visible, video:focus-visible {
             emptyAction: 'Discover videos',
             unsupportedTitle: 'Offline cache unavailable',
             unsupportedHint: 'This browser cannot read offline caches here. Open MikuFans over HTTPS or localhost.',
-            footnote: 'Offline playback uses the browser native controls. Danmaku, comments and AI need a connection. Cached videos stay in this browser and are never uploaded to a server.',
+            footnote: 'Offline playback uses the browser native controls. Cached video and danmaku play from this browser; comments and AI need a connection. Caches stay in this browser and are never uploaded to a server.',
             back: 'Back to list',
             play: 'Play',
             playAria: 'Play {title}',
     cachedOn: 'Cached {date}',
     quality: 'Quality: {quality}',
+    danmakuCachedAt: '{count} danmaku · Updated {date}',
+    danmakuCount: '{count} danmaku',
+    danmakuNotCachedShort: 'Danmaku not cached',
+    danmakuEmpty: 'No danmaku in this cache',
+    danmakuMissing: 'Danmaku not cached yet',
+    danmakuLoading: 'Loading danmaku...',
+    danmakuUpdate: 'Update danmaku',
+    danmakuDownload: 'Download danmaku',
+    danmakuUpdating: 'Updating danmaku...',
+    danmakuUpdated: 'Danmaku updated ({count}).',
+    danmakuUpdateFailed: 'Could not update danmaku. Please try again.',
+    danmakuOffline: 'You are offline. Reconnect to update danmaku.',
+    danmakuToggleOff: 'Hide danmaku',
+    danmakuToggleOn: 'Show danmaku',
     sizeUnknown: 'Unknown size',
             remove: 'Remove cache',
             removeConfirmTitle: 'Remove this cache?',
@@ -622,7 +709,7 @@ button:focus-visible, a:focus-visible, video:focus-visible {
             loadError: 'The cached video could not be opened. Try caching it again.',
             removed: 'Removed from this browser.',
             removeFailed: 'Could not remove this cache. Please try again.',
-            playerNote: 'Offline playback · Danmaku, comments and AI are unavailable',
+            playerNote: 'Offline playback · danmaku comes from the local cache; comments and AI need a connection',
             cacheUnavailable: 'This browser cannot read local caches.'
         }
     };
@@ -653,6 +740,13 @@ button:focus-visible, a:focus-visible, video:focus-visible {
     var coverUrls = [];
     var playerLoadFailed = false;
     var removing = false;
+    var offlineDanmaku = null;
+    var playerDanmakuItems = [];
+    var playerDanmakuCached = false;
+    var playerDanmakuLoading = false;
+    var playerDanmakuUpdating = false;
+    var danmakuEnabled = true;
+    var danmakuLoadSeq = 0;
 
     function fmt(template, values) {
         var out = String(template || '');
@@ -672,6 +766,9 @@ button:focus-visible, a:focus-visible, video:focus-visible {
     }
     function coverKey(filename) {
         return new URL(COVER_PREFIX + encodeURIComponent(filename), window.location.origin).href;
+    }
+    function danmakuKey(filename) {
+        return new URL(DANMAKU_PREFIX + encodeURIComponent(filename), window.location.origin).href;
     }
     function readMeta() {
         var list = [];
@@ -695,6 +792,11 @@ button:focus-visible, a:focus-visible, video:focus-visible {
                 cachedAt: typeof item.cachedAt === 'string' && item.cachedAt ? item.cachedAt : ''
             };
             if (typeof item.quality === 'string' && item.quality) entry.quality = item.quality;
+            if (typeof item.danmakuUpdatedAt === 'string' && item.danmakuUpdatedAt) {
+                entry.danmakuUpdatedAt = item.danmakuUpdatedAt;
+                var dmCount = Number(item.danmakuCount);
+                entry.danmakuCount = isFinite(dmCount) && dmCount > 0 ? Math.floor(dmCount) : 0;
+            }
             out.push(entry);
         });
         return out;
@@ -741,6 +843,9 @@ button:focus-visible, a:focus-visible, video:focus-visible {
     function metaText(entry) {
         var parts = [formatSize(entry.size)];
         if (entry.quality) parts.unshift(fmt(dict.quality, { quality: entry.quality }));
+        parts.push(entry.danmakuUpdatedAt
+            ? fmt(dict.danmakuCount, { count: Number(entry.danmakuCount) || 0 })
+            : dict.danmakuNotCachedShort);
         var date = formatDate(entry.cachedAt);
         if (date) parts.push(fmt(dict.cachedOn, { date: date }));
         return parts.join(' · ');
@@ -839,7 +944,7 @@ button:focus-visible, a:focus-visible, video:focus-visible {
     }
     function removeEntry(filename) {
         return window.caches.open(MEDIA_CACHE).then(function (cache) {
-            return Promise.all([cache.delete(videoKey(filename)), cache.delete(coverKey(filename))]);
+            return Promise.all([cache.delete(videoKey(filename)), cache.delete(coverKey(filename)), cache.delete(danmakuKey(filename))]);
         }).then(function () {
             var next = entries.filter(function (entry) { return entry.filename !== filename; });
             if (!writeMeta(next)) throw new Error('could not save metadata');
@@ -1038,9 +1143,145 @@ button:focus-visible, a:focus-visible, video:focus-visible {
         status.classList.add('is-error');
         id('videoStatusText').textContent = dict.loadError;
     }
+    function readDanmakuSnapshot(filename) {
+        return window.caches.open(MEDIA_CACHE).then(function (cache) {
+            return cache.match(danmakuKey(filename));
+        }).then(function (res) {
+            if (!res) return null;
+            return res.json().then(function (items) {
+                return Array.isArray(items) ? items : null;
+            });
+        }).catch(function () { return null; });
+    }
+    function updateDanmakuUI() {
+        var status = id('offlineDanmakuStatus');
+        var toggle = id('offlineDanmakuToggle');
+        var update = id('offlineDanmakuUpdate');
+        if (!status || !toggle || !update) return;
+        var entry = currentEntry;
+        if (!entry) {
+            status.textContent = '';
+            toggle.hidden = true;
+            update.hidden = true;
+            return;
+        }
+        update.hidden = false;
+        var hasItems = playerDanmakuCached && playerDanmakuItems.length > 0;
+        toggle.hidden = !hasItems;
+        toggle.disabled = playerDanmakuLoading || playerDanmakuUpdating;
+        toggle.setAttribute('aria-pressed', danmakuEnabled ? 'true' : 'false');
+        toggle.textContent = danmakuEnabled ? dict.danmakuToggleOff : dict.danmakuToggleOn;
+        update.disabled = playerDanmakuLoading || playerDanmakuUpdating;
+        update.textContent = playerDanmakuUpdating ? dict.danmakuUpdating
+            : (playerDanmakuCached ? dict.danmakuUpdate : dict.danmakuDownload);
+        if (playerDanmakuLoading) {
+            status.textContent = dict.danmakuLoading;
+            return;
+        }
+        if (playerDanmakuUpdating) {
+            status.textContent = dict.danmakuUpdating;
+            return;
+        }
+        if (!playerDanmakuCached) {
+            status.textContent = dict.danmakuMissing;
+            return;
+        }
+        if (!playerDanmakuItems.length) {
+            status.textContent = dict.danmakuEmpty;
+            return;
+        }
+        var date = formatDate(entry.danmakuUpdatedAt);
+        status.textContent = date
+            ? fmt(dict.danmakuCachedAt, { count: playerDanmakuItems.length, date: date })
+            : fmt(dict.danmakuCount, { count: playerDanmakuItems.length });
+    }
+    function applyPlayerDanmaku(items, cached) {
+        playerDanmakuItems = Array.isArray(items) ? items : [];
+        playerDanmakuCached = !!cached;
+        if (offlineDanmaku) {
+            offlineDanmaku.setEnabled(danmakuEnabled);
+            offlineDanmaku.setItems(playerDanmakuItems);
+        }
+        updateDanmakuUI();
+    }
+    function loadPlayerDanmaku(filename, seq) {
+        playerDanmakuLoading = true;
+        playerDanmakuCached = false;
+        playerDanmakuItems = [];
+        danmakuEnabled = true;
+        if (offlineDanmaku) {
+            offlineDanmaku.setEnabled(true);
+            offlineDanmaku.setItems([]);
+        }
+        updateDanmakuUI();
+        readDanmakuSnapshot(filename).then(function (items) {
+            if (seq !== danmakuLoadSeq || !currentEntry || currentEntry.filename !== filename) return;
+            playerDanmakuLoading = false;
+            applyPlayerDanmaku(items || [], items !== null);
+        }).catch(function () {
+            if (seq !== danmakuLoadSeq) return;
+            playerDanmakuLoading = false;
+            applyPlayerDanmaku([], false);
+        });
+    }
+    async function updatePlayerDanmaku() {
+        if (!currentEntry || playerDanmakuUpdating) return;
+        var entry = currentEntry;
+        if (navigator.onLine === false) {
+            showToast(dict.danmakuOffline, true);
+            return;
+        }
+        playerDanmakuUpdating = true;
+        updateDanmakuUI();
+        try {
+            var res = await fetch('/api/danmaku/' + encodeURIComponent(entry.filename), {
+                cache: 'no-store',
+                credentials: 'same-origin'
+            });
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            var items = await res.json();
+            if (!Array.isArray(items)) throw new Error('Invalid danmaku response');
+            var updatedAt = new Date().toISOString();
+            var cache = await window.caches.open(MEDIA_CACHE);
+            var headers = new Headers();
+            headers.set('Content-Type', 'application/json; charset=utf-8');
+            await cache.put(new Request(danmakuKey(entry.filename)), new Response(JSON.stringify(items), {
+                status: 200, statusText: 'OK', headers: headers
+            }));
+            var source = readMeta();
+            if (!source.some(function (item) { return item.filename === entry.filename; })) source = entries.slice();
+            var next = source.map(function (item) {
+                if (item.filename !== entry.filename) return item;
+                return Object.assign({}, item, { danmakuCount: items.length, danmakuUpdatedAt: updatedAt });
+            });
+            if (!next.some(function (item) { return item.filename === entry.filename; })) {
+                throw new Error('Cached metadata missing');
+            }
+            if (!writeMeta(next)) throw new Error('Could not save metadata');
+            entries = next;
+            if (currentEntry && currentEntry.filename === entry.filename) {
+                currentEntry = next.find(function (item) { return item.filename === entry.filename; }) || currentEntry;
+                id('playerMeta').textContent = metaText(currentEntry);
+                applyPlayerDanmaku(items, true);
+            }
+            showToast(fmt(dict.danmakuUpdated, { count: items.length }));
+        } catch (err) {
+            showToast(navigator.onLine === false ? dict.danmakuOffline : dict.danmakuUpdateFailed, true);
+        } finally {
+            playerDanmakuUpdating = false;
+            updateDanmakuUI();
+        }
+    }
     function cleanupPlayer() {
         var video = id('offlineVideo');
+        danmakuLoadSeq++;
         currentEntry = null;
+        playerDanmakuLoading = false;
+        playerDanmakuUpdating = false;
+        playerDanmakuCached = false;
+        playerDanmakuItems = [];
+        if (offlineDanmaku) offlineDanmaku.setItems([]);
+        updateDanmakuUI();
         playerLoadFailed = false;
         try { video.pause(); } catch (err) {}
         video.removeAttribute('src');
@@ -1070,6 +1311,7 @@ button:focus-visible, a:focus-visible, video:focus-visible {
         id('playerView').hidden = false;
         id('playerTitle').textContent = entry.title || entry.filename;
         id('playerMeta').textContent = metaText(entry);
+        loadPlayerDanmaku(filename, ++danmakuLoadSeq);
         var video = id('offlineVideo');
         var status = id('videoStatus');
         status.hidden = false;
@@ -1115,6 +1357,16 @@ button:focus-visible, a:focus-visible, video:focus-visible {
     // ------------------------------------------------------------ events
 
     var video = id('offlineVideo');
+    var danmakuLayer = id('offlineDanmakuLayer');
+    if (window.OfflineDanmaku && danmakuLayer) {
+        offlineDanmaku = window.OfflineDanmaku.create(video, danmakuLayer);
+    }
+    id('offlineDanmakuToggle').addEventListener('click', function () {
+        danmakuEnabled = !danmakuEnabled;
+        if (offlineDanmaku) offlineDanmaku.setEnabled(danmakuEnabled);
+        updateDanmakuUI();
+    });
+    id('offlineDanmakuUpdate').addEventListener('click', updatePlayerDanmaku);
     video.addEventListener('loadeddata', function () {
         if (currentEntry) id('videoStatus').hidden = true;
     });

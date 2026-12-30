@@ -3,8 +3,10 @@
 
     var section = document.getElementById('commentsSection');
     var commentForm = document.getElementById('commentForm');
+    var commentComposer = document.getElementById('commentComposer');
     var commentList = document.getElementById('commentList');
     var commentTitle = document.getElementById('commentTitle');
+    var commentDockTitle = document.getElementById('commentDockTitle');
     var commentLoginHint = document.getElementById('commentLoginHint');
     if (!section || !commentList) return;
 
@@ -24,10 +26,15 @@
     var commentRefreshSeq = 0;
     var commentsSignature = '';
     var refreshBtn = document.getElementById('commentRefreshBtn');
+    var commentDockRefreshBtn = document.getElementById('commentDockRefreshBtn');
     var commentNewNote = document.getElementById('commentNewNote');
     var commentsEtag = section.dataset.commentEtag || '';
     var commentHintSeq = 0;
     var focusBeforeAction = '';
+    var commentRefreshBusy = false;
+    var commentDockActive = false;
+    var commentDockScheduled = false;
+    var commentDockLastKey = '';
 
     function el(tag, className, text) {
         var node = document.createElement(tag);
@@ -59,9 +66,11 @@
     function showNewCommentHint() {
         commentHintSeq++;
         if (commentNewNote) commentNewNote.hidden = false;
+        if (commentDockRefreshBtn) commentDockRefreshBtn.classList.add('has-new');
     }
     function hideNewCommentHint() {
         if (commentNewNote) commentNewNote.hidden = true;
+        if (commentDockRefreshBtn) commentDockRefreshBtn.classList.remove('has-new');
     }
     function focusMainComment() {
         var textarea = document.getElementById('commentText');
@@ -75,6 +84,8 @@
     function restoreCommentFocus(kind) {
         if (kind === 'main') focusMainComment();
         else if (kind === 'reply') focusOpenReplyDraft();
+        else if (kind === 'refresh' && refreshBtn) refreshBtn.focus({ preventScroll: true });
+        else if (kind === 'dock-refresh' && commentDockRefreshBtn) commentDockRefreshBtn.focus({ preventScroll: true });
     }
 
     /* ---------------- comment data ---------------- */
@@ -96,6 +107,7 @@
     function updateCommentCount(delta) {
         commentCount = Math.max(0, commentCount + delta);
         if (commentTitle) commentTitle.textContent = TF('comments.title_count', { count: commentCount });
+        if (commentDockTitle) commentDockTitle.textContent = TF('comments.title_count', { count: commentCount });
     }
 
     /* ---------------- blocked words setting ---------------- */
@@ -621,6 +633,8 @@
             restoreReplyDraft(draft);
             if (options.restoreFocus === 'main') focusMainComment();
             else if (options.restoreFocus === 'reply' && !draft) focusOpenReplyDraft();
+            else if (options.restoreFocus === 'refresh' || options.restoreFocus === 'dock-refresh') restoreCommentFocus(options.restoreFocus);
+            scheduleCommentDockUpdate();
             return true;
         } catch (err) {
             return false;
@@ -797,9 +811,10 @@
             if (!imageErrorEl) {
                 if (message) window.alert(message);
                 return;
-            }
-            imageErrorEl.textContent = message || '';
-            imageErrorEl.hidden = !message;
+        }
+        imageErrorEl.textContent = message || '';
+        imageErrorEl.hidden = !message;
+        scheduleCommentDockUpdate();
         }
         function clearPendingError() { showPendingError(''); }
         function renderPending() {
@@ -824,6 +839,7 @@
                 tile.appendChild(remove);
                 pendingHost.appendChild(tile);
             });
+            scheduleCommentDockUpdate();
         }
         function clearPendingImages() {
             pendingImages.forEach(function (item) {
@@ -996,6 +1012,7 @@
         if (commentForm) commentForm.hidden = false;
         if (commentLoginHint) commentLoginHint.hidden = true;
         refreshComments();
+        scheduleCommentDockUpdate();
     });
 
     try {
@@ -1023,34 +1040,140 @@
         }, COMMENTS_POLL_MS);
     }
     async function refreshCommentsNow() {
-        if (!refreshBtn || refreshBtn.disabled) {
+        if (!refreshBtn || commentRefreshBusy) {
             focusBeforeAction = '';
             return;
         }
+        commentRefreshBusy = true;
         if (commentPollTimer) {
             window.clearTimeout(commentPollTimer);
             commentPollTimer = 0;
         }
-        refreshBtn.disabled = true;
-        refreshBtn.classList.add('is-busy');
-        refreshBtn.setAttribute('aria-busy', 'true');
+        var refreshButtons = [refreshBtn, commentDockRefreshBtn];
+        refreshButtons.forEach(function (button) {
+            if (!button) return;
+            button.disabled = true;
+            button.classList.add('is-busy');
+            button.setAttribute('aria-busy', 'true');
+        });
         var restoreFocus = focusBeforeAction;
         focusBeforeAction = '';
+        // Keyboard activation does not fire pointerdown, and a mouse click on
+        // an unfocused button only focuses it after pointerdown. In both cases
+        // the trigger is the active element by the time the click runs, so
+        // recover it here before disabling the buttons moves focus to <body>.
+        if (!restoreFocus) {
+            var trigger = document.activeElement;
+            if (trigger === refreshBtn) restoreFocus = 'refresh';
+            else if (trigger === commentDockRefreshBtn) restoreFocus = 'dock-refresh';
+            else if (trigger && trigger.id === 'commentText') restoreFocus = 'main';
+        }
         var ok = false;
         try {
             ok = await refreshComments({ preserveDraft: true, restoreFocus: restoreFocus });
         } finally {
-            refreshBtn.disabled = false;
-            refreshBtn.classList.remove('is-busy');
-            refreshBtn.removeAttribute('aria-busy');
+            refreshButtons.forEach(function (button) {
+                if (!button) return;
+                button.disabled = false;
+                button.classList.remove('is-busy');
+                button.removeAttribute('aria-busy');
+            });
+            commentRefreshBusy = false;
+        }
+        if (ok && (restoreFocus === 'refresh' || restoreFocus === 'dock-refresh')) {
+            // The buttons were disabled while the request was in flight, so
+            // focus can only be restored once they are enabled again.
+            var focusButton = restoreFocus === 'refresh' ? refreshBtn : commentDockRefreshBtn;
+            if (focusButton) focusButton.focus({ preventScroll: true });
         }
         showCommentFlash(ok ? T('comments.refreshed') : T('comments.refresh_failed'), !ok);
         scheduleCommentPoll();
     }
+    function commentDockMetrics() {
+        if (!commentForm || !commentComposer || !commentDockActive) return null;
+        var formRect = commentForm.getBoundingClientRect();
+        if (formRect.width <= 0 || formRect.height <= 0) return null;
+        commentList.style.paddingBottom = Math.max(0, Math.ceil(formRect.height + 22)) + 'px';
+        return { active: true, height: Math.ceil(formRect.height), left: formRect.left, right: formRect.right };
+    }
+    function dispatchCommentDock(detail) {
+        try {
+            window.dispatchEvent(new CustomEvent('comments:dock', { detail: detail }));
+        } catch (err) {}
+    }
+    function syncCommentDockMetrics() {
+        if (!commentDockActive) return;
+        var metrics = commentDockMetrics();
+        if (!metrics) return;
+        var key = [metrics.height, metrics.left, metrics.right].join('|');
+        if (key === commentDockLastKey) return;
+        commentDockLastKey = key;
+        dispatchCommentDock(metrics);
+    }
+    function setCommentDock(active) {
+        if (!commentForm || !commentComposer) return;
+        if (active === commentDockActive) {
+            if (active) syncCommentDockMetrics();
+            return;
+        }
+        if (active) {
+            var rect = commentComposer.getBoundingClientRect();
+            if (rect.width <= 0 || rect.height <= 0) return;
+            commentComposer.style.minHeight = Math.ceil(rect.height) + 'px';
+            commentForm.style.setProperty('--comment-dock-left', Math.round(rect.left) + 'px');
+            commentForm.style.setProperty('--comment-dock-width', Math.round(rect.width) + 'px');
+            commentDockActive = true;
+            commentForm.classList.add('is-docked');
+            syncCommentDockMetrics();
+        } else {
+            commentDockActive = false;
+            commentDockLastKey = '';
+            commentForm.classList.remove('is-docked');
+            commentForm.style.removeProperty('--comment-dock-left');
+            commentForm.style.removeProperty('--comment-dock-width');
+            commentComposer.style.minHeight = '';
+            commentList.style.paddingBottom = '';
+            dispatchCommentDock({ active: false, height: 0, left: 0, right: 0 });
+        }
+    }
+    function updateCommentDock() {
+        if (!commentForm || !commentComposer) return;
+        if (commentForm.hidden) {
+            setCommentDock(false);
+            return;
+        }
+        var composerRect = commentComposer.getBoundingClientRect();
+        var sectionRect = section.getBoundingClientRect();
+        var shouldDock = composerRect.width > 0 && composerRect.bottom <= 0 && sectionRect.bottom > 16;
+        if (shouldDock !== commentDockActive) {
+            setCommentDock(shouldDock);
+            return;
+        }
+        if (commentDockActive) {
+            commentForm.style.setProperty('--comment-dock-left', Math.round(composerRect.left) + 'px');
+            commentForm.style.setProperty('--comment-dock-width', Math.round(composerRect.width) + 'px');
+            syncCommentDockMetrics();
+        }
+    }
+    function scheduleCommentDockUpdate() {
+        if (commentDockScheduled) return;
+        commentDockScheduled = true;
+        window.requestAnimationFrame(function () {
+            commentDockScheduled = false;
+            updateCommentDock();
+        });
+    }
+    window.addEventListener('scroll', scheduleCommentDockUpdate, { passive: true });
+    window.addEventListener('resize', scheduleCommentDockUpdate);
+    window.addEventListener('orientationchange', scheduleCommentDockUpdate);
     function rememberFocusBeforeAction() {
         var active = document.activeElement;
         if (active && active.id === 'commentText') {
             focusBeforeAction = 'main';
+        } else if (active && active === refreshBtn) {
+            focusBeforeAction = 'refresh';
+        } else if (active && active === commentDockRefreshBtn) {
+            focusBeforeAction = 'dock-refresh';
         } else if (active && openReplyForm && openReplyForm.contains(active)) {
             focusBeforeAction = 'reply';
         } else {
@@ -1058,8 +1181,10 @@
         }
     }
     if (refreshBtn) refreshBtn.addEventListener('pointerdown', rememberFocusBeforeAction);
+    if (commentDockRefreshBtn) commentDockRefreshBtn.addEventListener('pointerdown', rememberFocusBeforeAction);
     if (commentNewNote) commentNewNote.addEventListener('pointerdown', rememberFocusBeforeAction);
     if (refreshBtn) refreshBtn.addEventListener('click', refreshCommentsNow);
+    if (commentDockRefreshBtn) commentDockRefreshBtn.addEventListener('click', refreshCommentsNow);
     if (commentNewNote) commentNewNote.addEventListener('click', refreshCommentsNow);
     document.addEventListener('realtime:comment-new', function (event) {
         var message = event.detail || {};
@@ -1078,4 +1203,5 @@
         scheduleCommentPoll();
     });
     scheduleCommentPoll();
+    scheduleCommentDockUpdate();
 })();

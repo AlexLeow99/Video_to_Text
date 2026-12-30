@@ -25,16 +25,25 @@ func TestOfflineShellAndServiceWorkerRoutes(t *testing.T) {
 	}
 	for _, want := range []string{
 		`id="offlineVideo"`,
+		`id="offlineDanmakuLayer"`,
+		`id="offlineDanmakuStatus"`,
+		`id="offlineDanmakuUpdate"`,
 		`id="offlineGrid"`,
 		`id="emptyState"`,
 		`mikufans.videoCache.v1`,
 		`mikufans-media-v1`,
 		`offline?video=`,
 		`data-i18n="listTitle"`,
+		`window.OfflineDanmaku`,
+		`root.OfflineDanmaku`,
+		`DanmakuFX`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("offline shell missing %q", want)
 		}
+	}
+	if strings.Contains(body, "INLINE_DANMAKU_RUNTIME") {
+		t.Fatal("offline shell still contains the unexpanded runtime placeholder")
 	}
 	// The shell must be self-contained: no runtime request is needed for CSS,
 	// JS, images or fonts when the network is gone.
@@ -58,7 +67,7 @@ func TestOfflineShellAndServiceWorkerRoutes(t *testing.T) {
 		t.Fatalf("Service-Worker-Allowed = %q, want /", got)
 	}
 	for _, want := range []string{
-		"mikufans-offline-shell-v2",
+		"mikufans-offline-shell-v3",
 		"skipWaiting",
 		"clients.claim",
 		"request.mode !== 'navigate'",

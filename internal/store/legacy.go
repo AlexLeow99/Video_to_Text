@@ -65,6 +65,10 @@ func migrateLegacy() {
 					SummaryLang: firstNonEmpty(record["summaryLang"], record["summary_language"]),
 					Source:      source, SourceURL: sourceURL,
 					Status: "ready", Progress: 100, Stage: "done", Published: true,
+					// Imported videos predate feature switches: keep every
+					// feature on, matching migrated existing rows.
+					FeatureSubtitles: true, FeatureAISummary: true,
+					FeatureAITags: true, FeatureAIAsk: true,
 				}
 				if !FilenameExists(filename) {
 					_ = InsertUpload(u)

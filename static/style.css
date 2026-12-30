@@ -811,6 +811,99 @@ label { display: block; margin-bottom: 4px; font-size: 13px; color: var(--muted)
 }
 @media (max-width: 700px) { .form-grid { grid-template-columns: 1fr; } }
 
+/* Video feature switches (upload / YouTube import / Edit Video). The shared
+   feature-options.js script also hides dependent fields with this class, so
+   author display rules (.form-grid, .tags-module, …) can never re-show them. */
+.is-feature-hidden { display: none !important; }
+.feature-options {
+    min-width: 0;
+    margin: 16px 0;
+    padding: 14px 16px 13px;
+    border: 1px solid var(--border);
+    border-radius: 13px;
+    background: var(--panel);
+}
+.feature-options legend {
+    float: none;
+    width: auto;
+    margin: 0;
+    padding: 0 6px;
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 700;
+}
+.feature-options-hint,
+.feature-options-footnote {
+    margin: 0 0 10px;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.55;
+}
+.feature-options-footnote {
+    margin: 10px 0 0;
+    font-size: 11.5px;
+}
+.feature-option-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+}
+@media (max-width: 600px) { .feature-option-grid { grid-template-columns: 1fr; } }
+.feature-option {
+    display: flex !important;
+    align-items: flex-start;
+    gap: 9px;
+    margin: 0 !important;
+    padding: 9px 11px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--panel-2);
+    color: var(--text) !important;
+    font-size: 13px !important;
+    line-height: 1.4;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease;
+}
+.feature-option:hover { border-color: var(--accent-ink); }
+.feature-option:has(input:checked) {
+    border-color: var(--accent-ink);
+    background: color-mix(in srgb, var(--accent) 8%, var(--panel-2));
+}
+.feature-option input[type="checkbox"] {
+    flex: 0 0 auto;
+    width: 16px;
+    height: 16px;
+    margin: 2px 0 0;
+    accent-color: var(--accent-ink);
+    cursor: pointer;
+}
+.feature-option > span { min-width: 0; }
+.feature-option strong { display: block; color: var(--text); font-size: 13px; font-weight: 700; }
+.feature-option small {
+    display: block;
+    margin-top: 2px;
+    color: var(--muted);
+    font-size: 11.5px;
+    font-weight: 400;
+    line-height: 1.45;
+}
+.feature-option.is-feature-hidden { display: none !important; }
+.edit-feature-options { margin-top: 0; margin-bottom: 16px; }
+.edit-feature-options + .field { margin-top: 0; }
+.field-label-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+}
+.feature-warning {
+    margin: 0 0 14px;
+    border-color: color-mix(in srgb, var(--yellow) 55%, var(--border));
+    color: var(--yellow);
+}
+.ask-needs-subtitle { margin: 0 0 8px; color: var(--muted); font-size: 12.5px; }
+
 /* ------------------------------------------------ loading overlay */
 .loading-overlay {
     position: fixed;

@@ -1,7 +1,8 @@
 // Package pipeline runs the background video processing job:
-// (YouTube download) -> ffmpeg convert -> thumbnail -> wav -> transcribe
-// -> DeepSeek summary. Progress/stage/status are stored via the store package
-// and polled by the player page.
+// (YouTube download) -> ffmpeg convert -> renditions -> thumbnail, then -
+// only when the user opted in - wav -> transcribe -> DeepSeek summary/tags.
+// Progress/stage/status are stored via the store package and polled by the
+// player page.
 package pipeline
 
 import (
@@ -32,6 +33,13 @@ type Params struct {
 	SummaryLang   string
 	Source        string // "upload" or "youtube"
 	SourceURL     string
+	// AutoProcess is the explicit upload-time opt-in. When false the job only
+	// prepares the video: no audio extraction, transcription or AI calls run.
+	AutoProcess bool
+	// AISummary and AITags select which AI artifacts the automatic pass fills
+	// (both require AutoProcess and are skipped without a timed transcript).
+	AISummary bool
+	AITags    bool
 }
 
 // Start launches the job on a background goroutine.
@@ -89,38 +97,44 @@ func run(p Params) {
 	_ = media.ExtractThumbnail(mp4Path, filepath.Join(config.ImagesDir, p.Filename+".png"))
 	duration := media.GetDuration(mp4Path)
 
-	store.SetJob(p.Filename, 24, "audio")
 	wavPath := filepath.Join(config.AudiosDir, p.Filename+".wav")
-	if err := media.ConvertToWAV(mp4Path, wavPath); err != nil {
-		store.FailUpload(p.Filename, err.Error())
-		return
-	}
-
-	store.SetJob(p.Filename, 28, "transcribing")
 	vttPath := filepath.Join(config.SubtitlesDir, p.Filename+".vtt")
-	langCode := config.LanguageCode(p.VideoLanguage)
-	err := transcribe.Generate(wavPath, vttPath, p.Model, langCode, func(pct int) {
-		store.SetJob(p.Filename, 28+pct*46/100, "transcribing")
-	})
-	if err != nil {
-		store.FailUpload(p.Filename, err.Error())
-		return
-	}
-
-	store.SetJob(p.Filename, 78, "summarizing")
-	subtitle := readFile(vttPath)
 	summary, aiError := "", ""
 	tagList := []string{}
-	if ai.HasTranscript(subtitle) {
-		if s, err := ai.Summarize(subtitle, p.Title, p.SummaryLang); err == nil {
-			summary = s
-		} else {
+
+	// Subtitles and AI are optional, explicit opt-in work. Failures here never
+	// fail the upload: the video still becomes ready and the error is stored so
+	// the edit page can show it and the owner can retry manually.
+	if p.AutoProcess {
+		store.SetJob(p.Filename, 24, "audio")
+		subtitle, err := GenerateSubtitles(p.Filename, p.Model, p.VideoLanguage, func(pct int) {
+			store.SetJob(p.Filename, 28+pct*46/100, "transcribing")
+		})
+		if err != nil {
+			log.Printf("generate subtitles %s: %v", p.Filename, err)
 			aiError = err.Error()
-		}
-		if generated, err := ai.GenerateTags(subtitle, p.Title, p.SummaryLang); err == nil {
-			tagList = generated
-		} else {
-			log.Printf("generate tags %s: %v", p.Filename, err)
+		} else if ai.HasTranscript(subtitle) && (p.AISummary || p.AITags) {
+			store.SetJob(p.Filename, 78, "summarizing")
+			var aiErrors []string
+			if p.AISummary {
+				if s, err := ai.Summarize(subtitle, p.Title, p.SummaryLang); err == nil {
+					summary = s
+				} else {
+					log.Printf("summarize %s: %v", p.Filename, err)
+					aiErrors = append(aiErrors, err.Error())
+				}
+			}
+			if p.AITags {
+				if generated, err := ai.GenerateTags(subtitle, p.Title, p.SummaryLang); err == nil {
+					tagList = generated
+				} else {
+					log.Printf("generate tags %s: %v", p.Filename, err)
+					aiErrors = append(aiErrors, err.Error())
+				}
+			}
+			if len(aiErrors) > 0 {
+				aiError = strings.Join(aiErrors, "; ")
+			}
 		}
 	}
 
@@ -138,6 +152,27 @@ func run(p Params) {
 			removeIfExists(path)
 		}
 	}
+}
+
+// GenerateSubtitles extracts the audio of an already processed upload and
+// transcribes it into the video's base WebVTT file. It is shared by the
+// automatic upload pipeline and the manual "AI generate subtitles" action.
+// progress receives 0..100 while transcribing; callers may pass nil.
+func GenerateSubtitles(filename, model, language string, progress func(int)) (string, error) {
+	if model == "" {
+		model = "small"
+	}
+	mp4Path := filepath.Join(config.VideosDir, filename+".mp4")
+	wavPath := filepath.Join(config.AudiosDir, filename+".wav")
+	if err := media.ConvertToWAV(mp4Path, wavPath); err != nil {
+		return "", err
+	}
+	vttPath := filepath.Join(config.SubtitlesDir, filename+".vtt")
+	langCode := config.LanguageCode(language)
+	if err := transcribe.Generate(wavPath, vttPath, model, langCode, progress); err != nil {
+		return "", err
+	}
+	return readFile(vttPath), nil
 }
 
 // LookupYouTubeMeta fetches the video id and title without downloading.

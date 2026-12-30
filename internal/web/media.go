@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"summavox/internal/config"
-	"summavox/internal/pipeline"
 	"summavox/internal/store"
 )
 
@@ -65,6 +64,12 @@ func (s *server) handleUpload(w http.ResponseWriter, r *http.Request) {
 	if summaryLang == "" {
 		summaryLang = "English"
 	}
+	features, _ := readVideoFeatures(r)
+	autoProcess := postFlag(r, "autoProcess")
+	if autoProcess {
+		features.Subtitles = true
+		features.normalize()
+	}
 
 	filename := uniqueFilename(stem)
 	rawPath := filepath.Join(config.VideosDir, filename+"_raw"+ext)
@@ -87,7 +92,9 @@ func (s *server) handleUpload(w http.ResponseWriter, r *http.Request) {
 		Filename: filename, Title: title, Username: user, Date: store.Now(),
 		Model: model, Language: videoLanguage, SummaryLang: summaryLang,
 		Source: "upload", Status: "processing", Progress: 0, Stage: "queued",
-		Published: false, // keep new uploads private until the owner publishes
+		Published:        false, // keep new uploads private until the owner publishes
+		FeatureSubtitles: features.Subtitles, FeatureAISummary: features.AISummary,
+		FeatureAITags: features.AITags, FeatureAIAsk: features.AIAsk,
 	}
 	if err := store.InsertUpload(record); err != nil {
 		_ = os.Remove(rawPath)
@@ -95,10 +102,11 @@ func (s *server) handleUpload(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/upload", http.StatusSeeOther)
 		return
 	}
-	pipeline.Start(pipeline.Params{
+	startPipeline(pipelineParams{
 		Filename: filename, RawPath: rawPath, Title: title,
 		VideoLanguage: videoLanguage, Model: model, SummaryLang: summaryLang,
-		Source: "upload",
+		Source: "upload", AutoProcess: autoProcess,
+		AISummary: features.AISummary, AITags: features.AITags,
 	})
 	http.Redirect(w, r, "/player/"+filename, http.StatusSeeOther)
 }
@@ -135,8 +143,15 @@ func (s *server) handleYouTube(w http.ResponseWriter, r *http.Request) {
 	if summaryLang == "" {
 		summaryLang = "English"
 	}
+	_ = r.ParseForm()
+	features, _ := readVideoFeatures(r)
+	autoProcess := postFlag(r, "autoProcess")
+	if autoProcess {
+		features.Subtitles = true
+		features.normalize()
+	}
 
-	videoID, ytTitle, err := pipeline.LookupYouTubeMeta(url)
+	videoID, ytTitle, err := lookupYouTube(url)
 	if err != nil {
 		addFlash(w, r, "error", T(r, "flash.yt_lookup_failed", "error", err.Error()))
 		http.Redirect(w, r, "/youtube", http.StatusSeeOther)
@@ -159,15 +174,18 @@ func (s *server) handleYouTube(w http.ResponseWriter, r *http.Request) {
 		Model: model, Language: videoLanguage, SummaryLang: summaryLang,
 		Source: "youtube", SourceURL: url, Status: "processing",
 		Progress: 0, Stage: "queued", Published: false,
+		FeatureSubtitles: features.Subtitles, FeatureAISummary: features.AISummary,
+		FeatureAITags: features.AITags, FeatureAIAsk: features.AIAsk,
 	}
 	if err := store.InsertUpload(record); err != nil {
 		addFlash(w, r, "error", err.Error())
 		http.Redirect(w, r, "/youtube", http.StatusSeeOther)
 		return
 	}
-	pipeline.Start(pipeline.Params{
+	startPipeline(pipelineParams{
 		Filename: filename, Title: title, VideoLanguage: videoLanguage,
 		Model: model, SummaryLang: summaryLang, Source: "youtube", SourceURL: url,
+		AutoProcess: autoProcess, AISummary: features.AISummary, AITags: features.AITags,
 	})
 	http.Redirect(w, r, "/player/"+filename, http.StatusSeeOther)
 }

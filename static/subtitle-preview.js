@@ -129,6 +129,15 @@
     }
 
     function renderActive(force) {
+        if (input.classList.contains('is-feature-hidden')) {
+            if (activeKey !== '') {
+                activeKey = '';
+                overlay.textContent = '';
+                overlay.hidden = true;
+                overlay.dataset.activeCount = '0';
+            }
+            return;
+        }
         var time = Number.isFinite(video.currentTime) ? video.currentTime : 0;
         var active = [];
         for (var i = 0; i < cues.length; i++) {

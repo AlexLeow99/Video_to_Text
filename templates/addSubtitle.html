@@ -24,6 +24,7 @@
     <div class="edit-col">
         <form id="subForm" method="post">
             <input type="hidden" name="filename" value="{{.filename}}">
+            <input type="hidden" name="from" value="addSubtitle">
 
             <div class="field">
                 <label for="subLang">{{T "subs.target_lang"}} <span class="muted">{{T "subs.target_lang_hint"}}</span></label>
@@ -45,6 +46,7 @@
 
             <div class="btn-row">
                 <button class="btn soft" type="submit" formaction="/refreshSubtitle">{{T "subs.translate"}}</button>
+                <button class="btn soft" type="submit" formaction="/generateSubtitle" id="generateSubtitleBtn" data-loading-tip="{{T "edit.loading_subtitle_tip"}}">{{T "edit.generate_subtitle"}}</button>
                 <button class="btn primary" type="submit" formaction="/addSub">{{T "subs.done"}}</button>
             </div>
             <p class="muted" style="margin-top:8px;">{{T "subs.note" "filename" .filename}}</p>
@@ -61,6 +63,7 @@
 {{define "scripts"}}
 <script>
     const overlay = document.getElementById('loadingOverlay');
+    const loadingTip = overlay ? overlay.querySelector('.loading-tip') : null;
     const insertVttTemplate = document.getElementById('insertVttTemplate');
     const subtitleArea = document.getElementById('subtitle');
     if (insertVttTemplate && subtitleArea) {
@@ -74,8 +77,16 @@
         });
     }
     document.querySelectorAll('button[formaction]').forEach(function (btn) {
-        btn.addEventListener('click', function () {
-            if (btn.getAttribute('formaction').indexOf('refreshSubtitle') !== -1) {
+        btn.addEventListener('click', function (event) {
+            const action = btn.getAttribute('formaction') || '';
+            if (action.indexOf('generateSubtitle') !== -1 && subtitleArea
+                    && subtitleArea.value.indexOf('-->') !== -1
+                    && !window.confirm(T('edit.generate_subtitle_confirm'))) {
+                event.preventDefault();
+                return;
+            }
+            if (action.indexOf('refreshSubtitle') !== -1 || action.indexOf('generateSubtitle') !== -1) {
+                if (loadingTip && btn.dataset.loadingTip) loadingTip.textContent = btn.dataset.loadingTip;
                 overlay.hidden = false;
             }
         });

@@ -8,9 +8,9 @@
                    poster="/cover/{{.targets.Filename}}">
                 <source src="/static/videos/{{.targets.Filename}}.mp4" type="video/mp4">
             </video>
-            <div class="edit-subtitle-preview" id="editSubtitlePreview" aria-live="polite" aria-atomic="true" hidden></div>
+            <div class="edit-subtitle-preview{{if not .targets.FeatureSubtitles}} is-feature-hidden{{end}}" id="editSubtitlePreview" data-feature-show="subtitles" aria-live="polite" aria-atomic="true" hidden></div>
         </div>
-        <div class="edit-preview-meta" id="subtitlePreviewMeta">
+        <div class="edit-preview-meta{{if not .targets.FeatureSubtitles}} is-feature-hidden{{end}}" id="subtitlePreviewMeta" data-feature-show="subtitles">
             <span class="edit-preview-dot" aria-hidden="true"></span>
             <span id="subtitlePreviewStatus" role="status" aria-live="polite">{{T "edit.subtitle_preview_idle"}}</span>
         </div>
@@ -49,24 +49,71 @@
             {{end}}
         </div>
 
-        <form id="editForm" method="post">
+        <form id="editForm" method="post" data-feature-form>
             <input type="hidden" name="filename" value="{{.targets.Filename}}">
+
+            {{if .targets.Error}}
+            <p class="edit-note feature-warning" role="status">{{T "edit.auto_ai_error" "error" .targets.Error}}</p>
+            {{end}}
+
+            <fieldset class="feature-options edit-feature-options">
+                <legend>{{T "edit.features_legend"}}</legend>
+                <p class="feature-options-hint">{{T "edit.features_hint"}}</p>
+                <div class="feature-option-grid">
+                    <label class="feature-option">
+                        <input type="hidden" name="featureSubtitles" value="0">
+                        <input type="checkbox" name="featureSubtitles" value="1"{{if .targets.FeatureSubtitles}} checked{{end}}>
+                        <span>
+                            <strong>{{T "upload.feature_subtitles"}}</strong>
+                            <small>{{T "upload.feature_subtitles_desc"}}</small>
+                        </span>
+                    </label>
+                    <label class="feature-option">
+                        <input type="hidden" name="featureAISummary" value="0">
+                        <input type="checkbox" name="featureAISummary" value="1"{{if .targets.FeatureAISummary}} checked{{end}}>
+                        <span>
+                            <strong>{{T "upload.feature_ai_summary"}}</strong>
+                            <small>{{T "upload.feature_ai_summary_desc"}}</small>
+                        </span>
+                    </label>
+                    <label class="feature-option">
+                        <input type="hidden" name="featureAITags" value="0">
+                        <input type="checkbox" name="featureAITags" value="1"{{if .targets.FeatureAITags}} checked{{end}}>
+                        <span>
+                            <strong>{{T "upload.feature_ai_tags"}}</strong>
+                            <small>{{T "upload.feature_ai_tags_desc"}}</small>
+                        </span>
+                    </label>
+                    <label class="feature-option">
+                        <input type="hidden" name="featureAIAsk" value="0">
+                        <input type="checkbox" name="featureAIAsk" value="1"{{if .targets.FeatureAIAsk}} checked{{end}}>
+                        <span>
+                            <strong>{{T "upload.feature_ai_ask"}}</strong>
+                            <small>{{T "upload.feature_ai_ask_desc"}}</small>
+                        </span>
+                    </label>
+                </div>
+            </fieldset>
 
             <div class="field">
                 <label for="title">{{T "upload.title_label"}}</label>
                 <input type="text" id="title" name="title" value="{{.targets.Title}}" required>
             </div>
 
-            <div class="field">
+            <div class="field{{if not .targets.FeatureSubtitles}} is-feature-hidden{{end}}" data-feature-show="subtitles">
                 <div class="field-label-row">
                     <label for="subtitle">{{T "edit.subtitle_label"}}</label>
-                    <button class="link" type="button" id="insertVttTemplate">{{T "edit.vtt_insert"}}</button>
+                    <div class="field-label-actions">
+                        <button class="link" type="button" id="insertVttTemplate">{{T "edit.vtt_insert"}}</button>
+                        <button class="btn soft small" type="submit" id="generateSubtitleBtn" formaction="/generateSubtitle" data-loading-tip="{{T "edit.loading_subtitle_tip"}}">{{T "edit.generate_subtitle"}}</button>
+                    </div>
                 </div>
                 <textarea id="subtitle" name="subtitle" class="subtitle-area" spellcheck="false"
                           placeholder="{{T "edit.vtt_placeholder"}}">{{.subtitle}}</textarea>
+                <p class="muted field-hint">{{T "edit.generate_subtitle_hint" "language" (or .targets.Language "Auto-Detect") "model" (or .targets.Model "small")}}</p>
             </div>
 
-            <div class="field">
+            <div class="field{{if not .targets.FeatureAISummary}} is-feature-hidden{{end}}" data-feature-show="summary">
                 <label for="summaryLanguage">{{T "upload.summary_language"}}</label>
                 <select id="summaryLanguage" name="summaryLanguage">
                     {{range .summaryLanguages}}
@@ -75,7 +122,7 @@
                 </select>
             </div>
 
-            <div class="field">
+            <div class="field{{if not .targets.FeatureAISummary}} is-feature-hidden{{end}}" data-feature-show="summary">
                 <label for="summarize">{{T "edit.description_label"}}</label>
                 <textarea id="summarize" name="summarize" placeholder="{{T "edit.description_placeholder"}}">{{.targets.Summarize}}</textarea>
                 {{if not .hasTranscript}}
@@ -85,10 +132,10 @@
 
             <div class="btn-row">
                 <button class="btn primary" type="submit" formaction="/videoInfo">{{T "edit.save"}}</button>
-                <button class="btn soft" type="submit" formaction="/resummarize">{{T "edit.regenerate"}}</button>
+                <button class="btn soft{{if not .targets.FeatureAISummary}} is-feature-hidden{{end}}" type="submit" formaction="/resummarize" data-feature-show="summary">{{T "edit.regenerate"}}</button>
             </div>
 
-            <div class="tags-module" id="tagsField">
+            <div class="tags-module{{if not .targets.FeatureAITags}} is-feature-hidden{{end}}" id="tagsField" data-feature-show="tags">
                 <div class="field-label-row">
                     <label for="tagInput">{{T "edit.tags_label"}}</label>
                 </div>
@@ -149,6 +196,7 @@
 {{end}}
 
 {{define "scripts"}}
+<script src="{{asset "feature-options.js"}}"></script>
 <script src="{{asset "subtitle-preview.js"}}"></script>
 <script>
     const overlay = document.getElementById('loadingOverlay');
@@ -564,9 +612,16 @@
     })();
 
     document.querySelectorAll('button[formaction]').forEach(function (btn) {
-        btn.addEventListener('click', function () {
+        btn.addEventListener('click', function (event) {
             const action = btn.getAttribute('formaction') || '';
-            if (action.indexOf('resummarize') !== -1 || action.indexOf('regenerateTags') !== -1) {
+            if (action.indexOf('generateSubtitle') !== -1 && subtitleArea
+                    && subtitleArea.value.indexOf('-->') !== -1
+                    && !window.confirm(T('edit.generate_subtitle_confirm'))) {
+                event.preventDefault();
+                return;
+            }
+            if (action.indexOf('resummarize') !== -1 || action.indexOf('regenerateTags') !== -1
+                    || action.indexOf('generateSubtitle') !== -1) {
                 if (loadingTip && btn.dataset.loadingTip) loadingTip.textContent = btn.dataset.loadingTip;
                 overlay.hidden = false;
             }

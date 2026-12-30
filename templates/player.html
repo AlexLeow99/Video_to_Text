@@ -348,11 +348,13 @@
             <video id="video" playsinline preload="metadata"
                    poster="/cover/{{.filename}}">
                 <source src="{{.initialVideoSrc}}" type="video/mp4">
+                {{if .targets.FeatureSubtitles}}
                 <track label="{{T "player.subtitle_default"}}" kind="subtitles" srclang="def" default
                        src="/static/subtitles/{{.filename}}.vtt">
                 {{range .languageList}}
                 <track label="{{.}}" kind="subtitles" srclang="{{.}}"
                        src="/static/subtitles/{{$.filename}}_{{.}}.vtt">
+                {{end}}
                 {{end}}
             </video>
             <div class="danmaku-layer" id="danmakuLayer"></div>
@@ -396,6 +398,7 @@
                         </div>
                     </div>
                     {{end}}
+                    {{if .targets.FeatureSubtitles}}
                     <div class="vctl-menu-wrap" id="videoSubtitleWrap">
                         <button class="vctl-btn vctl-subtitle-btn" id="videoSubtitleBtn" type="button"
                                 aria-haspopup="listbox" aria-expanded="false" aria-controls="videoSubtitleMenu"
@@ -404,6 +407,7 @@
                         </button>
                         <div class="vctl-menu" id="videoSubtitleMenu" role="listbox" aria-label="{{T "player.video_subtitles"}}" hidden></div>
                     </div>
+                    {{end}}
                     <button class="vctl-btn" id="videoMuteBtn" type="button"
                             aria-label="{{T "player.video_mute"}}" data-tooltip="{{T "player.video_mute"}}">
                         <svg class="ui-icon vctl-volume-on" aria-hidden="true"><use href="#i-volume"></use></svg>
@@ -656,13 +660,14 @@
         </div>
 
         {{$isOwner := and .user (eq .user .targets.Username)}}
-        {{$showDescription := or .showSummary $isOwner}}
-        {{if or $showDescription .targets.Tags}}
+        {{$showDescription := and .targets.FeatureAISummary (or .showSummary $isOwner)}}
+        {{$showTags := and .targets.FeatureAITags .targets.Tags}}
+        {{if or $showDescription $showTags}}
         <section class="panel description-panel" id="summaryPanel">
             <div class="summary-head">
                 <h3>{{if $showDescription}}{{T "player.description_title"}}{{else}}{{T "player.tags_title"}}{{end}}</h3>
                 <div class="summary-head-actions">
-                    {{if $isOwner}}
+                    {{if and $isOwner .targets.FeatureAISummary}}
                     <form class="summary-edit-form" action="/manageVideo" method="post">
                         <input type="hidden" name="filename" value="{{.filename}}">
                         <button class="link" type="submit">{{T "player.edit_description"}}</button>
@@ -674,7 +679,7 @@
             {{if $showDescription}}
             <div class="summary-box collapsed" id="summaryBox" data-text="{{if .showSummary}}{{.targets.Summarize}}{{end}}"></div>
             {{end}}
-            {{if .targets.Tags}}
+            {{if $showTags}}
             <div class="summary-tags{{if $showDescription}} has-description{{end}}" id="tagsPanel">
                 <div class="tag-list" id="videoTags">
                     {{range .targets.Tags}}<a class="tag-chip" href="/?searchBox={{.}}">{{.}}</a>{{end}}
@@ -684,15 +689,18 @@
         </section>
         {{end}}
 
-        <section class="panel">
+        {{if .targets.FeatureAIAsk}}
+        <section class="panel" id="askPanel">
             <h3>{{T "player.ask_title"}}</h3>
+            {{if not .hasTranscript}}<p class="ask-needs-subtitle">{{T "player.ask_needs_subtitle"}}</p>{{end}}
             <div class="ask-log" id="askLog"></div>
             <form class="ask-form" id="askForm">
                 <input type="text" id="askInput" maxlength="500" required
-                       placeholder="{{T "player.ask_placeholder"}}">
-                <button class="btn primary small" type="submit">{{T "player.ask_button"}}</button>
+                       placeholder="{{T "player.ask_placeholder"}}"{{if not .hasTranscript}} disabled{{end}}>
+                <button class="btn primary small" type="submit"{{if not .hasTranscript}} disabled{{end}}>{{T "player.ask_button"}}</button>
             </form>
         </section>
+        {{end}}
         <section class="comments-panel" id="commentsSection" data-owner="{{.targets.Username}}" data-count="{{.commentCount}}" data-comment-etag="{{.commentEtag}}">
             <div class="comment-topbar">
                 <h3 id="commentTitle">{{T "comments.title_count" "count" .commentCount}}</h3>
@@ -1730,32 +1738,34 @@
     const askForm = document.getElementById('askForm');
     const askInput = document.getElementById('askInput');
     const askLog = document.getElementById('askLog');
-    function appendAsk(role, text) {
-        const div = document.createElement('div');
-        div.className = 'ask-msg ' + role;
-        div.textContent = text;
-        askLog.appendChild(div);
-        return div;
-    }
-    askForm.addEventListener('submit', async function (e) {
-        e.preventDefault();
-        const question = askInput.value.trim();
-        if (!question) return;
-        appendAsk('you', question);
-        askInput.value = '';
-        const pending = appendAsk('ai', T('player.thinking'));
-        try {
-            const res = await fetch('/api/ask/' + encodeURIComponent(FILENAME), {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ question: question })
-            });
-            const data = await res.json();
-            pending.textContent = res.ok ? data.answer : (T('player.error_prefix') + (data.error || T('player.request_failed')));
-        } catch (err) {
-            pending.textContent = T('player.error_prefix') + T('player.network_error');
+    if (askForm && askInput && askLog) {
+        function appendAsk(role, text) {
+            const div = document.createElement('div');
+            div.className = 'ask-msg ' + role;
+            div.textContent = text;
+            askLog.appendChild(div);
+            return div;
         }
-    });
+        askForm.addEventListener('submit', async function (e) {
+            e.preventDefault();
+            const question = askInput.value.trim();
+            if (!question) return;
+            appendAsk('you', question);
+            askInput.value = '';
+            const pending = appendAsk('ai', T('player.thinking'));
+            try {
+                const res = await fetch('/api/ask/' + encodeURIComponent(FILENAME), {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ question: question })
+                });
+                const data = await res.json();
+                pending.textContent = res.ok ? data.answer : (T('player.error_prefix') + (data.error || T('player.request_failed')));
+            } catch (err) {
+                pending.textContent = T('player.error_prefix') + T('player.network_error');
+            }
+        });
+    }
 </script>
 <script src="{{asset "danmaku-studio.js"}}"></script>
 <script src="{{asset "player-controls.js"}}"></script>

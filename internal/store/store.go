@@ -38,6 +38,12 @@ type Upload struct {
 	Views         int
 	Published     bool
 	Tags          []string
+	// Feature flags let the owner choose which optional features a video
+	// exposes. Existing rows default to all features enabled.
+	FeatureSubtitles bool
+	FeatureAISummary bool
+	FeatureAITags    bool
+	FeatureAIAsk     bool
 	// Favorited is viewer-specific and filled by the web layer for the
 	// signed-in viewer; it is not a column in the uploads table.
 	Favorited bool
@@ -134,7 +140,11 @@ var schemaStatements = []string{
 		status TEXT DEFAULT 'ready', progress INTEGER DEFAULT 100,
 		stage TEXT DEFAULT 'done', error TEXT,
 		views INTEGER NOT NULL DEFAULT 0,
-		published INTEGER NOT NULL DEFAULT 1)`,
+		published INTEGER NOT NULL DEFAULT 1,
+		feature_subtitles INTEGER NOT NULL DEFAULT 1,
+		feature_ai_summary INTEGER NOT NULL DEFAULT 1,
+		feature_ai_tags INTEGER NOT NULL DEFAULT 1,
+		feature_ai_ask INTEGER NOT NULL DEFAULT 1)`,
 	`CREATE TABLE IF NOT EXISTS comments (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		filename TEXT NOT NULL, username TEXT NOT NULL,
@@ -238,6 +248,10 @@ func ensureColumns() error {
 		{"published", "INTEGER NOT NULL DEFAULT 1"},
 		{"summary_custom", "INTEGER NOT NULL DEFAULT 0"},
 		{"tags", "TEXT NOT NULL DEFAULT ''"},
+		{"feature_subtitles", "INTEGER NOT NULL DEFAULT 1"},
+		{"feature_ai_summary", "INTEGER NOT NULL DEFAULT 1"},
+		{"feature_ai_tags", "INTEGER NOT NULL DEFAULT 1"},
+		{"feature_ai_ask", "INTEGER NOT NULL DEFAULT 1"},
 	}); err != nil {
 		return err
 	}
@@ -310,21 +324,27 @@ const uploadCols = `COALESCE(filename,''), COALESCE(title,''), COALESCE(username
 	COALESCE(summarize,''), COALESCE(summary_lang,''), COALESCE(source,''),
 	COALESCE(source_url,''), COALESCE(status,'ready'), COALESCE(progress,100),
 	COALESCE(stage,'done'), COALESCE(error,''), COALESCE(views,0), COALESCE(published,1),
-	COALESCE(summary_custom,0), COALESCE(tags,''), id`
+	COALESCE(summary_custom,0), COALESCE(tags,''),
+	COALESCE(feature_subtitles,1), COALESCE(feature_ai_summary,1),
+	COALESCE(feature_ai_tags,1), COALESCE(feature_ai_ask,1), id`
 
 func scanUpload(row interface{ Scan(...any) error }) (*Upload, error) {
 	u := &Upload{}
 	var rawTags string
-	var summaryCustom int
+	var summaryCustom, featureSubtitles, featureAISummary, featureAITags, featureAIAsk int
 	err := row.Scan(&u.Filename, &u.Title, &u.Username, &u.Date, &u.Model,
 		&u.Language, &u.Duration, &u.Summarize, &u.SummaryLang, &u.Source,
 		&u.SourceURL, &u.Status, &u.Progress, &u.Stage, &u.Error, &u.Views, &u.Published,
-		&summaryCustom, &rawTags, &u.ID)
+		&summaryCustom, &rawTags, &featureSubtitles, &featureAISummary, &featureAITags, &featureAIAsk, &u.ID)
 	if err != nil {
 		return nil, err
 	}
 	u.SummaryCustom = summaryCustom != 0
 	u.Tags = tags.ParseStored(rawTags)
+	u.FeatureSubtitles = featureSubtitles != 0
+	u.FeatureAISummary = featureAISummary != 0
+	u.FeatureAITags = featureAITags != 0
+	u.FeatureAIAsk = featureAIAsk != 0
 	return u, nil
 }
 
@@ -408,16 +428,41 @@ func InsertUpload(u *Upload) error {
 	}
 	result, err := db.Exec(
 		`INSERT INTO uploads (filename, title, username, date, model, language,
-			duration, summarize, summary_lang, source, source_url, status, progress, stage, error, published)
-		 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			duration, summarize, summary_lang, source, source_url, status, progress, stage, error, published,
+			feature_subtitles, feature_ai_summary, feature_ai_tags, feature_ai_ask)
+		 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		u.Filename, u.Title, u.Username, u.Date, u.Model, u.Language, u.Duration,
-		u.Summarize, u.SummaryLang, u.Source, u.SourceURL, u.Status, u.Progress, u.Stage, u.Error, published)
+		u.Summarize, u.SummaryLang, u.Source, u.SourceURL, u.Status, u.Progress, u.Stage, u.Error, published,
+		featureFlag(u.FeatureSubtitles), featureFlag(u.FeatureAISummary),
+		featureFlag(u.FeatureAITags), featureFlag(u.FeatureAIAsk))
 	if err != nil {
 		return err
 	}
 	u.ID, _ = result.LastInsertId()
 	u.DisplayName = DisplayNameForUsername(u.Username)
 	return nil
+}
+
+func featureFlag(enabled bool) int {
+	if enabled {
+		return 1
+	}
+	return 0
+}
+
+// UpdateFeatureFlags stores which optional features a video exposes. Callers
+// are responsible for keeping the AI features consistent with subtitles.
+func UpdateFeatureFlags(filename string, subtitles, aiSummary, aiTags, aiAsk bool) {
+	_, _ = db.Exec(
+		`UPDATE uploads SET feature_subtitles = ?, feature_ai_summary = ?, feature_ai_tags = ?, feature_ai_ask = ?
+		 WHERE filename = ?`,
+		featureFlag(subtitles), featureFlag(aiSummary), featureFlag(aiTags), featureFlag(aiAsk), filename)
+}
+
+// ClearUploadError removes a stored processing warning, but only for a ready
+// upload: a running or failed job's error must stay visible.
+func ClearUploadError(filename string) {
+	_, _ = db.Exec(`UPDATE uploads SET error = '' WHERE filename = ? AND COALESCE(status,'ready') = 'ready'`, filename)
 }
 
 // SetJob updates progress and stage of a running background job.

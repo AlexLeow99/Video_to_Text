@@ -90,8 +90,9 @@ func (s *server) handlePlayer(w http.ResponseWriter, r *http.Request) {
 	subtitle := readSubtitle(filename)
 	hasTranscript := ai.HasTranscript(subtitle)
 	// A user-written description is always shown. Legacy/AI summaries still
-	// require a usable transcript, matching the earlier grounding rule.
-	showSummary := strings.TrimSpace(record.Summarize) != "" && (hasTranscript || record.SummaryCustom)
+	// require a usable transcript, matching the earlier grounding rule, and the
+	// AI summary feature must be enabled for this video.
+	showSummary := record.FeatureAISummary && strings.TrimSpace(record.Summarize) != "" && (hasTranscript || record.SummaryCustom)
 	qualities, initialQuality := videoQualityOptions(r, filename)
 	renderPage(w, r, "player", record.Title+" - "+siteName, data{
 		"filename":            filename,
@@ -168,32 +169,45 @@ type videoInfoSave struct {
 	hasTranscript bool
 }
 
-// saveVideoInfoForm applies the shared editor fields.
+// saveVideoInfoForm applies the shared editor fields. Feature switches are
+// applied first; fields belonging to a disabled feature are left untouched so
+// their content comes back when the feature is re-enabled.
 func saveVideoInfoForm(r *http.Request, filename string) videoInfoSave {
 	record, _ := store.UploadByFilename(filename)
 	result := videoInfoSave{record: record, subtitle: readSubtitle(filename)}
 	if record == nil {
 		return result
 	}
+	effective := featuresOf(record)
+	if features, present := readVideoFeatures(r); present {
+		store.UpdateFeatureFlags(filename, features.Subtitles, features.AISummary, features.AITags, features.AIAsk)
+		effective = features
+	}
 	hadTranscript := ai.HasTranscript(result.subtitle)
 	if title := strings.TrimSpace(r.FormValue("title")); title != "" {
 		store.UpdateTitle(filename, title)
 	}
-	if values, present := r.PostForm["subtitle"]; present {
-		result.subtitle = values[0]
-		writeSubtitle(filename, result.subtitle)
+	if effective.Subtitles {
+		if values, present := r.PostForm["subtitle"]; present {
+			result.subtitle = values[0]
+			writeSubtitle(filename, result.subtitle)
+		}
 	}
 	result.hasTranscript = ai.HasTranscript(result.subtitle)
-	if values, present := r.PostForm["tags"]; present {
-		store.UpdateTags(filename, values)
+	if effective.AITags {
+		if values, present := r.PostForm["tags"]; present {
+			store.UpdateTags(filename, values)
+		}
 	}
-	lang := r.FormValue("summaryLanguage")
-	if lang == "" {
-		lang = record.SummaryLang
+	if effective.AISummary {
+		lang := r.FormValue("summaryLanguage")
+		if lang == "" {
+			lang = record.SummaryLang
+		}
+		summary, custom := resolveSummaryUpdate(record, hadTranscript, result.hasTranscript,
+			r.PostForm.Get("summarize"), hasPostValue(r, "summarize"))
+		store.UpdateSummaryWithSource(filename, summary, lang, custom)
 	}
-	summary, custom := resolveSummaryUpdate(record, hadTranscript, result.hasTranscript,
-		r.PostForm.Get("summarize"), hasPostValue(r, "summarize"))
-	store.UpdateSummaryWithSource(filename, summary, lang, custom)
 	updated, _ := store.UploadByFilename(filename)
 	result.record = updated
 	return result
@@ -274,6 +288,14 @@ func (s *server) handleResummarize(w http.ResponseWriter, r *http.Request) {
 	saved := saveVideoInfoForm(r, filename)
 	record = saved.record
 	subtitle := saved.subtitle
+	if record == nil {
+		http.NotFound(w, r)
+		return
+	}
+	if !record.FeatureAISummary {
+		renderVideoInfoPage(w, r, record, subtitle, [][2]string{{"error", T(r, "flash.ai_summary_disabled")}})
+		return
+	}
 	if !saved.hasTranscript {
 		renderVideoInfoPage(w, r, record, subtitle, [][2]string{{"error", T(r, "flash.need_transcript")}})
 		return
@@ -283,10 +305,13 @@ func (s *server) handleResummarize(w http.ResponseWriter, r *http.Request) {
 		lang = "English"
 	}
 	var pending [][2]string
-	if summary, err := ai.Summarize(subtitle, record.Title, lang); err != nil {
+	if summary, err := summarizeVideo(subtitle, record.Title, lang); err != nil {
 		pending = append(pending, [2]string{"error", T(r, "flash.ai_error", "error", err.Error())})
 	} else {
 		store.UpdateSummary(filename, summary, lang)
+		// A successful manual retry supersedes the automatic-pass warning that
+		// the edit page shows from uploads.error.
+		store.ClearUploadError(filename)
 		pending = append(pending, [2]string{"message", T(r, "flash.summary_regenerated")})
 	}
 	reloaded, _ := store.UploadByFilename(filename)
@@ -307,6 +332,14 @@ func (s *server) handleRegenerateTags(w http.ResponseWriter, r *http.Request) {
 	saved := saveVideoInfoForm(r, filename)
 	record = saved.record
 	subtitle := saved.subtitle
+	if record == nil {
+		http.NotFound(w, r)
+		return
+	}
+	if !record.FeatureAITags {
+		renderVideoInfoPage(w, r, record, subtitle, [][2]string{{"error", T(r, "flash.ai_tags_disabled")}})
+		return
+	}
 	if !saved.hasTranscript {
 		renderVideoInfoPage(w, r, record, subtitle, [][2]string{{"error", T(r, "flash.tags_need_transcript")}})
 		return
@@ -316,12 +349,107 @@ func (s *server) handleRegenerateTags(w http.ResponseWriter, r *http.Request) {
 		lang = "English"
 	}
 	var pending [][2]string
-	if generated, err := ai.GenerateTags(subtitle, record.Title, lang); err != nil {
+	if generated, err := generateVideoTags(subtitle, record.Title, lang); err != nil {
 		pending = append(pending, [2]string{"error", T(r, "flash.ai_error", "error", err.Error())})
 	} else {
 		store.UpdateTags(filename, generated)
+		store.ClearUploadError(filename)
 		pending = append(pending, [2]string{"message", T(r, "flash.tags_regenerated")})
 	}
 	reloaded, _ := store.UploadByFilename(filename)
 	renderVideoInfoPage(w, r, reloaded, subtitle, pending)
+}
+
+// handleGenerateSubtitle is the manual "AI generate subtitles" action. It is
+// the only way subtitles are produced when automatic processing was off at
+// upload time. After generating, it fills still-empty summary/tags only for
+// the AI features enabled on the video; existing summaries and tags are kept.
+func (s *server) handleGenerateSubtitle(w http.ResponseWriter, r *http.Request) {
+	user, ok := requireLogin(w, r)
+	if !ok {
+		return
+	}
+	_ = r.ParseForm()
+	filename := r.FormValue("filename")
+	record, owned := ownedUpload(w, r, user, filename)
+	if !owned {
+		return
+	}
+	fromSubtitleEditor := r.FormValue("from") == "addSubtitle"
+	var subtitle, title, subLang string
+	if fromSubtitleEditor {
+		title = strings.TrimSpace(r.FormValue("title"))
+		if title == "" {
+			title = record.Title
+		}
+		subtitle = r.FormValue("subtitle")
+		if subtitle == "" {
+			subtitle = readSubtitle(filename)
+		}
+		subLang = r.FormValue("subLang")
+	} else {
+		// Saving first persists pending feature toggles, title and subtitle
+		// edits from the edit form before the generated subtitles replace them.
+		saved := saveVideoInfoForm(r, filename)
+		record = saved.record
+		subtitle = saved.subtitle
+		if record != nil {
+			title = record.Title
+		}
+	}
+	if record == nil {
+		http.NotFound(w, r)
+		return
+	}
+	fail := func(message string) {
+		pending := [][2]string{{"error", message}}
+		if fromSubtitleEditor {
+			renderAddSubtitlePage(w, r, filename, title, subtitle, subLang, pending)
+		} else {
+			renderVideoInfoPage(w, r, record, subtitle, pending)
+		}
+	}
+	if !record.FeatureSubtitles {
+		fail(T(r, "flash.subtitles_disabled"))
+		return
+	}
+	if record.Status != "ready" {
+		fail(T(r, "flash.subtitles_not_ready"))
+		return
+	}
+	generated, err := generateSubtitles(filename, record.Model, record.Language, nil)
+	if err != nil {
+		log.Printf("generate subtitles %s: %v", filename, err)
+		fail(T(r, "flash.subtitle_generate_failed", "error", err.Error()))
+		return
+	}
+	writeSubtitle(filename, generated)
+	store.ClearUploadError(filename)
+	pending := [][2]string{{"message", T(r, "flash.subtitle_generated")}}
+	summaryLang := strings.TrimSpace(record.SummaryLang)
+	if summaryLang == "" {
+		summaryLang = "English"
+	}
+	if record.FeatureAISummary && strings.TrimSpace(record.Summarize) == "" {
+		if summary, err := summarizeVideo(generated, record.Title, summaryLang); err != nil {
+			pending = append(pending, [2]string{"error", T(r, "flash.ai_error", "error", err.Error())})
+		} else {
+			store.UpdateSummary(filename, summary, summaryLang)
+			pending = append(pending, [2]string{"message", T(r, "flash.summary_regenerated")})
+		}
+	}
+	if record.FeatureAITags && len(record.Tags) == 0 {
+		if generatedTags, err := generateVideoTags(generated, record.Title, summaryLang); err != nil {
+			pending = append(pending, [2]string{"error", T(r, "flash.ai_error", "error", err.Error())})
+		} else {
+			store.UpdateTags(filename, generatedTags)
+			pending = append(pending, [2]string{"message", T(r, "flash.tags_regenerated")})
+		}
+	}
+	reloaded, _ := store.UploadByFilename(filename)
+	if fromSubtitleEditor {
+		renderAddSubtitlePage(w, r, filename, title, generated, subLang, pending)
+		return
+	}
+	renderVideoInfoPage(w, r, reloaded, generated, pending)
 }

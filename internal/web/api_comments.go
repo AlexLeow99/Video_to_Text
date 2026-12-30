@@ -9,7 +9,6 @@ import (
 	"strconv"
 	"strings"
 
-	"summavox/internal/ai"
 	"summavox/internal/config"
 	"summavox/internal/store"
 )
@@ -347,10 +346,15 @@ func (s *server) handleCommentPin(w http.ResponseWriter, r *http.Request) {
 
 // handleAsk answers a question about a video using its subtitle transcript.
 func (s *server) handleAsk(w http.ResponseWriter, r *http.Request) {
-	if _, ok := visibleUploadForAPI(w, r, r.PathValue("filename")); !ok {
+	filename := r.PathValue("filename")
+	record, ok := visibleUploadForAPI(w, r, filename)
+	if !ok {
 		return
 	}
-	filename := r.PathValue("filename")
+	if !record.FeatureAIAsk {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": T(r, "flash.ai_ask_disabled")})
+		return
+	}
 	var body struct {
 		Question string `json:"question"`
 	}
@@ -369,7 +373,7 @@ func (s *server) handleAsk(w http.ResponseWriter, r *http.Request) {
 			map[string]string{"error": "This video has no subtitle to answer from yet."})
 		return
 	}
-	answer, err := ai.Ask(subtitle, question)
+	answer, err := askVideo(subtitle, question)
 	if err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return

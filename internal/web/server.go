@@ -49,6 +49,7 @@ func New() http.Handler {
 	mux.HandleFunc("POST /videoInfo", s.handleVideoInfo)
 	mux.HandleFunc("POST /resummarize", s.handleResummarize)
 	mux.HandleFunc("POST /regenerateTags", s.handleRegenerateTags)
+	mux.HandleFunc("POST /generateSubtitle", s.handleGenerateSubtitle)
 	mux.HandleFunc("POST /videoInfo/cover", s.handleCoverUpload)
 	mux.HandleFunc("POST /videoInfo/cover/delete", s.handleCoverDelete)
 	mux.HandleFunc("GET /addSubtitle", s.handleAddSubtitle)

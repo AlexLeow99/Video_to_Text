@@ -1,18 +1,67 @@
 {{define "content"}}
 <div class="upload-wrap">
     <h1>{{T "youtube.title"}}</h1>
-    <form action="/youtube" method="post" id="ytForm">
+    <form action="/youtube" method="post" id="ytForm" data-feature-form>
         <div class="field">
             <label for="url">{{T "youtube.url"}}</label>
             <input type="text" id="url" name="url" required
                    placeholder="https://www.youtube.com/watch?v=...">
         </div>
-        <div class="form-grid">
-            <div class="field">
-                <label for="title">{{T "upload.title_label"}} <span class="muted">{{T "youtube.optional_title"}}</span></label>
-                <input type="text" id="title" name="title" placeholder="{{T "youtube.title_placeholder"}}">
+        <div class="field">
+            <label for="title">{{T "upload.title_label"}} <span class="muted">{{T "youtube.optional_title"}}</span></label>
+            <input type="text" id="title" name="title" placeholder="{{T "youtube.title_placeholder"}}">
+        </div>
+
+        <fieldset class="feature-options" data-feature-options>
+            <legend>{{T "upload.features_legend"}}</legend>
+            <p class="feature-options-hint">{{T "upload.features_hint"}}</p>
+            <div class="feature-option-grid">
+                <label class="feature-option">
+                    <input type="hidden" name="featureSubtitles" value="0">
+                    <input type="checkbox" name="featureSubtitles" value="1">
+                    <span>
+                        <strong>{{T "upload.feature_subtitles"}}</strong>
+                        <small>{{T "upload.feature_subtitles_desc"}}</small>
+                    </span>
+                </label>
+                <label class="feature-option is-feature-hidden" data-feature-show="subtitles">
+                    <input type="hidden" name="autoProcess" value="0">
+                    <input type="checkbox" name="autoProcess" value="1">
+                    <span>
+                        <strong>{{T "upload.feature_auto_process"}}</strong>
+                        <small>{{T "upload.feature_auto_process_desc"}}</small>
+                    </span>
+                </label>
+                <label class="feature-option">
+                    <input type="hidden" name="featureAISummary" value="0">
+                    <input type="checkbox" name="featureAISummary" value="1">
+                    <span>
+                        <strong>{{T "upload.feature_ai_summary"}}</strong>
+                        <small>{{T "upload.feature_ai_summary_desc"}}</small>
+                    </span>
+                </label>
+                <label class="feature-option">
+                    <input type="hidden" name="featureAITags" value="0">
+                    <input type="checkbox" name="featureAITags" value="1">
+                    <span>
+                        <strong>{{T "upload.feature_ai_tags"}}</strong>
+                        <small>{{T "upload.feature_ai_tags_desc"}}</small>
+                    </span>
+                </label>
+                <label class="feature-option">
+                    <input type="hidden" name="featureAIAsk" value="0">
+                    <input type="checkbox" name="featureAIAsk" value="1">
+                    <span>
+                        <strong>{{T "upload.feature_ai_ask"}}</strong>
+                        <small>{{T "upload.feature_ai_ask_desc"}}</small>
+                    </span>
+                </label>
             </div>
-            <div class="field">
+            <p class="feature-options-footnote">{{T "upload.features_footnote"}}</p>
+        </fieldset>
+
+        <div class="form-grid">
+            <div class="field is-feature-hidden" data-feature-show="subtitles">
                 <label for="videoLanguage">{{T "upload.video_language"}}</label>
                 <select id="videoLanguage" name="videoLanguage">
                     {{range .videoLanguages}}
@@ -20,7 +69,7 @@
                     {{end}}
                 </select>
             </div>
-            <div class="field">
+            <div class="field is-feature-hidden" data-feature-show="subtitles">
                 <label for="model">{{T "upload.model"}}</label>
                 <select id="model" name="model">
                     {{range .modelList}}
@@ -28,7 +77,7 @@
                     {{end}}
                 </select>
             </div>
-            <div class="field">
+            <div class="field is-feature-hidden" data-feature-show-any="summary tags">
                 <label for="summaryLanguage">{{T "upload.summary_language"}}</label>
                 <select id="summaryLanguage" name="summaryLanguage">
                     {{range .summaryLanguages}}
@@ -53,6 +102,7 @@
 {{end}}
 
 {{define "scripts"}}
+<script src="{{asset "feature-options.js"}}"></script>
 <script>
     document.getElementById('ytForm').addEventListener('submit', function () {
         document.getElementById('loadingOverlay').hidden = false;

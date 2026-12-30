@@ -4171,6 +4171,21 @@ footer.site-footer a { white-space: nowrap; }
 @media (hover: none) {
     .card-action-btn { width: 38px; height: 38px; }
 }
+/* Home/search cards: reveal the Watch later clock only while the card is
+   hovered or keyboard-focused. Touch layouts keep it visible because there is
+   no hover state to reveal it. */
+@media (hover: hover) and (pointer: fine) {
+    .video-card .card-actions {
+        opacity: 0;
+        transform: translateY(-2px);
+        transition: opacity 0.16s ease, transform 0.16s var(--ease-out);
+    }
+    .video-card:hover .card-actions,
+    .video-card:has(:focus-visible) .card-actions {
+        opacity: 1;
+        transform: none;
+    }
+}
 
 /* ------------------------------------------------ player library actions */
 .watch-engagement-main {
@@ -5137,7 +5152,7 @@ body.cache-modal-open { overflow: hidden; }
     .card-action-btn { width: 36px; height: 36px; }
 }
 @media (prefers-reduced-motion: reduce) {
-    .card-action-btn, .library-btn, .favorite-card, .cache-progress-fill,
+    .card-actions, .card-action-btn, .library-btn, .favorite-card, .cache-progress-fill,
     .cache-dialog, .card-action-btn .ui-icon, .card-favorite-btn, .card-cache-btn,
     .favorite-folder-popover, .cache-quality-option, .favorite-folder-option {
         transition-duration: 0.01ms !important;

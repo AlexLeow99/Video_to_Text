@@ -20,7 +20,8 @@ func (s *server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		log.Printf("list uploads: %v", err)
 	}
-	applyFavoriteFlags(records, sessionUser(r))
+	applyFavoriteCounts(records)
+	applyWatchLaterFlags(records, sessionUser(r))
 	renderPage(w, r, "index", siteName,
 		data{"records": records, "search": search})
 }
@@ -65,13 +66,27 @@ func (s *server) handlePlayer(w http.ResponseWriter, r *http.Request) {
 	}
 	commentCount := store.CountComments(filename)
 	favorited := false
+	favoriteCount, _ := store.FavoriteCount(filename)
+	favoriteFolders := []store.FavoriteFolder{}
+	favoriteFolderID := int64(0)
 	if viewer != "" {
 		if value, err := store.IsFavorite(filename, viewer); err == nil {
 			favorited = value
 		} else {
 			log.Printf("load favorite state %s: %v", filename, err)
 		}
+		if folders, err := store.ListFavoriteFolders(viewer); err == nil {
+			favoriteFolders = localizedFavoriteFolders(r, folders)
+		} else {
+			log.Printf("load favorite folders %s: %v", viewer, err)
+		}
+		if favorited {
+			if value, err := store.FavoriteFolderIDFor(filename, viewer); err == nil {
+				favoriteFolderID = value
+			}
+		}
 	}
+	applyFavoriteCounts(related)
 	subtitle := readSubtitle(filename)
 	hasTranscript := ai.HasTranscript(subtitle)
 	// A user-written description is always shown. Legacy/AI summaries still
@@ -89,6 +104,10 @@ func (s *server) handlePlayer(w http.ResponseWriter, r *http.Request) {
 		"danmakuColors":       config.DanmakuColors,
 		"reaction":            reaction,
 		"favorited":           favorited,
+		"favoriteCount":       favoriteCount,
+		"favoriteFolders":     favoriteFolders,
+		"favoriteFoldersData": favoriteFolderListJSON(r, favoriteFolders),
+		"favoriteFolderID":    favoriteFolderID,
 		"hasTranscript":       hasTranscript,
 		"showSummary":         showSummary,
 		"commentImageLimit":   config.MaxCommentImages,

@@ -1,30 +1,309 @@
-/* Account favorites: server-persisted, login-gated star toggles shared by the
-   home cards, the player action bar and the favorites page. The initial state
-   is server-rendered; this script keeps every matching button in sync and
-   resynchronizes from /api/favorites after an in-place login or bfcache
+/* Account favorites + favorites folders.
+   Shared by the favorites page (folder tabs, folder manager, per-card move
+   select and remove button) and the player action bar (folder picker menu).
+   The initial state is server-rendered; this script keeps every favorite
+   button, count and folder widget in sync with local mutations and
+   resynchronizes from /api/favorites after an in-place login or a bfcache
    restore. */
 (function () {
     'use strict';
 
-    var favoriteSet = new Set();
-    var busy = new Set();
+    var MAX_FOLDERS = 20;
+    var MAX_FOLDER_NAME = 30;
+
+    /* ------------------------------------------------------------ state */
+
+    var favoriteSet = new Set();   // filenames favorited by the signed-in user
+    var folderMap = {};            // filename -> folder id
+    var folders = [];              // [{ id, name, isDefault }] in display order
+    var defaultFolderID = 0;
+    var busy = new Set();          // filenames with a favorite request in flight
     var refreshInFlight = null;
+    var stateEpoch = 0;            // bumped by local mutations; stale refreshes are ignored
+
+    var activeFolderTab = 'all';   // 'all' or a folder id as a string
+    var creatingFolder = false;
+    var renamingFolderID = 0;
+    var deletingFolderID = 0;
+    var deleteConfirmID = 0;
+    var createLimitShown = false;
+
+    var popoverEl = null;
+    var pickerTrigger = null;
+    var pickerFilename = '';
+
+    /* ------------------------------------------------------------ helpers */
 
     function txt(key, fallback) {
         return window.T ? window.T(key, fallback) : (fallback || key);
     }
     function fmt(key, params, fallback) {
-        return window.TF ? window.TF(key, params, fallback) : txt(key, fallback);
+        if (window.TF) return window.TF(key, params, fallback);
+        var text = txt(key, fallback);
+        if (params) {
+            Object.keys(params).forEach(function (name) {
+                text = text.split('{' + name + '}').join(params[name]);
+            });
+        }
+        return text;
     }
-    function toast(message) {
-        if (window.showAppToast) window.showAppToast(message);
+    function toast(message, isError) {
+        if (message && window.showAppToast) window.showAppToast(message, !!isError);
+    }
+    function warn() {
+        if (window.console && console.warn) console.warn.apply(console, arguments);
     }
     function isLoggedIn() {
         return !!(window.CURRENT_USER && String(window.CURRENT_USER).trim());
     }
-    function buttons() {
-        return Array.prototype.slice.call(document.querySelectorAll('[data-favorite-filename]'));
+    function toArray(list) {
+        return Array.prototype.slice.call(list || []);
     }
+    function byId(id) {
+        return document.getElementById(id);
+    }
+    function trimString(value) {
+        return String(value == null ? '' : value).replace(/^\s+|\s+$/g, '');
+    }
+    function runeLength(value) {
+        var count = 0;
+        var text = String(value == null ? '' : value);
+        for (var i = 0; i < text.length; i++) {
+            var code = text.charCodeAt(i);
+            if (code >= 0xD800 && code <= 0xDBFF && i + 1 < text.length) {
+                var next = text.charCodeAt(i + 1);
+                if (next >= 0xDC00 && next <= 0xDFFF) i++;
+            }
+            count++;
+        }
+        return count;
+    }
+    function focusEl(el, preventScroll) {
+        if (!el || !document.contains(el)) return;
+        try {
+            if (preventScroll) el.focus({ preventScroll: true });
+            else el.focus();
+        } catch (err) {
+            try { el.focus(); } catch (err2) { /* element is not focusable */ }
+        }
+    }
+    function hasClass(el, name) {
+        return !!(el && el.classList && el.classList.contains(name));
+    }
+    function hasOwn(obj, key) {
+        return Object.prototype.hasOwnProperty.call(obj, key);
+    }
+    function hasFavoritesPage() {
+        return !!byId('favoritesPage');
+    }
+    function allCards() {
+        return toArray(document.querySelectorAll('[data-favorite-card]'));
+    }
+    function allFavoriteButtons() {
+        return toArray(document.querySelectorAll('[data-favorite-filename]'));
+    }
+    function allMoveSelects() {
+        return toArray(document.querySelectorAll('select[data-favorite-move]'));
+    }
+
+    /* ------------------------------------------------------------ folder state */
+
+    function normalizeFolders(list) {
+        var out = [];
+        var seen = {};
+        (list || []).forEach(function (item) {
+            if (!item || typeof item !== 'object') return;
+            var id = Number(item.id);
+            if (!isFinite(id) || id < 0 || hasOwn(seen, String(id))) return;
+            seen[String(id)] = true;
+            out.push({
+                id: id,
+                name: item.name == null ? '' : String(item.name),
+                isDefault: !!item.is_default
+            });
+        });
+        return out;
+    }
+
+    function folderExistsIn(list, id) {
+        id = Number(id);
+        for (var i = 0; i < list.length; i++) {
+            if (list[i].id === id) return true;
+        }
+        return false;
+    }
+    function folderByIDIn(list, id) {
+        id = Number(id);
+        for (var i = 0; i < list.length; i++) {
+            if (list[i].id === id) return list[i];
+        }
+        return null;
+    }
+    function folderExists(id) {
+        return folderExistsIn(folders, id);
+    }
+    function folderByID(id) {
+        return folderByIDIn(folders, id);
+    }
+    function folderNameByID(id) {
+        var folder = folderByID(id);
+        return folder ? folder.name : '';
+    }
+    function resolveDefaultID(list, preferred) {
+        var wanted = Number(preferred);
+        if (wanted > 0 && folderExistsIn(list, wanted)) return wanted;
+        for (var i = 0; i < list.length; i++) {
+            if (list[i].isDefault) return list[i].id;
+        }
+        return list.length ? list[0].id : 0;
+    }
+    function foldersSignature() {
+        return folders.map(function (folder) {
+            return folder.id + ':' + (folder.isDefault ? '1' : '0') + ':' + folder.name;
+        }).join('\u0001');
+    }
+    /* Favorites always belong to a folder that still exists; anything stale
+       (deleted folder, unassigned legacy row) falls back to the default folder. */
+    function normalizeFolderAssignments() {
+        var def = folderExists(defaultFolderID) ? defaultFolderID : 0;
+        favoriteSet.forEach(function (filename) {
+            var id = Number(folderMap[filename]);
+            if (!folderExists(id)) id = def;
+            folderMap[filename] = id;
+        });
+        Object.keys(folderMap).forEach(function (filename) {
+            if (!favoriteSet.has(filename)) delete folderMap[filename];
+        });
+    }
+    function favoriteFolderFor(filename) {
+        if (!favoriteSet.has(filename)) return 0;
+        var id = Number(folderMap[filename]);
+        if (!folderExists(id)) id = folderExists(defaultFolderID) ? defaultFolderID : 0;
+        return id;
+    }
+    function folderCounts() {
+        var counts = {};
+        folders.forEach(function (folder) { counts[folder.id] = 0; });
+        favoriteSet.forEach(function (filename) {
+            var id = favoriteFolderFor(filename);
+            counts[id] = (counts[id] || 0) + 1;
+        });
+        return counts;
+    }
+    function setFoldersFromPayload(payload) {
+        if (!payload || !Array.isArray(payload.folders)) return false;
+        var list = normalizeFolders(payload.folders);
+        folders = list;
+        defaultFolderID = resolveDefaultID(list, payload.default_id);
+        normalizeFolderAssignments();
+        updateFoldersDataScript();
+        return true;
+    }
+    function updateFoldersDataScript() {
+        var el = byId('favoriteFoldersData');
+        if (!el) return;
+        try {
+            el.textContent = JSON.stringify(folders.map(function (folder) {
+                return { id: folder.id, name: folder.name, is_default: !!folder.isDefault };
+            }));
+        } catch (err) { /* read-only or detached; state lives in memory anyway */ }
+    }
+    function foldersFromDom() {
+        var list = [];
+        var seen = {};
+        toArray(document.querySelectorAll('#favoriteFolderTabs .folder-tab[data-folder-tab]')).forEach(function (tab) {
+            var key = tab.getAttribute('data-folder-tab');
+            if (!key || key === 'all') return;
+            var id = Number(key);
+            if (!(id > 0) || hasOwn(seen, String(id))) return;
+            seen[String(id)] = true;
+            var nameEl = tab.querySelector('.folder-tab-name');
+            var name = nameEl ? trimString(nameEl.textContent) : trimString(tab.textContent);
+            list.push({ id: id, name: name, isDefault: !!tab.querySelector('.folder-default-badge') });
+        });
+        if (!list.length) {
+            allMoveSelects().forEach(function (select) {
+                toArray(select.options).forEach(function (option) {
+                    var id = Number(option.value);
+                    if (!(id > 0) || hasOwn(seen, String(id))) return;
+                    seen[String(id)] = true;
+                    list.push({ id: id, name: trimString(option.textContent), isDefault: false });
+                });
+            });
+        }
+        if (list.length) {
+            var hasDefault = false;
+            list.forEach(function (folder) { if (folder.isDefault) hasDefault = true; });
+            if (!hasDefault) list[0].isDefault = true;
+        }
+        return list;
+    }
+    function readFoldersFromPage() {
+        var parsed = false;
+        var el = byId('favoriteFoldersData');
+        if (el) {
+            try {
+                var raw = JSON.parse(el.textContent || '[]');
+                if (Array.isArray(raw)) {
+                    parsed = true;
+                    folders = normalizeFolders(raw);
+                }
+            } catch (err) {
+                warn('favorites: invalid #favoriteFoldersData', err);
+            }
+        }
+        if (!parsed || (!folders.length && hasFavoritesPage())) {
+            var fallback = foldersFromDom();
+            if (fallback.length) folders = fallback;
+        }
+        defaultFolderID = resolveDefaultID(folders, 0);
+    }
+    function seedFavoritesFromDom() {
+        favoriteSet = new Set();
+        folderMap = {};
+        var fallbackFolder = folderExists(defaultFolderID) ? defaultFolderID : 0;
+        allCards().forEach(function (card) {
+            var filename = card.getAttribute('data-favorite-card');
+            if (!filename) return;
+            favoriteSet.add(filename);
+            var id = Number(card.getAttribute('data-favorite-folder'));
+            folderMap[filename] = folderExists(id) ? id : fallbackFolder;
+        });
+        allFavoriteButtons().forEach(function (btn) {
+            var filename = btn.getAttribute('data-favorite-filename');
+            if (!filename) return;
+            var active = btn.getAttribute('aria-pressed') === 'true' || hasClass(btn, 'is-favorited');
+            if (!active) return;
+            favoriteSet.add(filename);
+            if (!hasOwn(folderMap, filename)) {
+                var id = Number(btn.getAttribute('data-favorite-folder'));
+                folderMap[filename] = folderExists(id) ? id : fallbackFolder;
+            }
+        });
+        normalizeFolderAssignments();
+    }
+    function whenRefreshIdle() {
+        if (!refreshInFlight) return Promise.resolve();
+        return refreshInFlight.then(function () {}, function () {});
+    }
+    function postJSON(url, body) {
+        return fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+            credentials: 'same-origin',
+            body: JSON.stringify(body || {})
+        }).then(function (res) {
+            return res.json().catch(function () { return {}; }).then(function (data) {
+                return {
+                    ok: !!res.ok,
+                    status: res.status,
+                    data: (data && typeof data === 'object') ? data : {}
+                };
+            });
+        });
+    }
+
+    /* ------------------------------------------------------------ buttons + counts */
 
     function paintButton(btn) {
         var filename = btn.getAttribute('data-favorite-filename');
@@ -49,90 +328,264 @@
             action = active ? txt('library.remove_favorite') : txt('library.favorite');
         }
         var title = btn.getAttribute('data-favorite-title') || '';
-        var aria = title ? fmt('library.toggle_aria', { action: action, title: title }, action) : action;
+        var aria = title ? fmt('library.toggle_aria', { action: action, title: title }, action + ': ' + title) : action;
         btn.setAttribute('aria-label', aria);
         if (!label) btn.setAttribute('title', aria);
-    }
 
-    function paintAll() {
-        buttons().forEach(paintButton);
-    }
-
-    function seedFromDom() {
-        favoriteSet = new Set();
-        buttons().forEach(function (btn) {
-            if (btn.getAttribute('aria-pressed') === 'true') {
-                favoriteSet.add(btn.getAttribute('data-favorite-filename'));
-            }
-        });
-        paintAll();
-    }
-
-    function updateFavoritesPage() {
-        var page = document.getElementById('favoritesPage');
-        if (!page) return;
-        var cards = Array.prototype.slice.call(page.querySelectorAll('[data-favorite-card]'));
-        var grid = document.getElementById('favoritesGrid');
-        var empty = document.getElementById('favoriteEmptyState');
-        var count = document.getElementById('favoritesCount');
-        if (grid) grid.hidden = cards.length === 0;
-        if (empty) empty.hidden = cards.length > 0;
-        if (count) count.textContent = fmt('library.favorites_count', { count: cards.length });
-    }
-
-    function removeFavoriteCard(filename) {
-        var page = document.getElementById('favoritesPage');
-        if (!page) return;
-        var cards = Array.prototype.slice.call(page.querySelectorAll('[data-favorite-card]'));
-        var index = cards.findIndex(function (card) {
-            return card.getAttribute('data-favorite-card') === filename;
-        });
-        if (index < 0) return;
-        var next = cards[index + 1] || cards[index - 1] || null;
-        cards[index].remove();
-        updateFavoritesPage();
-        var target = next && document.contains(next)
-            ? (next.querySelector('.favorite-title') || next.querySelector('a, button'))
-            : document.getElementById('favoritesHeading');
-        if (target) target.focus();
-    }
-
-    function refreshFromServer() {
-        if (!isLoggedIn()) {
-            favoriteSet = new Set();
-            paintAll();
-            return Promise.resolve(null);
+        if (btn.getAttribute('data-favorite-picker') === 'true') {
+            var open = !!(popoverEl && pickerTrigger === btn);
+            btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+            btn.setAttribute('data-favorite-folder', String(active ? favoriteFolderFor(filename) : 0));
+            btn.classList.toggle('is-picker-open', open);
         }
-        if (refreshInFlight) return refreshInFlight;
-        var request = fetch('/api/favorites', {
-            headers: { 'Accept': 'application/json' },
-            credentials: 'same-origin'
-        }).then(function (res) {
-            if (res.status === 401) {
-                // The session expired since the page was rendered.
-                favoriteSet = new Set();
-                paintAll();
-                return null;
-            }
-            if (!res.ok) throw new Error('favorites ' + res.status);
-            return res.json();
-        }).then(function (data) {
-            if (!data || !Array.isArray(data.favorites)) return null;
-            favoriteSet = new Set(data.favorites.map(String));
-            paintAll();
-            return favoriteSet;
-        }).catch(function (err) {
-            if (window.console && console.warn) console.warn('favorites sync failed', err);
-            return null;
+    }
+    function paintAll() {
+        allFavoriteButtons().forEach(paintButton);
+        paintPickerBusy();
+    }
+    /* Only the affected video's counters are touched; other server-rendered
+       values stay untouched until that video changes. */
+    function applyCount(filename, count) {
+        if (filename == null || count == null) return;
+        var num = Number(count);
+        if (!isFinite(num)) return;
+        var text = String(num);
+        var aria = fmt('library.favorite_count_aria', { count: num }, 'Favorite count: ' + text);
+        var people = fmt('library.favorites_people', { count: num }, 'Favorited by ' + text);
+        toArray(document.querySelectorAll('[data-favorite-count-filename]')).forEach(function (el) {
+            if (el.getAttribute('data-favorite-count-filename') !== filename) return;
+            el.textContent = text;
+            el.setAttribute('aria-label', aria);
         });
-        var wrapped = request.finally(function () {
-            if (refreshInFlight === wrapped) refreshInFlight = null;
+        toArray(document.querySelectorAll('[data-favorite-count-text]')).forEach(function (el) {
+            if (el.getAttribute('data-favorite-count-text') !== filename) return;
+            el.textContent = people;
         });
-        refreshInFlight = wrapped;
-        return wrapped;
     }
 
-    function openFavoriteLogin(filename, trigger) {
+    /* ------------------------------------------------------------ player folder picker */
+
+    function paintPickerBusy() {
+        if (!popoverEl) return;
+        var pending = busy.has(pickerFilename);
+        popoverEl.classList.toggle('is-busy', pending);
+        if (pending) popoverEl.setAttribute('aria-busy', 'true');
+        else popoverEl.removeAttribute('aria-busy');
+        toArray(popoverEl.querySelectorAll('.favorite-folder-option')).forEach(function (item) {
+            item.classList.toggle('is-busy', pending);
+            if (pending) item.setAttribute('aria-disabled', 'true');
+            else item.removeAttribute('aria-disabled');
+        });
+    }
+    function pickerFolders() {
+        if (folders.length) return folders.slice();
+        /* Defensive fallback when no folder payload is available: the backend
+           treats an omitted folder_id as "save to the default folder". */
+        return [{ id: 0, name: txt('library.favorite_default_folder'), isDefault: true }];
+    }
+    function buildPickerItem(folder, currentID, favorited) {
+        var item = document.createElement('button');
+        item.type = 'button';
+        var isCurrent = !!favorited && folder.id === currentID;
+        item.className = 'favorite-folder-option' + (isCurrent ? ' is-current' : '');
+        item.setAttribute('role', 'menuitemradio');
+        item.setAttribute('aria-checked', isCurrent ? 'true' : 'false');
+        item.setAttribute('tabindex', '-1');
+        item.setAttribute('data-folder-choice', String(folder.id));
+
+        var check = document.createElement('span');
+        check.className = 'favorite-folder-option-check';
+        check.setAttribute('aria-hidden', 'true');
+        if (isCurrent) {
+            check.innerHTML = '<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.2 4.2L19 6.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+        }
+        item.appendChild(check);
+
+        var name = document.createElement('span');
+        name.className = 'favorite-folder-option-name';
+        name.textContent = folder.name;
+        item.appendChild(name);
+
+        if (folder.isDefault) {
+            var badge = document.createElement('span');
+            badge.className = 'favorite-folder-option-badge';
+            badge.textContent = txt('library.default_folder_badge');
+            item.appendChild(badge);
+        }
+        return item;
+    }
+    function buildPickerMenu(filename) {
+        var favorited = favoriteSet.has(filename);
+        var currentID = favorited ? favoriteFolderFor(filename) : 0;
+        var list = pickerFolders();
+        var popover = document.createElement('div');
+        popover.className = 'favorite-folder-popover';
+        popover.id = 'favoriteFolderPopover';
+        popover.setAttribute('role', 'menu');
+        popover.setAttribute('data-favorite-popover', 'true');
+        popover.setAttribute('aria-label', txt('library.favorite_picker_label'));
+        popover.setAttribute('tabindex', '-1');
+
+        var heading = document.createElement('div');
+        heading.className = 'favorite-folder-popover-head';
+        heading.setAttribute('role', 'presentation');
+        heading.textContent = txt('library.favorite_picker_label');
+        popover.appendChild(heading);
+
+        list.forEach(function (folder) {
+            popover.appendChild(buildPickerItem(folder, currentID, favorited));
+        });
+
+        if (favorited) {
+            var divider = document.createElement('div');
+            divider.className = 'favorite-folder-popover-divider';
+            divider.setAttribute('role', 'separator');
+            popover.appendChild(divider);
+
+            var remove = document.createElement('button');
+            remove.type = 'button';
+            remove.className = 'favorite-folder-option favorite-folder-remove';
+            remove.setAttribute('role', 'menuitem');
+            remove.setAttribute('tabindex', '-1');
+            remove.setAttribute('data-favorite-menu-remove', 'true');
+
+            var icon = document.createElement('span');
+            icon.className = 'favorite-folder-option-icon';
+            icon.setAttribute('aria-hidden', 'true');
+            icon.innerHTML = '<svg class="ui-icon fav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3.6 2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8L12 3.6Z" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>';
+            remove.appendChild(icon);
+
+            var removeLabel = document.createElement('span');
+            removeLabel.className = 'favorite-folder-option-name';
+            removeLabel.textContent = txt('library.favorite_remove_menu');
+            remove.appendChild(removeLabel);
+
+            popover.appendChild(remove);
+        }
+
+        popover.addEventListener('click', handlePopoverClick);
+        return popover;
+    }
+    /* Position the menu next to the trigger with fixed coordinates, clamped to
+       the viewport. On narrow screens it spans the available width and caps its
+       height against the space below/above the button (or the whole viewport),
+       scrolling internally when there are many folders. */
+    function positionPopover(popover, trigger) {
+        if (!popover || !trigger) return;
+        var vw = window.innerWidth || document.documentElement.clientWidth || 0;
+        var vh = window.innerHeight || document.documentElement.clientHeight || 0;
+        var margin = 8;
+        var gap = 8;
+        popover.style.position = 'fixed';
+        popover.style.zIndex = '140';
+        popover.style.margin = '0';
+        popover.style.left = '0px';
+        popover.style.top = '0px';
+        popover.style.right = 'auto';
+        popover.style.bottom = 'auto';
+
+        var computed = window.getComputedStyle ? window.getComputedStyle(popover) : null;
+        var cssMaxWidth = computed ? parseFloat(computed.maxWidth) : NaN;
+        var cssMaxHeight = computed ? parseFloat(computed.maxHeight) : NaN;
+        var availW = Math.max(160, vw - margin * 2);
+        var narrow = vw <= 560;
+
+        if (narrow) {
+            popover.style.minWidth = '0';
+            popover.style.width = availW + 'px';
+        }
+        if (isNaN(cssMaxWidth) || cssMaxWidth > availW) popover.style.maxWidth = availW + 'px';
+
+        var rect = trigger.getBoundingClientRect();
+        /* Natural height before our own cap (a CSS max-height still applies). */
+        var naturalH = popover.offsetHeight;
+        var naturalW = popover.offsetWidth;
+        if (naturalW > availW) popover.style.maxWidth = availW + 'px';
+
+        var below = vh - rect.bottom - gap - margin;
+        var above = rect.top - gap - margin;
+        var top;
+        var maxH;
+        if (below >= naturalH) {
+            top = rect.bottom + gap;
+            maxH = below;
+        } else if (above >= naturalH) {
+            top = rect.top - gap - naturalH;
+            maxH = above;
+        } else if (Math.max(below, above) >= 140) {
+            if (below >= above) {
+                top = rect.bottom + gap;
+                maxH = below;
+            } else {
+                maxH = above;
+                top = rect.top - gap - maxH;
+            }
+        } else {
+            top = margin;
+            maxH = vh - margin * 2;
+        }
+        if (!isNaN(cssMaxHeight)) maxH = Math.min(maxH, cssMaxHeight);
+        maxH = Math.max(80, Math.floor(maxH));
+        popover.style.maxHeight = maxH + 'px';
+        popover.style.overflowY = 'auto';
+        popover.style.overscrollBehavior = 'contain';
+
+        var finalW = popover.offsetWidth;
+        var finalH = popover.offsetHeight;
+        var left;
+        if (narrow) {
+            left = margin;
+        } else {
+            left = rect.left;
+            if (left + finalW > vw - margin) left = vw - margin - finalW;
+            if (left < margin) left = margin;
+        }
+        if (top + finalH > vh - margin) top = vh - margin - finalH;
+        if (top < margin) top = margin;
+
+        popover.style.left = Math.round(left) + 'px';
+        popover.style.top = Math.round(top) + 'px';
+    }
+    function openPicker(btn) {
+        if (!btn || !document.contains(btn)) return;
+        if (!isLoggedIn()) return;
+        if (popoverEl) closePicker(false);
+        var filename = btn.getAttribute('data-favorite-filename') || '';
+        if (!filename) return;
+        pickerTrigger = btn;
+        pickerFilename = filename;
+        popoverEl = buildPickerMenu(filename);
+        document.body.appendChild(popoverEl);
+        btn.setAttribute('aria-expanded', 'true');
+        btn.classList.add('is-picker-open');
+        paintPickerBusy();
+        positionPopover(popoverEl, btn);
+
+        var target = popoverEl.querySelector('.favorite-folder-option.is-current')
+            || popoverEl.querySelector('.favorite-folder-option');
+        focusEl(target || popoverEl);
+    }
+    function closePicker(restoreFocus) {
+        if (!popoverEl && !pickerTrigger) return;
+        var trigger = pickerTrigger;
+        if (popoverEl && popoverEl.parentNode) popoverEl.parentNode.removeChild(popoverEl);
+        popoverEl = null;
+        pickerTrigger = null;
+        pickerFilename = '';
+        if (trigger) {
+            trigger.setAttribute('aria-expanded', 'false');
+            trigger.classList.remove('is-picker-open');
+            if (restoreFocus !== false && document.contains(trigger)) focusEl(trigger, true);
+        }
+    }
+    function shouldRestoreFocusOnOutsideClick() {
+        var active = document.activeElement;
+        if (!active || active === document.body || active === document.documentElement) return true;
+        if (popoverEl && popoverEl.contains(active)) return true;
+        /* The user clicked another focusable control; let that control keep focus. */
+        return false;
+    }
+    function openFavoriteLogin(trigger, afterLogin) {
         var message = txt('library.favorite_login');
         if (typeof window.openLoginModal !== 'function') {
             window.alert(message);
@@ -142,104 +595,1301 @@
             message: message,
             trigger: trigger || document.activeElement || null,
             onSuccess: function () {
-                setFavorite(filename, true, { quiet: true, fromLogin: true });
+                refreshFromServer().then(function () {
+                    if (typeof afterLogin === 'function') afterLogin();
+                });
             }
         });
     }
-
-    function setFavorite(filename, desired, options) {
-        options = options || {};
-        if (!filename) return Promise.resolve(false);
-        if (!isLoggedIn()) {
-            if (!options.fromLogin) openFavoriteLogin(filename, options.trigger);
-            return Promise.resolve(false);
+    function openPickerAfterLogin(btn) {
+        if (popoverEl) closePicker(false);
+        openFavoriteLogin(btn, function () {
+            if (document.contains(btn)) openPicker(btn);
+        });
+    }
+    function handlePopoverClick(event) {
+        var target = event.target;
+        if (!target || !target.closest) return;
+        var removeBtn = target.closest('[data-favorite-menu-remove]');
+        if (removeBtn) {
+            event.preventDefault();
+            removeFromPicker();
+            return;
         }
-        var pendingRefresh = refreshInFlight || Promise.resolve();
-        return pendingRefresh.then(function () {
-            if (!isLoggedIn() || busy.has(filename)) return false;
-            var currently = favoriteSet.has(filename);
-            if (currently === desired) {
-                paintAll();
-                return true;
+        var choiceBtn = target.closest('[data-folder-choice]');
+        if (choiceBtn) {
+            event.preventDefault();
+            choosePickerFolder(Number(choiceBtn.getAttribute('data-folder-choice')));
+        }
+    }
+    function choosePickerFolder(choiceID) {
+        if (!pickerTrigger || !pickerFilename) return;
+        var filename = pickerFilename;
+        var trigger = pickerTrigger;
+        if (busy.has(filename)) return;
+        var active = favoriteSet.has(filename);
+        var currentID = active ? favoriteFolderFor(filename) : 0;
+        if (active && choiceID === currentID) {
+            closePicker(true);
+            return;
+        }
+        var payload = { favorited: true };
+        if (choiceID > 0) payload.folder_id = choiceID;
+        performFavoriteChange(filename, payload, {
+            trigger: trigger,
+            errorKey: 'library.favorite_failed',
+            toastScope: 'folder'
+        }).then(function (result) {
+            if (!result) return;
+            if (result.status === 'ok' || result.status === 'noop') {
+                if (popoverEl && pickerTrigger === trigger) closePicker(true);
+            } else if (result.status === 'unauthorized' || result.status === 'login') {
+                if (popoverEl && pickerTrigger === trigger) closePicker(false);
+                openLoginThenReopenPicker(trigger);
             }
-            busy.add(filename);
-            paintAll();
-            return fetch('/api/videos/' + encodeURIComponent(filename) + '/favorite', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-                credentials: 'same-origin',
-                body: JSON.stringify({ favorited: desired })
-            }).then(function (res) {
-                return res.json().catch(function () { return {}; }).then(function (data) {
-                    if (res.status === 401) {
-                        busy.delete(filename);
-                        paintAll();
-                        openFavoriteLogin(filename, options.trigger);
-                        return false;
-                    }
-                    if (!res.ok) {
-                        var failure = new Error((data && data.error) || txt('library.favorite_failed'));
-                        failure.userMessage = true;
-                        throw failure;
-                    }
-                    busy.delete(filename);
-                    if (desired) favoriteSet.add(filename);
-                    else favoriteSet.delete(filename);
-                    paintAll();
-                    document.dispatchEvent(new CustomEvent('favorites:change', {
-                        detail: { filename: filename, favorited: desired }
-                    }));
-                    if (!options.quiet) {
-                        toast(desired ? txt('library.favorite_added') : txt('library.favorite_removed'));
-                    }
-                    return true;
-                });
-            }).catch(function (err) {
+        });
+    }
+    function removeFromPicker() {
+        if (!pickerTrigger || !pickerFilename) return;
+        var filename = pickerFilename;
+        var trigger = pickerTrigger;
+        if (busy.has(filename)) return;
+        performFavoriteChange(filename, { favorited: false }, {
+            trigger: trigger,
+            errorKey: 'library.favorite_failed',
+            toastScope: 'folder',
+            focusAfterRemove: false
+        }).then(function (result) {
+            if (!result) return;
+            if (result.status === 'ok' || result.status === 'noop') {
+                if (popoverEl && pickerTrigger === trigger) closePicker(true);
+            } else if (result.status === 'unauthorized' || result.status === 'login') {
+                if (popoverEl && pickerTrigger === trigger) closePicker(false);
+                openLoginThenReopenPicker(trigger);
+            }
+        });
+    }
+    function openLoginThenReopenPicker(trigger) {
+        openFavoriteLogin(trigger, function () {
+            if (document.contains(trigger)) openPicker(trigger);
+        });
+    }
+    function handlePopoverKeydown(event) {
+        if (!popoverEl) return;
+        var key = event.key;
+        var active = document.activeElement;
+        var inside = !!(active && popoverEl.contains(active));
+        if (key === 'Escape' || key === 'Esc') {
+            event.preventDefault();
+            event.stopPropagation();
+            closePicker(true);
+            return;
+        }
+        if (key === 'Tab') {
+            event.preventDefault();
+            event.stopPropagation();
+            closePicker(true);
+            return;
+        }
+        if (!inside && active !== pickerTrigger) return;
+        if (key !== 'ArrowDown' && key !== 'ArrowUp' && key !== 'Home' && key !== 'End') return;
+        event.preventDefault();
+        event.stopPropagation();
+        var items = toArray(popoverEl.querySelectorAll('.favorite-folder-option'));
+        if (!items.length) return;
+        var index = items.indexOf(active);
+        var next;
+        if (key === 'Home') next = items[0];
+        else if (key === 'End') next = items[items.length - 1];
+        else if (key === 'ArrowDown') next = index < 0 ? items[0] : items[(index + 1) % items.length];
+        else next = index < 0 ? items[items.length - 1] : items[(index - 1 + items.length) % items.length];
+        focusEl(next);
+        if (next && next.scrollIntoView) {
+            try { next.scrollIntoView({ block: 'nearest' }); } catch (err) { try { next.scrollIntoView(false); } catch (err2) {} }
+        }
+    }
+    function handleViewportScroll(event) {
+        if (!popoverEl) return;
+        var target = event.target;
+        if (target && target.nodeType === 1 && (target === popoverEl || popoverEl.contains(target))) return;
+        closePicker(true);
+    }
+    function handleViewportResize() {
+        if (popoverEl) closePicker(true);
+    }
+
+    /* ------------------------------------------------------------ favorites page rendering */
+
+    function normalizeActiveTab() {
+        if (activeFolderTab === 'all') return;
+        if (!folderExists(Number(activeFolderTab))) {
+            activeFolderTab = folderExists(defaultFolderID) ? String(defaultFolderID) : 'all';
+        }
+    }
+    function paintTabs() {
+        toArray(document.querySelectorAll('#favoriteFolderTabs .folder-tab[data-folder-tab]')).forEach(function (tab) {
+            var active = tab.getAttribute('data-folder-tab') === activeFolderTab;
+            tab.classList.toggle('is-active', active);
+            tab.setAttribute('aria-selected', active ? 'true' : 'false');
+            tab.setAttribute('tabindex', active ? '0' : '-1');
+        });
+    }
+    function makeFolderTab(tabValue, label, count, isDefault, active) {
+        var tab = document.createElement('button');
+        tab.type = 'button';
+        tab.className = 'folder-tab' + (active ? ' is-active' : '');
+        tab.setAttribute('role', 'tab');
+        tab.setAttribute('aria-selected', active ? 'true' : 'false');
+        tab.setAttribute('tabindex', active ? '0' : '-1');
+        tab.setAttribute('data-folder-tab', String(tabValue));
+
+        var name = document.createElement('span');
+        name.className = 'folder-tab-name';
+        name.textContent = label;
+        tab.appendChild(name);
+
+        if (isDefault) {
+            var badge = document.createElement('span');
+            badge.className = 'folder-default-badge';
+            badge.textContent = txt('library.default_folder_badge');
+            tab.appendChild(badge);
+        }
+        var countEl = document.createElement('span');
+        countEl.className = 'folder-tab-count';
+        countEl.setAttribute('data-folder-count', String(tabValue));
+        countEl.textContent = String(count);
+        tab.appendChild(countEl);
+        return tab;
+    }
+    function renderTabs() {
+        var tabsEl = byId('favoriteFolderTabs');
+        if (!tabsEl) return;
+        var counts = folderCounts();
+        var frag = document.createDocumentFragment();
+        frag.appendChild(makeFolderTab('all', txt('library.folder_all'), favoriteSet.size, false, activeFolderTab === 'all'));
+        folders.forEach(function (folder) {
+            var key = String(folder.id);
+            frag.appendChild(makeFolderTab(key, folder.name, counts[folder.id] || 0, folder.isDefault, activeFolderTab === key));
+        });
+        tabsEl.innerHTML = '';
+        tabsEl.appendChild(frag);
+    }
+    function renderManageList() {
+        var listEl = byId('folderManageList');
+        if (!listEl) return;
+        var counts = folderCounts();
+        var frag = document.createDocumentFragment();
+        folders.forEach(function (folder) {
+            var row = document.createElement('div');
+            row.className = 'folder-manage-row' + (folder.isDefault ? ' is-default' : '');
+            row.setAttribute('data-folder-row', String(folder.id));
+
+            var nameEl = document.createElement('span');
+            nameEl.className = 'folder-manage-name';
+            nameEl.appendChild(document.createTextNode(folder.name));
+            if (folder.isDefault) {
+                nameEl.appendChild(document.createTextNode(' '));
+                var badge = document.createElement('span');
+                badge.className = 'folder-default-badge';
+                badge.textContent = txt('library.default_folder_badge');
+                nameEl.appendChild(badge);
+            }
+            row.appendChild(nameEl);
+
+            var countEl = document.createElement('span');
+            countEl.className = 'folder-manage-count muted';
+            countEl.textContent = String(counts[folder.id] || 0);
+            row.appendChild(countEl);
+
+            if (!folder.isDefault) {
+                var input = document.createElement('input');
+                input.className = 'folder-rename-input';
+                input.type = 'text';
+                input.setAttribute('maxlength', String(MAX_FOLDER_NAME));
+                input.value = folder.name;
+                input.setAttribute('data-folder-rename-input', String(folder.id));
+                input.setAttribute('aria-label', txt('library.folder_rename') + ' ' + folder.name);
+                if (!input.id) input.id = 'folderRenameInput-' + folder.id;
+                var errorId = 'folderRowError-' + folder.id;
+                input.setAttribute('aria-describedby', errorId);
+                row.appendChild(input);
+
+                var renameBtn = document.createElement('button');
+                renameBtn.type = 'button';
+                renameBtn.className = 'btn ghost small';
+                renameBtn.setAttribute('data-folder-rename', String(folder.id));
+                renameBtn.textContent = txt('library.folder_rename');
+                row.appendChild(renameBtn);
+
+                var deleteBtn = document.createElement('button');
+                deleteBtn.type = 'button';
+                deleteBtn.className = 'btn ghost small';
+                deleteBtn.setAttribute('data-folder-delete', String(folder.id));
+                deleteBtn.textContent = txt('library.folder_delete');
+                row.appendChild(deleteBtn);
+
+                var errorEl = document.createElement('p');
+                errorEl.className = 'folder-row-error';
+                errorEl.id = errorId;
+                errorEl.setAttribute('role', 'alert');
+                errorEl.hidden = true;
+                row.appendChild(errorEl);
+            }
+            frag.appendChild(row);
+        });
+        listEl.innerHTML = '';
+        listEl.appendChild(frag);
+    }
+    function renderCardSelects() {
+        var selects = allMoveSelects();
+        if (!selects.length) return;
+        var list = folders.length
+            ? folders
+            : [{ id: 0, name: txt('library.favorite_default_folder'), isDefault: true }];
+        selects.forEach(function (select) {
+            var filename = select.getAttribute('data-favorite-move');
+            var current = favoriteFolderFor(filename);
+            if (folders.length) {
+                if (!folderExists(current)) current = folderExists(defaultFolderID) ? defaultFolderID : folders[0].id;
+            } else {
+                current = 0;
+            }
+            select.innerHTML = '';
+            list.forEach(function (folder) {
+                var option = document.createElement('option');
+                option.value = String(folder.id);
+                option.textContent = folder.name;
+                select.appendChild(option);
+            });
+            select.value = String(current);
+        });
+    }
+    function syncCardFoldersFromState() {
+        allCards().forEach(function (card) {
+            var filename = card.getAttribute('data-favorite-card');
+            if (!filename) return;
+            var id = favoriteSet.has(filename) ? favoriteFolderFor(filename) : (folderExists(defaultFolderID) ? defaultFolderID : 0);
+            card.setAttribute('data-favorite-folder', String(id));
+        });
+        allMoveSelects().forEach(function (select) {
+            var filename = select.getAttribute('data-favorite-move');
+            if (!filename) return;
+            var id = favoriteFolderFor(filename);
+            var expected = String(id);
+            if (select.value !== expected) select.value = expected;
+        });
+    }
+    function refreshFolderCounts() {
+        if (!hasFavoritesPage()) return;
+        var counts = folderCounts();
+        var total = favoriteSet.size;
+        var countEl = byId('favoritesCount');
+        if (countEl) countEl.textContent = fmt('library.favorites_count', { count: total }, total + ' saved');
+        toArray(document.querySelectorAll('[data-folder-count]')).forEach(function (el) {
+            var key = el.getAttribute('data-folder-count');
+            if (key === 'all') {
+                el.textContent = String(total);
+            } else {
+                el.textContent = String(counts[key] == null ? 0 : counts[key]);
+            }
+        });
+        toArray(document.querySelectorAll('#folderManageList [data-folder-row]')).forEach(function (row) {
+            var id = row.getAttribute('data-folder-row');
+            var countNode = row.querySelector('.folder-manage-count');
+            if (countNode) countNode.textContent = String(counts[id] == null ? 0 : counts[id]);
+        });
+        paintTabs();
+    }
+    function applyFilter() {
+        var page = byId('favoritesPage');
+        if (!page) return;
+        var total = favoriteSet.size;
+        var visible = 0;
+        var cards = allCards();
+        cards.forEach(function (card) {
+            var filename = card.getAttribute('data-favorite-card');
+            var folderID = favoriteSet.has(filename) ? favoriteFolderFor(filename) : Number(card.getAttribute('data-favorite-folder'));
+            var show = activeFolderTab === 'all' || String(folderID) === activeFolderTab;
+            card.hidden = !show;
+            if (show) visible++;
+        });
+        var grid = byId('favoritesGrid');
+        var empty = byId('favoriteEmptyState');
+        var folderEmpty = byId('favoriteFolderEmptyState');
+        if (grid) grid.hidden = visible === 0;
+        if (empty) empty.hidden = total > 0;
+        if (folderEmpty) folderEmpty.hidden = !(total > 0 && visible === 0);
+        paintTabs();
+    }
+    function updateFavoritesPage() {
+        if (!hasFavoritesPage()) return;
+        refreshFolderCounts();
+        applyFilter();
+    }
+    function renderFolders() {
+        normalizeActiveTab();
+        renderTabs();
+        renderManageList();
+        renderCardSelects();
+        syncCardFoldersFromState();
+        hideDeleteConfirm(false);
+        updateCreateFormState();
+        updateFoldersDataScript();
+        updateFavoritesPage();
+        paintAll();
+    }
+
+    /* ------------------------------------------------------------ favorites page focus helpers */
+
+    function focusTargetForCard(card) {
+        if (!card) return null;
+        return card.querySelector('.favorite-title') || card.querySelector('a, button, select, input') || card;
+    }
+    function nextVisibleCard(card) {
+        if (!card) return null;
+        var sibling = card.nextElementSibling;
+        while (sibling) {
+            if (sibling.nodeType === 1 && sibling.hasAttribute('data-favorite-card') && !sibling.hidden) return sibling;
+            sibling = sibling.nextElementSibling;
+        }
+        sibling = card.previousElementSibling;
+        while (sibling) {
+            if (sibling.nodeType === 1 && sibling.hasAttribute('data-favorite-card') && !sibling.hidden) return sibling;
+            sibling = sibling.previousElementSibling;
+        }
+        return null;
+    }
+    function pageFocusFallback() {
+        var heading = byId('favoritesHeading');
+        if (heading) return heading;
+        var page = byId('favoritesPage');
+        return page ? page.querySelector('h1') : null;
+    }
+    /* Remove every card for filename and return the element that should take
+       focus once the filter/empty states have been refreshed. */
+    function removeFavoriteCards(filename) {
+        var page = byId('favoritesPage');
+        if (!page) return null;
+        var cards = allCards();
+        var target = null;
+        for (var i = 0; i < cards.length; i++) {
+            if (cards[i].getAttribute('data-favorite-card') === filename) {
+                target = cards[i];
+                break;
+            }
+        }
+        if (!target) return null;
+        var fallback = nextVisibleCard(target);
+        cards.forEach(function (card) {
+            if (card.getAttribute('data-favorite-card') === filename && card.parentNode) card.parentNode.removeChild(card);
+        });
+        return fallback ? focusTargetForCard(fallback) : pageFocusFallback();
+    }
+    function focusActiveTabOrToggle() {
+        var active = document.querySelector('#favoriteFolderTabs .folder-tab.is-active');
+        if (active) {
+            focusEl(active);
+            return;
+        }
+        var toggle = byId('folderManageToggle');
+        if (toggle) focusEl(toggle);
+    }
+
+    /* ------------------------------------------------------------ folder manager (create / rename / delete) */
+
+    function setRowBusy(row, pending) {
+        if (!row) return;
+        row.classList.toggle('is-busy', pending);
+        if (pending) row.setAttribute('aria-busy', 'true');
+        else row.removeAttribute('aria-busy');
+    }
+    function rowForFolder(id) {
+        var wanted = String(id);
+        var rows = toArray(document.querySelectorAll('#folderManageList [data-folder-row]'));
+        for (var i = 0; i < rows.length; i++) {
+            if (rows[i].getAttribute('data-folder-row') === wanted) return rows[i];
+        }
+        return null;
+    }
+    function rowErrorEl(row) {
+        if (!row) return null;
+        var el = row.querySelector('.folder-row-error');
+        if (!el) {
+            el = document.createElement('p');
+            el.className = 'folder-row-error';
+            el.setAttribute('role', 'alert');
+            var id = row.getAttribute('data-folder-row');
+            if (id) el.id = 'folderRowError-' + id;
+            row.appendChild(el);
+        }
+        return el;
+    }
+    function showRowError(row, message) {
+        if (!row) return;
+        var el = rowErrorEl(row);
+        if (el) {
+            el.textContent = message || '';
+            el.hidden = !message;
+        }
+        row.classList.toggle('has-error', !!message);
+        var input = row.querySelector('[data-folder-rename-input]');
+        if (input) {
+            if (message) {
+                input.setAttribute('aria-invalid', 'true');
+                input.classList.add('is-invalid');
+            } else {
+                input.removeAttribute('aria-invalid');
+                input.classList.remove('is-invalid');
+            }
+        }
+    }
+    function clearRowError(row) {
+        showRowError(row, '');
+    }
+    function setCreateError(message) {
+        var error = byId('folderCreateError');
+        var input = byId('folderCreateName');
+        if (!error) return;
+        error.textContent = message || '';
+        error.hidden = !message;
+        if (input) {
+            if (message && !createLimitShown) input.setAttribute('aria-invalid', 'true');
+            else input.removeAttribute('aria-invalid');
+        }
+    }
+    function updateCreateFormState() {
+        var form = byId('folderCreateForm');
+        if (!form) return;
+        var input = byId('folderCreateName');
+        var submit = form.querySelector('button[type="submit"]');
+        var error = byId('folderCreateError');
+        var atLimit = folders.length >= MAX_FOLDERS;
+        form.classList.toggle('is-limit', atLimit);
+        if (input) input.disabled = atLimit;
+        if (submit) {
+            submit.disabled = atLimit;
+            submit.classList.toggle('is-disabled', atLimit);
+        }
+        if (atLimit) {
+            createLimitShown = true;
+            if (error) {
+                error.textContent = txt('library.folder_limit');
+                error.hidden = false;
+            }
+        } else if (createLimitShown) {
+            createLimitShown = false;
+            if (error) {
+                error.textContent = '';
+                error.hidden = true;
+            }
+            if (input) input.removeAttribute('aria-invalid');
+        }
+    }
+    function hasFolderBusy() {
+        return creatingFolder || renamingFolderID !== 0 || deletingFolderID !== 0;
+    }
+    function hideDeleteConfirm(restoreFocus) {
+        var confirm = byId('folderDeleteConfirm');
+        var targetID = deleteConfirmID;
+        deleteConfirmID = 0;
+        if (confirm) confirm.hidden = true;
+        var textEl = byId('folderDeleteConfirmText');
+        if (textEl) textEl.textContent = '';
+        toArray(document.querySelectorAll('#folderManageList [data-folder-row].is-confirming')).forEach(function (row) {
+            row.classList.remove('is-confirming');
+        });
+        if (restoreFocus && targetID) {
+            var row = rowForFolder(targetID);
+            var deleteBtn = row && row.querySelector('[data-folder-delete]');
+            if (deleteBtn) focusEl(deleteBtn);
+        }
+    }
+    function showDeleteConfirm(folderID) {
+        var folder = folderByID(folderID);
+        var confirm = byId('folderDeleteConfirm');
+        var textEl = byId('folderDeleteConfirmText');
+        if (!folder || folder.isDefault || !confirm || !textEl) return;
+        deleteConfirmID = folder.id;
+        toArray(document.querySelectorAll('#folderManageList [data-folder-row]')).forEach(function (row) {
+            row.classList.toggle('is-confirming', row.getAttribute('data-folder-row') === String(folder.id));
+        });
+        textEl.textContent = '\u201C' + folder.name + '\u201D \u2014 ' + txt('library.folder_delete_confirm');
+        confirm.hidden = false;
+        try { confirm.scrollIntoView({ block: 'nearest' }); } catch (err) { /* older browsers */ }
+        var cancel = byId('folderDeleteCancel');
+        var confirmBtn = byId('folderDeleteConfirmBtn');
+        focusEl(cancel || confirmBtn);
+    }
+    function submitRename(folderID, row, renameButton) {
+        if (hasFolderBusy()) return;
+        var folder = folderByID(folderID);
+        if (!folder || folder.isDefault) return;
+        if (!row) row = rowForFolder(folderID);
+        if (!row) return;
+        var input = row.querySelector('[data-folder-rename-input]');
+        if (!input) return;
+        var name = trimString(input.value);
+        var renameBtn = renameButton || row.querySelector('[data-folder-rename]');
+        clearRowError(row);
+        if (!name || runeLength(name) > MAX_FOLDER_NAME) {
+            showRowError(row, txt('library.folder_invalid_name'));
+            focusEl(input);
+            return;
+        }
+        if (name === folder.name) {
+            focusEl(renameBtn || input);
+            return;
+        }
+        renamingFolderID = folderID;
+        setRowBusy(row, true);
+        if (renameBtn) {
+            renameBtn.classList.add('is-busy');
+            renameBtn.setAttribute('aria-disabled', 'true');
+        }
+        input.readOnly = true;
+        postJSON('/api/favorite-folders/' + encodeURIComponent(String(folderID)) + '/rename', { name: name }).then(function (result) {
+            renamingFolderID = 0;
+            input.readOnly = false;
+            if (result.status === 401) {
+                setRowBusy(row, false);
+                if (renameBtn) { renameBtn.classList.remove('is-busy'); renameBtn.removeAttribute('aria-disabled'); }
+                openFavoriteLogin(input, function () { refreshFromServer(); });
+                return;
+            }
+            if (!result.ok) {
+                setRowBusy(row, false);
+                if (renameBtn) { renameBtn.classList.remove('is-busy'); renameBtn.removeAttribute('aria-disabled'); }
+                var message = (result.data && result.data.error) || txt('library.folder_failed');
+                showRowError(row, message);
+                focusEl(input);
+                if (result.status === 404) refreshFromServer();
+                return;
+            }
+            setFoldersFromPayload(result.data);
+            stateEpoch++;
+            normalizeActiveTab();
+            renderFolders();
+            toast(txt('library.folder_renamed'));
+            var newRow = rowForFolder(folderID);
+            var newInput = newRow && newRow.querySelector('[data-folder-rename-input]');
+            if (newInput) focusEl(newInput);
+            else {
+                var toggle = byId('folderManageToggle');
+                if (toggle) focusEl(toggle);
+            }
+        }).catch(function (err) {
+            renamingFolderID = 0;
+            input.readOnly = false;
+            setRowBusy(row, false);
+            if (renameBtn) { renameBtn.classList.remove('is-busy'); renameBtn.removeAttribute('aria-disabled'); }
+            warn('favorites: rename failed', err);
+            showRowError(row, txt('library.folder_failed'));
+            focusEl(input);
+        });
+    }
+    function handleManageListClick(event) {
+        var target = event.target;
+        if (!target || !target.closest) return;
+        var renameBtn = target.closest('[data-folder-rename]');
+        if (renameBtn) {
+            event.preventDefault();
+            submitRename(Number(renameBtn.getAttribute('data-folder-rename')), renameBtn.closest('[data-folder-row]'), renameBtn);
+            return;
+        }
+        var deleteBtn = target.closest('[data-folder-delete]');
+        if (deleteBtn) {
+            event.preventDefault();
+            if (hasFolderBusy()) return;
+            var id = Number(deleteBtn.getAttribute('data-folder-delete'));
+            var folder = folderByID(id);
+            if (!folder || folder.isDefault) return;
+            showDeleteConfirm(id);
+        }
+    }
+    function handleManageListKeydown(event) {
+        var target = event.target;
+        if (!target || !target.getAttribute) return;
+        var rawID = target.getAttribute('data-folder-rename-input');
+        if (rawID == null) return;
+        var id = Number(rawID);
+        var row = target.closest ? target.closest('[data-folder-row]') : null;
+        if (event.key === 'Enter') {
+            event.preventDefault();
+            submitRename(id, row, null);
+        } else if (event.key === 'Escape' || event.key === 'Esc') {
+            event.preventDefault();
+            var folder = folderByID(id);
+            if (folder && row) {
+                target.value = folder.name;
+                clearRowError(row);
+                var renameBtn = row.querySelector('[data-folder-rename]');
+                if (renameBtn) focusEl(renameBtn);
+            }
+        }
+    }
+    function handleManageToggle() {
+        var panel = byId('folderManagePanel');
+        var toggle = byId('folderManageToggle');
+        if (!panel || !toggle) return;
+        var willOpen = panel.hidden;
+        if (willOpen) {
+            panel.hidden = false;
+            toggle.setAttribute('aria-expanded', 'true');
+            toggle.classList.add('is-open');
+            hideDeleteConfirm(false);
+            createLimitShown = false;
+            setCreateError('');
+            renderFolders();
+        } else {
+            panel.hidden = true;
+            toggle.setAttribute('aria-expanded', 'false');
+            toggle.classList.remove('is-open');
+            hideDeleteConfirm(false);
+            createLimitShown = false;
+            setCreateError('');
+        }
+    }
+    function handleCreateSubmit(event) {
+        if (event) event.preventDefault();
+        if (creatingFolder || renamingFolderID !== 0 || deletingFolderID !== 0) return;
+        var form = byId('folderCreateForm');
+        var input = byId('folderCreateName');
+        if (!form || !input) return;
+        var submit = form.querySelector('button[type="submit"]');
+        if (!isLoggedIn()) {
+            openFavoriteLogin(input, function () { refreshFromServer(); });
+            return;
+        }
+        if (folders.length >= MAX_FOLDERS) {
+            updateCreateFormState();
+            return;
+        }
+        var name = trimString(input.value);
+        if (!name || runeLength(name) > MAX_FOLDER_NAME) {
+            setCreateError(txt('library.folder_invalid_name'));
+            focusEl(input);
+            return;
+        }
+        creatingFolder = true;
+        form.classList.add('is-busy');
+        form.setAttribute('aria-busy', 'true');
+        if (submit) {
+            submit.classList.add('is-busy');
+            submit.setAttribute('aria-disabled', 'true');
+        }
+        setCreateError('');
+        postJSON('/api/favorite-folders', { name: name }).then(function (result) {
+            creatingFolder = false;
+            form.classList.remove('is-busy');
+            form.removeAttribute('aria-busy');
+            if (submit) {
+                submit.classList.remove('is-busy');
+                submit.removeAttribute('aria-disabled');
+            }
+            if (result.status === 401) {
+                openFavoriteLogin(input, function () { refreshFromServer(); });
+                return;
+            }
+            if (!result.ok) {
+                var message = (result.data && result.data.error) || txt('library.folder_failed');
+                setCreateError(message);
+                focusEl(input);
+                if (result.status === 409) refreshFromServer();
+                return;
+            }
+            var data = result.data || {};
+            var applied = setFoldersFromPayload(data);
+            if (!applied && data.folder) {
+                folders = folders.concat(normalizeFolders([data.folder]));
+                defaultFolderID = resolveDefaultID(folders, defaultFolderID);
+                normalizeFolderAssignments();
+                updateFoldersDataScript();
+            }
+            stateEpoch++;
+            normalizeActiveTab();
+            input.value = '';
+            createLimitShown = false;
+            setCreateError('');
+            renderFolders();
+            toast(txt('library.folder_created'));
+            if (!input.disabled) {
+                focusEl(input);
+            } else {
+                var toggle = byId('folderManageToggle');
+                if (toggle) focusEl(toggle);
+            }
+        }).catch(function (err) {
+            creatingFolder = false;
+            form.classList.remove('is-busy');
+            form.removeAttribute('aria-busy');
+            if (submit) {
+                submit.classList.remove('is-busy');
+                submit.removeAttribute('aria-disabled');
+            }
+            warn('favorites: create folder failed', err);
+            setCreateError(txt('library.folder_failed'));
+            focusEl(input);
+        });
+    }
+    function handleDeleteConfirmClick() {
+        if (!deleteConfirmID || deletingFolderID !== 0 || hasFolderBusy()) return;
+        var folder = folderByID(deleteConfirmID);
+        if (!folder || folder.isDefault) {
+            hideDeleteConfirm(true);
+            return;
+        }
+        var id = folder.id;
+        var confirmBtn = byId('folderDeleteConfirmBtn');
+        var cancelBtn = byId('folderDeleteCancel');
+        var row = rowForFolder(id);
+        deletingFolderID = id;
+        if (confirmBtn) {
+            confirmBtn.classList.add('is-busy');
+            confirmBtn.setAttribute('aria-busy', 'true');
+            confirmBtn.setAttribute('aria-disabled', 'true');
+        }
+        if (cancelBtn) cancelBtn.setAttribute('aria-disabled', 'true');
+        if (row) setRowBusy(row, true);
+        postJSON('/api/favorite-folders/' + encodeURIComponent(String(id)) + '/delete', {}).then(function (result) {
+            deletingFolderID = 0;
+            if (confirmBtn) {
+                confirmBtn.classList.remove('is-busy');
+                confirmBtn.removeAttribute('aria-busy');
+                confirmBtn.removeAttribute('aria-disabled');
+            }
+            if (cancelBtn) cancelBtn.removeAttribute('aria-disabled');
+            if (row) setRowBusy(row, false);
+            if (result.status === 401) {
+                hideDeleteConfirm(false);
+                openFavoriteLogin(byId('folderManageToggle') || document.activeElement, function () { refreshFromServer(); });
+                return;
+            }
+            if (!result.ok) {
+                var message = (result.data && result.data.error) || txt('library.folder_failed');
+                toast(message, true);
+                if (result.status === 404) {
+                    hideDeleteConfirm(false);
+                    refreshFromServer();
+                }
+                return;
+            }
+            setFoldersFromPayload(result.data);
+            stateEpoch++;
+            normalizeActiveTab();
+            renderFolders();
+            toast(txt('library.folder_deleted'));
+            focusActiveTabOrToggle();
+        }).catch(function (err) {
+            deletingFolderID = 0;
+            if (confirmBtn) {
+                confirmBtn.classList.remove('is-busy');
+                confirmBtn.removeAttribute('aria-busy');
+                confirmBtn.removeAttribute('aria-disabled');
+            }
+            if (cancelBtn) cancelBtn.removeAttribute('aria-disabled');
+            if (row) setRowBusy(row, false);
+            warn('favorites: delete folder failed', err);
+            toast(txt('library.folder_failed'), true);
+        });
+    }
+    function handleTabClick(event) {
+        var target = event.target;
+        var tab = target && target.closest ? target.closest('.folder-tab[data-folder-tab]') : null;
+        if (!tab) return;
+        event.preventDefault();
+        var value = tab.getAttribute('data-folder-tab');
+        if (!value) return;
+        if (value !== 'all' && !folderExists(Number(value))) {
+            normalizeActiveTab();
+        } else {
+            activeFolderTab = value;
+        }
+        updateFavoritesPage();
+    }
+    function handleTabKeydown(event) {
+        var key = event.key;
+        if (key !== 'ArrowLeft' && key !== 'ArrowRight' && key !== 'Home' && key !== 'End') return;
+        var tabs = toArray(document.querySelectorAll('#favoriteFolderTabs .folder-tab[data-folder-tab]'));
+        if (!tabs.length) return;
+        var index = tabs.indexOf(document.activeElement);
+        if (index < 0) return;
+        var nextIndex;
+        if (key === 'Home') nextIndex = 0;
+        else if (key === 'End') nextIndex = tabs.length - 1;
+        else if (key === 'ArrowRight') nextIndex = (index + 1) % tabs.length;
+        else nextIndex = (index - 1 + tabs.length) % tabs.length;
+        event.preventDefault();
+        var next = tabs[nextIndex];
+        var value = next.getAttribute('data-folder-tab');
+        if (!value) return;
+        if (value !== 'all' && !folderExists(Number(value))) normalizeActiveTab();
+        else activeFolderTab = value;
+        updateFavoritesPage();
+        focusEl(next);
+    }
+
+    /* ------------------------------------------------------------ favorite mutations */
+
+    function dispatchFavoritesChange(detail) {
+        try {
+            document.dispatchEvent(new CustomEvent('favorites:change', { detail: detail }));
+        } catch (err) { /* CustomEvent unavailable: sync already happened */ }
+    }
+    function toastForFavoriteChange(kind, folderName, folderScope) {
+        if (kind === 'removed') {
+            toast(txt('library.favorite_removed'));
+            return;
+        }
+        if (folderScope) {
+            if (kind === 'moved') {
+                if (folderName) toast(fmt('library.favorite_moved_to', { folder: folderName }, 'Moved to {folder}.'));
+                else toast(txt('library.favorite_added'));
+                return;
+            }
+            if (kind === 'added') {
+                if (folderName) toast(fmt('library.favorite_added_to', { folder: folderName }, 'Added to {folder}.'));
+                else toast(txt('library.favorite_added'));
+                return;
+            }
+        }
+        toast(txt(kind === 'added' || kind === 'moved' ? 'library.favorite_added' : 'library.favorite_removed'));
+    }
+    /* Single favorite mutation path for the player picker, the favorites page
+       remove button, the move select and legacy toggle buttons. State is only
+       committed after a successful response, so failures need no optimistic
+       rollback of the favorite itself. */
+    function performFavoriteChange(filename, payload, options) {
+        options = options || {};
+        payload = payload || {};
+        if (!filename) return Promise.resolve({ status: 'invalid' });
+        if (!isLoggedIn()) return Promise.resolve({ status: 'login' });
+        if (busy.has(filename)) return Promise.resolve({ status: 'busy' });
+        busy.add(filename);
+        paintAll();
+        return whenRefreshIdle().then(function () {
+            if (!isLoggedIn()) {
                 busy.delete(filename);
                 paintAll();
-                toast(err && err.userMessage ? err.message : txt('library.favorite_failed'));
-                return false;
+                return { status: 'login' };
+            }
+            var before = {
+                favorited: favoriteSet.has(filename),
+                folderID: favoriteFolderFor(filename)
+            };
+            var desired = !!payload.favorited;
+            var requestedFolderID = payload.folder_id != null ? Number(payload.folder_id) : null;
+            if (before.favorited === desired && (!desired || requestedFolderID == null || requestedFolderID === before.folderID)) {
+                busy.delete(filename);
+                paintAll();
+                return { status: 'noop', favorited: before.favorited, folderID: before.folderID };
+            }
+            return postJSON('/api/videos/' + encodeURIComponent(filename) + '/favorite', payload).then(function (result) {
+                if (result.status === 401) {
+                    busy.delete(filename);
+                    paintAll();
+                    return { status: 'unauthorized', data: result.data };
+                }
+                if (!result.ok) {
+                    busy.delete(filename);
+                    paintAll();
+                    var message = (result.data && result.data.error) || txt(options.errorKey || 'library.favorite_failed');
+                    toast(message, true);
+                    return { status: 'error', statusCode: result.status, message: message };
+                }
+                var data = result.data || {};
+                var nowFavorited = data.favorited != null ? !!data.favorited : desired;
+                var folderID = 0;
+                if (nowFavorited) {
+                    folderID = Number(data.folder_id);
+                    if (!folderExists(folderID) && requestedFolderID != null && folderExists(requestedFolderID)) folderID = requestedFolderID;
+                    if (!folderExists(folderID)) folderID = folderExists(defaultFolderID) ? defaultFolderID : 0;
+                    favoriteSet.add(filename);
+                    folderMap[filename] = folderID;
+                } else {
+                    favoriteSet.delete(filename);
+                    delete folderMap[filename];
+                }
+                stateEpoch++;
+                busy.delete(filename);
+                if (data.count != null && isFinite(Number(data.count))) applyCount(filename, Number(data.count));
+                paintAll();
+                var folderName = data.folder_name ? String(data.folder_name) : folderNameByID(folderID);
+                var toastKind = '';
+                if (!nowFavorited) toastKind = 'removed';
+                else if (!before.favorited) toastKind = 'added';
+                else if (before.folderID !== folderID) toastKind = 'moved';
+                var focusTarget = null;
+                if (hasFavoritesPage()) {
+                    if (!nowFavorited) {
+                        focusTarget = removeFavoriteCards(filename);
+                    } else {
+                        syncCardFoldersFromState();
+                    }
+                }
+                updateFavoritesPage();
+                if (focusTarget && options.focusAfterRemove !== false) focusEl(focusTarget);
+                dispatchFavoritesChange({
+                    filename: filename,
+                    favorited: nowFavorited,
+                    folder_id: folderID,
+                    folder_name: folderName,
+                    count: data.count != null ? Number(data.count) : null,
+                    action: toastKind
+                });
+                if (!options.quiet && toastKind) {
+                    toastForFavoriteChange(toastKind, folderName, options.toastScope === 'folder');
+                }
+                return {
+                    status: 'ok',
+                    data: data,
+                    favorited: nowFavorited,
+                    folderID: folderID,
+                    folderName: folderName,
+                    wasFavorited: before.favorited,
+                    wasFolderID: before.folderID,
+                    toastKind: toastKind
+                };
             });
+        }).catch(function (err) {
+            busy.delete(filename);
+            paintAll();
+            warn('favorites: update failed', err);
+            var fallback = txt(options.errorKey || 'library.favorite_failed');
+            toast(fallback, true);
+            return { status: 'error', message: fallback };
+        });
+    }
+    function handleRemoveClick(btn, filename) {
+        if (busy.has(filename)) return;
+        if (!isLoggedIn()) {
+            openFavoriteLogin(btn, function () { refreshFromServer(); });
+            return;
+        }
+        performFavoriteChange(filename, { favorited: false }, {
+            trigger: btn,
+            errorKey: 'library.favorite_failed',
+            toastScope: 'simple',
+            focusAfterRemove: true
+        }).then(function (result) {
+            if (result && result.status === 'unauthorized') {
+                openFavoriteLogin(btn);
+            }
+        });
+    }
+    function handlePickerTriggerClick(btn, filename) {
+        if (popoverEl && pickerTrigger === btn) {
+            closePicker(true);
+            return;
+        }
+        if (!isLoggedIn()) {
+            openPickerAfterLogin(btn);
+            return;
+        }
+        if (busy.has(filename)) return;
+        if (popoverEl) closePicker(false);
+        openPicker(btn);
+    }
+    function handleLegacyFavoriteClick(btn, filename) {
+        if (busy.has(filename)) return;
+        if (!isLoggedIn()) {
+            openFavoriteLogin(btn, function () {
+                if (!document.contains(btn) || favoriteSet.has(filename)) return;
+                performFavoriteChange(filename, { favorited: true }, {
+                    trigger: btn,
+                    errorKey: 'library.favorite_failed',
+                    toastScope: 'simple',
+                    quiet: true
+                });
+            });
+            return;
+        }
+        var desired = !favoriteSet.has(filename);
+        performFavoriteChange(filename, { favorited: desired }, {
+            trigger: btn,
+            errorKey: 'library.favorite_failed',
+            toastScope: 'simple'
+        }).then(function (result) {
+            if (result && result.status === 'unauthorized') {
+                openFavoriteLogin(btn, function () { refreshFromServer(); });
+            }
+        });
+    }
+    function handleMoveSelect(select) {
+        var filename = select.getAttribute('data-favorite-move');
+        if (!filename) return;
+        var card = select.closest ? select.closest('[data-favorite-card]') : null;
+        var previousFolderID = favoriteFolderFor(filename);
+        var newFolderID = Number(select.value);
+        if (!folderExists(newFolderID) || busy.has(filename)) {
+            select.value = String(previousFolderID);
+            return;
+        }
+        if (!isLoggedIn()) {
+            select.value = String(previousFolderID);
+            openFavoriteLogin(select, function () { refreshFromServer(); });
+            return;
+        }
+        if (newFolderID === previousFolderID) return;
+        var focusWasInCard = !!(card && card.contains(document.activeElement));
+        select.classList.add('is-busy');
+        select.setAttribute('aria-busy', 'true');
+        if (card) {
+            card.classList.add('is-busy');
+            card.setAttribute('aria-busy', 'true');
+        }
+        performFavoriteChange(filename, { favorited: true, folder_id: newFolderID }, {
+            trigger: select,
+            errorKey: 'library.folder_move_failed',
+            toastScope: 'folder',
+            focusAfterRemove: false
+        }).then(function (result) {
+            select.classList.remove('is-busy');
+            select.removeAttribute('aria-busy');
+            if (card) {
+                card.classList.remove('is-busy');
+                card.removeAttribute('aria-busy');
+            }
+            if (!result) return;
+            if (result.status === 'unauthorized' || result.status === 'login') {
+                select.value = String(favoriteFolderFor(filename));
+                syncCardFoldersFromState();
+                openFavoriteLogin(select);
+                return;
+            }
+            if (result.status !== 'ok' && result.status !== 'noop') {
+                select.value = String(favoriteFolderFor(filename));
+                syncCardFoldersFromState();
+                if (result.statusCode === 400 || result.statusCode === 404) refreshFromServer();
+                return;
+            }
+            select.value = String(result.folderID != null ? result.folderID : favoriteFolderFor(filename));
+            if (result.status === 'ok' && focusWasInCard && card && card.hidden) {
+                var next = nextVisibleCard(card);
+                focusEl(next ? focusTargetForCard(next) : pageFocusFallback());
+            }
+        }).catch(function (err) {
+            warn('favorites: move failed', err);
+            select.classList.remove('is-busy');
+            select.removeAttribute('aria-busy');
+            if (card) {
+                card.classList.remove('is-busy');
+                card.removeAttribute('aria-busy');
+            }
+            select.value = String(favoriteFolderFor(filename));
+            syncCardFoldersFromState();
         });
     }
 
-    document.addEventListener('click', function (event) {
-        var btn = event.target && event.target.closest
-            ? event.target.closest('[data-favorite-filename]')
-            : null;
+    /* ------------------------------------------------------------ server sync */
+
+    function applyServerSnapshot(data) {
+        var oldSig = foldersSignature();
+        var list = Array.isArray(data.folders) ? normalizeFolders(data.folders) : folders.slice();
+        var nextDefault = resolveDefaultID(list, data.default_id);
+        var nextSet = new Set();
+        (data.favorites || []).forEach(function (item) {
+            if (item != null && item !== '') nextSet.add(String(item));
+        });
+        var assignments = data.assignments && typeof data.assignments === 'object' ? data.assignments : {};
+        var nextMap = {};
+        nextSet.forEach(function (filename) {
+            var id = Number(assignments[filename]);
+            if (!folderExistsIn(list, id)) id = folderExistsIn(list, nextDefault) ? nextDefault : 0;
+            nextMap[filename] = id;
+        });
+
+        /* Cards cannot be synthesized safely here; if another device added a
+           favorite while this page was in the bfcache, reload for fresh markup. */
+        if (hasFavoritesPage()) {
+            var cardFns = {};
+            allCards().forEach(function (card) { cardFns[card.getAttribute('data-favorite-card')] = true; });
+            var missingCards = false;
+            nextSet.forEach(function (filename) {
+                if (!cardFns[filename]) missingCards = true;
+            });
+            if (missingCards) {
+                window.location.reload();
+                return;
+            }
+        }
+
+        folders = list;
+        defaultFolderID = nextDefault;
+        favoriteSet = nextSet;
+        folderMap = nextMap;
+        updateFoldersDataScript();
+
+        if (hasFavoritesPage()) {
+            allCards().forEach(function (card) {
+                var filename = card.getAttribute('data-favorite-card');
+                if (!favoriteSet.has(filename) && card.parentNode) card.parentNode.removeChild(card);
+            });
+            normalizeActiveTab();
+            if (foldersSignature() !== oldSig) {
+                renderFolders();
+            } else {
+                syncCardFoldersFromState();
+                updateFavoritesPage();
+            }
+        }
+        paintAll();
+        if (popoverEl && pickerTrigger) {
+            var trigger = pickerTrigger;
+            if (isLoggedIn() && document.contains(trigger)) openPicker(trigger);
+            else closePicker(false);
+        }
+    }
+    function refreshFromServer() {
+        if (!isLoggedIn()) {
+            favoriteSet = new Set();
+            folderMap = {};
+            if (popoverEl) closePicker(false);
+            paintAll();
+            return Promise.resolve(null);
+        }
+        if (refreshInFlight) return refreshInFlight;
+        var epochAtStart = stateEpoch;
+        var request = fetch('/api/favorites', {
+            headers: { 'Accept': 'application/json' },
+            credentials: 'same-origin'
+        }).then(function (res) {
+            if (res.status === 401) {
+                /* Session expired. A protected favorites page keeps its rendered
+                   cards so an in-place re-login can restore them; elsewhere the
+                   buttons fall back to the guest state. */
+                if (!hasFavoritesPage()) {
+                    favoriteSet = new Set();
+                    folderMap = {};
+                    if (popoverEl) closePicker(false);
+                    paintAll();
+                }
+                return null;
+            }
+            if (!res.ok) throw new Error('favorites ' + res.status);
+            return res.json();
+        }).then(function (data) {
+            if (!data || !Array.isArray(data.favorites)) return null;
+            if (epochAtStart !== stateEpoch) return favoriteSet;
+            applyServerSnapshot(data);
+            return favoriteSet;
+        }).catch(function (err) {
+            warn('favorites sync failed', err);
+            return null;
+        });
+        var wrapped = request.finally(function () {
+            if (refreshInFlight === wrapped) refreshInFlight = null;
+        });
+        refreshInFlight = wrapped;
+        return wrapped;
+    }
+
+    /* ------------------------------------------------------------ events */
+
+    function handleDocumentClick(event) {
+        var target = event.target;
+        if (popoverEl) {
+            var insidePopover = target && target.closest ? target.closest('.favorite-folder-popover') : null;
+            if (!insidePopover) {
+                var onTrigger = !!(pickerTrigger && target && target.closest
+                    && target.closest('[data-favorite-filename]') === pickerTrigger);
+                if (!onTrigger) closePicker(shouldRestoreFocusOnOutsideClick());
+            }
+        }
+        if (!target || !target.closest) return;
+        var btn = target.closest('[data-favorite-filename]');
         if (!btn) return;
         if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
         event.preventDefault();
         var filename = btn.getAttribute('data-favorite-filename');
-        if (!isLoggedIn()) {
-            openFavoriteLogin(filename, btn);
+        if (!filename) return;
+        if (btn.getAttribute('data-favorite-remove') === 'true') {
+            handleRemoveClick(btn, filename);
             return;
         }
-        if (busy.has(filename)) return;
-        setFavorite(filename, !favoriteSet.has(filename), { trigger: btn });
-    });
-
-    document.addEventListener('favorites:change', function (event) {
-        var detail = event && event.detail;
-        if (detail && !detail.favorited) removeFavoriteCard(detail.filename);
-    });
-
-    document.addEventListener('auth:login', function () {
-        refreshFromServer();
-    });
-
-    window.addEventListener('pageshow', function (event) {
-        if (event.persisted && isLoggedIn()) refreshFromServer();
-    });
-
-    function init() {
-        if (!document.querySelector('[data-favorite-filename]') && !document.getElementById('favoritesPage')) return;
-        seedFromDom();
-        updateFavoritesPage();
+        if (btn.getAttribute('data-favorite-picker') === 'true') {
+            handlePickerTriggerClick(btn, filename);
+            return;
+        }
+        handleLegacyFavoriteClick(btn, filename);
+    }
+    function handleDocumentChange(event) {
+        var target = event.target;
+        if (!target || !target.matches || !target.matches('select[data-favorite-move]')) return;
+        handleMoveSelect(target);
+    }
+    function handleDocumentInput(event) {
+        var target = event.target;
+        if (!target || !target.getAttribute) return;
+        if (target.id === 'folderCreateName') {
+            if (!createLimitShown) setCreateError('');
+            return;
+        }
+        if (target.getAttribute('data-folder-rename-input') != null) {
+            var row = target.closest ? target.closest('[data-folder-row]') : null;
+            if (row) clearRowError(row);
+        }
+    }
+    function bindFavoritesPageEvents() {
+        var tabs = byId('favoriteFolderTabs');
+        if (tabs) {
+            tabs.addEventListener('click', handleTabClick);
+            tabs.addEventListener('keydown', handleTabKeydown);
+        }
+        var toggle = byId('folderManageToggle');
+        if (toggle) toggle.addEventListener('click', handleManageToggle);
+        var form = byId('folderCreateForm');
+        if (form) form.addEventListener('submit', handleCreateSubmit);
+        var createInput = byId('folderCreateName');
+        if (createInput) createInput.setAttribute('aria-describedby', 'folderCreateError');
+        var list = byId('folderManageList');
+        if (list) {
+            list.addEventListener('click', handleManageListClick);
+            list.addEventListener('keydown', handleManageListKeydown);
+        }
+        var cancel = byId('folderDeleteCancel');
+        if (cancel) cancel.addEventListener('click', function () { hideDeleteConfirm(true); });
+        var confirmBtn = byId('folderDeleteConfirmBtn');
+        if (confirmBtn) confirmBtn.addEventListener('click', handleDeleteConfirmClick);
+    }
+    function bindEvents() {
+        document.addEventListener('click', handleDocumentClick);
+        document.addEventListener('change', handleDocumentChange);
+        document.addEventListener('input', handleDocumentInput);
+        document.addEventListener('keydown', handlePopoverKeydown, true);
+        window.addEventListener('scroll', handleViewportScroll, true);
+        window.addEventListener('resize', handleViewportResize);
+        if (window.visualViewport && window.visualViewport.addEventListener) {
+            window.visualViewport.addEventListener('resize', handleViewportResize);
+        }
+        document.addEventListener('auth:login', function () {
+            refreshFromServer();
+        });
+        window.addEventListener('pageshow', function (event) {
+            if (event.persisted && isLoggedIn()) refreshFromServer();
+        });
+        bindFavoritesPageEvents();
     }
 
-    // The script is loaded at the end of the body; this also works if it is
-    // ever moved into the head.
+    /* ------------------------------------------------------------ boot */
+
+    function init() {
+        if (!document.querySelector('[data-favorite-filename]') && !byId('favoritesPage')) return;
+        readFoldersFromPage();
+        seedFavoritesFromDom();
+        normalizeFolderAssignments();
+        bindEvents();
+        if (hasFavoritesPage()) {
+            activeFolderTab = 'all';
+            normalizeActiveTab();
+            hideDeleteConfirm(false);
+            renderFolders();
+        } else {
+            paintAll();
+        }
+    }
+
+    /* The script is loaded at the end of the body; this also works if it is
+       ever moved into the head. */
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
     else init();
 })();

@@ -614,10 +614,13 @@
                 <div class="watch-library-actions" role="group" aria-label="{{T "library.actions_aria"}}">
                     <button class="library-btn favorite-btn{{if .favorited}} is-favorited{{end}}" id="favoriteBtn" type="button"
                             data-favorite-filename="{{.filename}}" data-favorite-title="{{.targets.Title}}"
+                            data-favorite-picker="true" data-favorite-folder="{{.favoriteFolderID}}"
+                            aria-haspopup="menu" aria-expanded="false"
                             aria-pressed="{{if .favorited}}true{{else}}false{{end}}"
                             aria-label="{{if .favorited}}{{T "library.toggle_aria" "action" (T "library.favorited") "title" .targets.Title}}{{else}}{{T "library.toggle_aria" "action" (T "library.favorite") "title" .targets.Title}}{{end}}">
                         <svg class="ui-icon fav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m12 3.6 2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8L12 3.6Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
                         <span data-favorite-label>{{if .favorited}}{{T "library.favorited"}}{{else}}{{T "library.favorite"}}{{end}}</span>
+                        <span class="library-count favorite-count" data-favorite-count-filename="{{.filename}}" aria-label="{{T "library.favorite_count_aria" "count" .favoriteCount}}">{{.favoriteCount}}</span>
                     </button>
                     <button class="library-btn cache-btn" id="cacheBtn" type="button"
                             data-cache-filename="{{.filename}}" data-cache-title="{{.targets.Title}}"
@@ -1790,6 +1793,7 @@
 <script src="{{asset "player-controls.js"}}"></script>
 <script src="{{asset "player-mini.js"}}"></script>
 <script src="{{asset "comments.js"}}"></script>
+<script type="application/json" id="favoriteFoldersData">{{js .favoriteFoldersData}}</script>
 <script src="{{asset "favorites.js"}}"></script>
 <script src="{{asset "cache.js"}}"></script>
 {{else}}

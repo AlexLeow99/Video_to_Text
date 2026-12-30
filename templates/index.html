@@ -25,19 +25,12 @@
             </div>
         </a>
         <div class="card-actions" role="group" aria-label="{{T "library.card_actions"}}">
-            <button class="card-action-btn card-favorite-btn{{if .Favorited}} is-favorited{{end}}" type="button"
-                    data-favorite-filename="{{.Filename}}" data-favorite-title="{{.Title}}"
-                    aria-pressed="{{if .Favorited}}true{{else}}false{{end}}"
-                    aria-label="{{if .Favorited}}{{T "library.unfavorite_aria" "title" .Title}}{{else}}{{T "library.favorite_aria" "title" .Title}}{{end}}"
-                    title="{{if .Favorited}}{{T "library.unfavorite_aria" "title" .Title}}{{else}}{{T "library.favorite_aria" "title" .Title}}{{end}}">
-                <svg class="ui-icon fav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3.6 2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8L12 3.6Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
-            </button>
-            <button class="card-action-btn card-cache-btn" type="button"
-                    data-cache-filename="{{.Filename}}" data-cache-title="{{.Title}}"
-                    aria-label="{{T "library.cache_video_aria" "title" .Title}}"
-                    title="{{T "library.cache_video_aria" "title" .Title}}">
-                <svg class="ui-icon cache-icon-download" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v10m0 0 4-4m-4 4-4-4M5 17.5v1.2A1.3 1.3 0 0 0 6.3 20h11.4a1.3 1.3 0 0 0 1.3-1.3v-1.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                <svg class="ui-icon cache-icon-check" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.2 4.2L19 6.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <button class="card-action-btn card-watch-later-btn{{if .WatchLater}} is-active{{end}}" type="button"
+                    data-watch-later-filename="{{.Filename}}" data-watch-later-title="{{.Title}}"
+                    aria-pressed="{{if .WatchLater}}true{{else}}false{{end}}"
+                    aria-label="{{if .WatchLater}}{{T "library.watch_later_remove_aria" "title" .Title}}{{else}}{{T "library.watch_later_add_aria" "title" .Title}}{{end}}"
+                    title="{{if .WatchLater}}{{T "library.watch_later_remove_aria" "title" .Title}}{{else}}{{T "library.watch_later_add_aria" "title" .Title}}{{end}}">
+                <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 7.4V12l3.1 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </button>
         </div>
         <div class="card-meta">
@@ -49,7 +42,13 @@
             {{else}}
             <span>anonymous</span>
             {{end}}
-            <span>{{.Date}}</span>
+            <span class="card-meta-right">
+                <span class="card-favorite-count" data-favorite-count-filename="{{.Filename}}" title="{{T "library.favorite_count_aria" "count" .FavoriteCount}}" aria-label="{{T "library.favorite_count_aria" "count" .FavoriteCount}}">
+                    <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3.6 2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8L12 3.6Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+                    <span aria-hidden="true">{{.FavoriteCount}}</span>
+                </span>
+                <span>{{.Date}}</span>
+            </span>
         </div>
     </article>
     {{end}}
@@ -67,8 +66,7 @@
 {{end}}
 
 {{define "scripts"}}
-<script src="{{asset "favorites.js"}}"></script>
-<script src="{{asset "cache.js"}}"></script>
+<script src="{{asset "watch-later.js"}}"></script>
 <script>
     document.querySelectorAll('.video-card').forEach(function (card) {
         var video = card.querySelector('video');

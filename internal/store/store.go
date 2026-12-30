@@ -41,6 +41,13 @@ type Upload struct {
 	// Favorited is viewer-specific and filled by the web layer for the
 	// signed-in viewer; it is not a column in the uploads table.
 	Favorited bool
+	// FavoriteCount is the total number of users who favorited the video
+	// (across all folders), filled by the web layer.
+	FavoriteCount int
+	// FavoriteFolderID is the folder containing the viewer's favorite.
+	FavoriteFolderID int64
+	// WatchLater is viewer-specific and filled by the web layer.
+	WatchLater bool
 }
 
 // User mirrors one row of the `users` table.
@@ -160,6 +167,17 @@ var schemaStatements = []string{
 		username TEXT NOT NULL,
 		created_at TEXT NOT NULL,
 		PRIMARY KEY (filename, username))`,
+	`CREATE TABLE IF NOT EXISTS favorite_folders (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		username TEXT NOT NULL,
+		name TEXT NOT NULL,
+		is_default INTEGER NOT NULL DEFAULT 0,
+		created_at TEXT NOT NULL)`,
+	`CREATE TABLE IF NOT EXISTS video_watch_later (
+		filename TEXT NOT NULL,
+		username TEXT NOT NULL,
+		created_at TEXT NOT NULL,
+		PRIMARY KEY (filename, username))`,
 	`CREATE INDEX IF NOT EXISTS idx_comments_filename ON comments(filename)`,
 	`CREATE INDEX IF NOT EXISTS idx_danmaku_filename ON danmaku(filename)`,
 	`CREATE INDEX IF NOT EXISTS idx_uploads_username ON uploads(username, id DESC)`,
@@ -167,6 +185,9 @@ var schemaStatements = []string{
 	`CREATE INDEX IF NOT EXISTS idx_comment_reactions_comment ON comment_reactions(comment_id)`,
 	`CREATE INDEX IF NOT EXISTS idx_danmaku_username ON danmaku(username)`,
 	`CREATE INDEX IF NOT EXISTS idx_video_favorites_username ON video_favorites(username, created_at DESC)`,
+	`CREATE UNIQUE INDEX IF NOT EXISTS idx_favorite_folders_name ON favorite_folders(username, name COLLATE NOCASE)`,
+	`CREATE UNIQUE INDEX IF NOT EXISTS idx_favorite_folders_default ON favorite_folders(username) WHERE is_default = 1`,
+	`CREATE INDEX IF NOT EXISTS idx_video_watch_later_username ON video_watch_later(username, created_at DESC)`,
 }
 
 // Init opens the database, applies the schema and migrates old data.
@@ -234,6 +255,14 @@ func ensureColumns() error {
 		return err
 	}
 	if _, err := db.Exec(`CREATE INDEX IF NOT EXISTS idx_comments_parent ON comments(filename, parent_id)`); err != nil {
+		return err
+	}
+	if err := ensureTableColumns("video_favorites", []columnDef{
+		{"folder_id", "INTEGER NOT NULL DEFAULT 0"},
+	}); err != nil {
+		return err
+	}
+	if _, err := db.Exec(`CREATE INDEX IF NOT EXISTS idx_video_favorites_folder ON video_favorites(username, folder_id, created_at DESC)`); err != nil {
 		return err
 	}
 	return ensureTableColumns("danmaku", []columnDef{

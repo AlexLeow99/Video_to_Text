@@ -995,7 +995,7 @@
     function handleCloseAction() {
         if (!current) return;
         if (current.phase === 'canceling') return;
-        if (current.phase === 'checking' || current.phase === 'exists' || current.phase === 'done'
+        if (current.phase === 'checking' || current.phase === 'choose' || current.phase === 'exists' || current.phase === 'done'
             || current.phase === 'error' || current.phase === 'confirm-remove' || current.phase === 'unsupported') {
             closeModal(true);
             return;
@@ -1068,6 +1068,11 @@
         wrap.appendChild(head);
         wrap.appendChild(bar);
         wrap.appendChild(bytes);
+        if (ctx.quality) {
+            var qualityNote = el('p', 'cache-quality-note cache-quality-progress muted',
+                fmt('library.cache_quality_meta', { quality: ctx.quality }));
+            wrap.appendChild(qualityNote);
+        }
         wrap.appendChild(el('p', 'cache-muted-note', txt('library.cache_desc')));
         if (ctx.phase !== 'checking') {
             var actions = el('div', 'cache-dialog-actions');
@@ -1257,6 +1262,11 @@
         actions.appendChild(makeButton(txt('library.cache_retry'), 'primary', 'retry', function () {
             startCaching(ctx);
         }));
+        if (ctx.qualities && ctx.qualities.length > 1) {
+            actions.appendChild(makeButton(txt('library.cache_change_quality'), 'ghost', 'change-quality', function () {
+                renderChoose(ctx);
+            }));
+        }
         actions.appendChild(makeButton(txt('library.cache_close'), 'ghost', 'close', function () { closeModal(true); }));
         modal.bodyEl.appendChild(actions);
         focusDialog();
@@ -1276,6 +1286,116 @@
         actions.appendChild(makeButton(txt('library.cache_close'), 'ghost', 'close', function () { closeModal(true); }));
         modal.bodyEl.appendChild(actions);
         focusDialog();
+    }
+
+    function loadVideoQualities(filename) {
+        return fetch('/api/videos/' + encodeURIComponent(filename) + '/qualities', {
+            headers: { 'Accept': 'application/json' },
+            credentials: 'same-origin'
+        }).then(function (res) {
+            if (!res.ok) throw new Error('qualities ' + res.status);
+            return res.json();
+        });
+    }
+
+    function renderChoose(ctx) {
+        if (!modal) return;
+        ctx.phase = 'choose';
+        setDialogHeader(txt('library.cache_choose_title'), ctx.filename, ctx.title);
+        updateDialogCloseLabel('choose');
+        modal.bodyEl.textContent = '';
+        var wrap = el('div', 'cache-choose-view');
+        wrap.appendChild(el('p', 'cache-choose-desc muted', txt('library.cache_choose_desc')));
+        var options = el('div', 'cache-quality-options');
+        options.setAttribute('role', 'radiogroup');
+        options.setAttribute('aria-label', txt('library.cache_choose_title'));
+        ctx.qualities.forEach(function (quality, index) {
+            var label = el('label', 'cache-quality-option');
+            var input = document.createElement('input');
+            input.type = 'radio';
+            input.name = 'cache-quality';
+            input.value = String(index);
+            input.checked = index === ctx.selectedQuality;
+            var copy = el('span', 'cache-quality-option-text');
+            var title = el('span', 'cache-quality-option-label', String(quality.label || ''));
+            if (ctx.triggerQuality && quality.label === ctx.triggerQuality) {
+                title.appendChild(el('span', 'cache-quality-current', txt('library.cache_current_quality')));
+            }
+            copy.appendChild(title);
+            if (Number(quality.size) > 0) {
+                copy.appendChild(el('span', 'cache-quality-option-size muted', bytesText(quality.size)));
+            }
+            label.appendChild(input);
+            label.appendChild(copy);
+            options.appendChild(label);
+        });
+        wrap.appendChild(options);
+        var actions = el('div', 'cache-dialog-actions');
+        actions.appendChild(makeButton(txt('library.cache_start'), 'primary', 'start', function () {
+            var chosen = modal.bodyEl.querySelector('input[name="cache-quality"]:checked');
+            var index = chosen ? Number(chosen.value) : ctx.selectedQuality;
+            var quality = ctx.qualities[index] || ctx.qualities[0];
+            if (!quality) return;
+            ctx.selectedQuality = index;
+            ctx.src = resolveVideoSrc(ctx.filename, quality.src);
+            ctx.quality = String(quality.label || '');
+            startCaching(ctx);
+        }));
+        actions.appendChild(makeButton(txt('library.cache_close'), 'ghost', 'close', function () { closeModal(true); }));
+        wrap.appendChild(actions);
+        modal.bodyEl.appendChild(wrap);
+        var selected = modal.bodyEl.querySelector('input[name="cache-quality"]:checked');
+        if (selected) selected.focus({ preventScroll: true });
+        else focusDialog();
+    }
+
+    // Videos with several renditions ask which one to save. The player's
+    // currently playing quality is preselected; the favorites page falls back
+    // to the server default (1080P when present, otherwise the original).
+    // Single-rendition videos continue to start downloading immediately.
+    function chooseQualityOrStart(ctx) {
+        var triggerQuality = ctx.quality;
+        return loadVideoQualities(ctx.filename).then(function (data) {
+            if (current !== ctx) return;
+            var qualities = data && Array.isArray(data.qualities) ? data.qualities.filter(function (quality) {
+                return quality && typeof quality.src === 'string' && quality.src;
+            }) : [];
+            if (qualities.length <= 1) {
+                if (qualities.length === 1) {
+                    ctx.src = resolveVideoSrc(ctx.filename, qualities[0].src);
+                    ctx.quality = String(qualities[0].label || ctx.quality || '');
+                } else if (!ctx.src) {
+                    ctx.src = '/static/videos/' + encodeURIComponent(ctx.filename) + '.mp4';
+                }
+                startCaching(ctx);
+                return;
+            }
+            ctx.triggerQuality = triggerQuality;
+            ctx.qualities = qualities;
+            var selected = -1;
+            if (triggerQuality) {
+                selected = qualities.findIndex(function (quality) { return quality.label === triggerQuality; });
+            }
+            if (selected < 0 && data.selected_src) {
+                selected = qualities.findIndex(function (quality) { return quality.src === data.selected_src; });
+            }
+            if (selected < 0 && data.selected_label) {
+                selected = qualities.findIndex(function (quality) { return quality.label === data.selected_label; });
+            }
+            if (selected < 0) {
+                selected = qualities.findIndex(function (quality) { return quality.selected; });
+            }
+            if (selected < 0) selected = 0;
+            ctx.selectedQuality = selected;
+            renderChoose(ctx);
+        }).catch(function (err) {
+            if (window.console && console.warn) console.warn('cache quality options failed', err);
+            if (current !== ctx) return;
+            if (!ctx.src) {
+                ctx.src = '/static/videos/' + encodeURIComponent(ctx.filename) + '.mp4';
+            }
+            startCaching(ctx);
+        });
     }
 
     function attachTask(ctx, task) {
@@ -1385,7 +1505,7 @@
                     };
                     renderExists(ctx);
                 } else {
-                    startCaching(ctx);
+                    chooseQualityOrStart(ctx);
                 }
             });
         }).catch(function (err) {
@@ -1407,6 +1527,9 @@
             trigger: trigger || document.activeElement || null,
             src: trigger && trigger.getAttribute ? trigger.getAttribute('data-cache-src') || '' : '',
             quality: trigger && trigger.getAttribute ? trigger.getAttribute('data-cache-quality') || '' : '',
+            triggerQuality: trigger && trigger.getAttribute ? trigger.getAttribute('data-cache-quality') || '' : '',
+            qualities: [],
+            selectedQuality: 0,
             phase: 'checking',
             controller: null,
             task: null,

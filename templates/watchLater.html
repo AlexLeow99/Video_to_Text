@@ -1,0 +1,77 @@
+{{define "content"}}
+<div class="library-page" id="watchLaterPage">
+    <header class="library-head">
+        <div class="library-head-copy">
+            <h1>{{T "library.watch_later_title"}}</h1>
+            <p class="muted">{{T "library.watch_later_subtitle"}}</p>
+        </div>
+        <div class="library-head-actions">
+            <a class="btn ghost small" href="/favorites">{{T "nav.favorites"}} &rarr;</a>
+            <a class="btn ghost small library-discover" href="/">{{T "library.discover"}} &rarr;</a>
+        </div>
+    </header>
+
+    <section class="library-section" aria-labelledby="watchLaterHeading">
+        <div class="library-section-head">
+            <h2 id="watchLaterHeading" tabindex="-1">{{T "library.watch_later_heading"}} <span class="favorites-count" id="watchLaterCount">{{T "library.watch_later_count" "count" .watchLaterCount}}</span></h2>
+        </div>
+
+        <div class="favorites-grid" id="watchLaterGrid"{{if not .watchLater}} hidden{{end}}>
+            {{range .watchLater}}
+            <article class="favorite-card" data-watch-later-card="{{.Filename}}">
+                <a class="favorite-cover" href="/player/{{.Filename}}" aria-label="{{T "library.play"}} {{.Title}}">
+                    <img src="/cover/{{.Filename}}" alt="{{.Title}}" loading="lazy">
+                    <span class="favorite-play" aria-hidden="true">
+                        <svg viewBox="0 0 24 24"><path d="M8 5.4v13.2L19 12 8 5.4Z" fill="currentColor"/></svg>
+                    </span>
+                    {{if not .Published}}<span class="chip yellow favorite-unpublished">{{T "player.unpublished_badge"}}</span>{{end}}
+                </a>
+                <div class="favorite-body">
+                    <a class="favorite-title" href="/player/{{.Filename}}">{{.Title}}</a>
+                    <div class="favorite-meta">
+                        {{if .Username}}
+                        <span class="favorite-uploader">
+                            <img class="avatar" src="/avatar/{{.Username}}" alt="" loading="lazy">
+                            <span>{{or .DisplayName .Username}}</span>
+                        </span>
+                        {{end}}
+                        <span>{{.Date}}</span>
+                        <span><strong>{{.Views}}</strong> {{T "player.views"}}</span>
+                        <span class="favorite-total">
+                            <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3.6 2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8L12 3.6Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+                            <span data-favorite-count-text="{{.Filename}}">{{T "library.favorites_people" "count" .FavoriteCount}}</span>
+                        </span>
+                    </div>
+                    <div class="favorite-actions">
+                        <a class="btn primary small" href="/player/{{.Filename}}">
+                            <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.4v13.2L19 12 8 5.4Z" fill="currentColor"/></svg>
+                            <span>{{T "library.play"}}</span>
+                        </a>
+                        <button class="btn ghost small watch-later-toggle is-active" type="button"
+                                data-watch-later-filename="{{.Filename}}" data-watch-later-title="{{.Title}}" data-watch-later-remove="true"
+                                aria-pressed="true"
+                                aria-label="{{T "library.watch_later_remove_aria" "title" .Title}}"
+                                title="{{T "library.watch_later_remove_aria" "title" .Title}}">
+                            <svg class="ui-icon watch-later-icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 7.4V12l3.1 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                            <span data-watch-later-label>{{T "library.watch_later_remove"}}</span>
+                        </button>
+                    </div>
+                </div>
+            </article>
+            {{end}}
+        </div>
+        <div class="library-empty favorites-empty" id="watchLaterEmptyState"{{if .watchLater}} hidden{{end}}>
+            <span class="library-empty-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.4" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 7.4V12l3.1 2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </span>
+            <h2>{{T "library.watch_later_empty_title"}}</h2>
+            <p class="muted">{{T "library.watch_later_empty_hint"}}</p>
+            <a class="btn primary" href="/">{{T "library.discover"}}</a>
+        </div>
+    </section>
+</div>
+{{end}}
+
+{{define "scripts"}}
+<script src="{{asset "watch-later.js"}}"></script>
+{{end}}

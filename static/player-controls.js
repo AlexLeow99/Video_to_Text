@@ -213,18 +213,34 @@
     }
     function positionColorPicker() {
         if (!colorPicker || !colorBtn || colorPicker.hidden) return;
-        var margin = 12, gap = 10;
+        // The picker is always anchored directly above the palette button by
+        // CSS. JS only clamps X so a narrow viewport cannot overflow; there is
+        // no above/below switch and no Y-axis math (same rule as the settings
+        // panel). Scrolling brings it under the sticky header, which keeps the
+        // higher layer (z-index 100 vs 90).
+        var margin = 12;
         var rect = colorBtn.getBoundingClientRect();
-        var width = colorPicker.offsetWidth;
-        var height = colorPicker.offsetHeight;
-        var left = clamp(rect.left + rect.width / 2 - width / 2, margin, Math.max(margin, window.innerWidth - width - margin));
-        var top = rect.top - gap - height;
-        if (top < margin) {
-            var below = rect.bottom + gap;
-            top = below + height <= window.innerHeight - margin ? below : Math.max(margin, window.innerHeight - margin - height);
-        }
-        colorPicker.style.left = Math.round(left) + 'px';
-        colorPicker.style.top = Math.round(top) + 'px';
+        var viewportWidth = document.documentElement.clientWidth || window.innerWidth;
+        var width = Math.min(268, viewportWidth - margin * 2);
+        var left = Math.min(Math.max(margin, rect.left + rect.width / 2 - width / 2), Math.max(margin, viewportWidth - width - margin));
+        var wrap = colorBtn.parentElement;
+        var baseLeft = wrap ? wrap.getBoundingClientRect().left : rect.left;
+        colorPicker.style.width = width + 'px';
+        colorPicker.style.left = Math.round(left - baseLeft) + 'px';
+        // Defensive cleanup for any older inline Y/height constraints.
+        colorPicker.style.removeProperty('top');
+        colorPicker.style.removeProperty('max-height');
+        colorPicker.style.removeProperty('overflow-y');
+        colorPicker.classList.remove('is-below');
+        colorPicker.dataset.side = 'above';
+    }
+    var colorRepositionFrame = 0;
+    function scheduleColorPickerPosition() {
+        if (!colorPicker || colorPicker.hidden || colorRepositionFrame) return;
+        colorRepositionFrame = window.requestAnimationFrame(function () {
+            colorRepositionFrame = 0;
+            if (colorPicker && !colorPicker.hidden) positionColorPicker();
+        });
     }
     function hideColorPicker(restoreFocus) {
         if (!colorPicker || !colorOpen) return;
@@ -349,8 +365,11 @@
                 hideColorPicker(true);
             }
         });
-        window.addEventListener('scroll', function () { if (colorOpen) hideColorPicker(false); }, true);
-        window.addEventListener('resize', function () { if (colorOpen) hideColorPicker(false); });
+        window.addEventListener('scroll', scheduleColorPickerPosition, { passive: true });
+        window.addEventListener('resize', scheduleColorPickerPosition);
+        if (typeof ResizeObserver === 'function') {
+            new ResizeObserver(scheduleColorPickerPosition).observe(colorPicker);
+        }
         applyPickerHex(normalizeHex(colorInput.value) || '#ffffff', false, true);
         colorControl.style.setProperty('--dm-custom-color', normalizeHex(colorInput.value) || '#ffffff');
         var activeSwatch = document.querySelector('.danmaku-color.active');

@@ -2027,8 +2027,15 @@ body.profile-modal-open { overflow: hidden; }
 
 /* custom color picker */
 .dm-color-popover {
-    position: fixed;
-    z-index: 90; /* below the sticky header (100), above the player and page content */
+    /* Like the danmaku settings panel, the custom color picker is always
+       anchored directly above its palette button: no JS Y-axis math, no flip
+       below, no max-height and no internal scrolling. It stays below the
+       sticky header (z-index 100 vs 90), so scrolling the button underneath
+       the header lets the header paint on top of the overlapping part. */
+    position: absolute;
+    left: 0;
+    bottom: calc(100% + 10px);
+    z-index: 90;
     width: min(268px, calc(100vw - 24px));
     padding: 10px;
     border: 1px solid var(--border);

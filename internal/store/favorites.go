@@ -19,11 +19,12 @@ const (
 )
 
 var (
-	ErrFavoriteFolderNotFound = errors.New("favorite folder not found")
-	ErrFavoriteFolderDefault  = errors.New("default favorite folder is locked")
-	ErrFavoriteFolderLimit    = errors.New("too many favorite folders")
-	ErrFavoriteFolderName     = errors.New("invalid favorite folder name")
-	ErrFavoriteFolderExists   = errors.New("favorite folder already exists")
+	ErrFavoriteFolderNotFound     = errors.New("favorite folder not found")
+	ErrFavoriteFolderDefault      = errors.New("default favorite folder is locked")
+	ErrFavoriteFolderLimit        = errors.New("too many favorite folders")
+	ErrFavoriteFolderName         = errors.New("invalid favorite folder name")
+	ErrFavoriteFolderExists       = errors.New("favorite folder already exists")
+	ErrFavoriteFolderInvalidOrder = errors.New("invalid favorite folder order")
 )
 
 // FavoriteFolder is one user-defined favorites folder. IsDefault marks the
@@ -134,7 +135,9 @@ func EnsureDefaultFolder(username string) (FavoriteFolder, error) {
 }
 
 // ListFavoriteFolders returns the user's folders, default first, custom folders
-// in creation order after it; the default folder is always present.
+// in their saved display order after it; the default folder is always present.
+// Rows that predate ordering (or otherwise share a sort_order) fall back to
+// their creation order.
 func ListFavoriteFolders(username string) ([]FavoriteFolder, error) {
 	username = strings.TrimSpace(username)
 	if username == "" {
@@ -145,7 +148,7 @@ func ListFavoriteFolders(username string) ([]FavoriteFolder, error) {
 	}
 	rows, err := db.Query(
 		`SELECT id, username, name, is_default, created_at FROM favorite_folders
-		 WHERE username = ? ORDER BY is_default DESC, id ASC`, username)
+		 WHERE username = ? ORDER BY is_default DESC, sort_order ASC, id ASC`, username)
 	if err != nil {
 		return nil, fmt.Errorf("list favorite folders: %w", err)
 	}
@@ -199,10 +202,17 @@ func CreateFavoriteFolder(username, name string) (FavoriteFolder, error) {
 	if !errors.Is(err, sql.ErrNoRows) {
 		return FavoriteFolder{}, fmt.Errorf("check favorite folder name: %w", err)
 	}
+	// New custom folders go to the end of the user's current folder order.
+	var sortOrder int
+	if err := tx.QueryRow(
+		`SELECT COALESCE(MAX(sort_order),0)+1 FROM favorite_folders
+		 WHERE username = ? AND is_default = 0`, username).Scan(&sortOrder); err != nil {
+		return FavoriteFolder{}, fmt.Errorf("next favorite folder order: %w", err)
+	}
 	createdAt := Now()
 	result, err := tx.Exec(
-		`INSERT INTO favorite_folders (username, name, is_default, created_at) VALUES (?,?,0,?)`,
-		username, name, createdAt)
+		`INSERT INTO favorite_folders (username, name, is_default, sort_order, created_at) VALUES (?,?,0,?,?)`,
+		username, name, sortOrder, createdAt)
 	if err != nil {
 		if strings.Contains(strings.ToUpper(err.Error()), "UNIQUE") {
 			return FavoriteFolder{}, ErrFavoriteFolderExists
@@ -307,6 +317,69 @@ func DeleteFavoriteFolder(username string, folderID int64) error {
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit favorite folder delete: %w", err)
+	}
+	return nil
+}
+
+// ReorderFavoriteFolders persists a new display order for the user's custom
+// folders. folderIDs must list every custom folder exactly once and must not
+// include the default folder, which always stays pinned first. Validation
+// happens before any write, so an invalid request leaves the stored order
+// untouched; the new sort_order values are then applied in one transaction.
+func ReorderFavoriteFolders(username string, folderIDs []int64) error {
+	username = strings.TrimSpace(username)
+	if username == "" {
+		return fmt.Errorf("favorite folder requires a username")
+	}
+	if _, err := EnsureDefaultFolder(username); err != nil {
+		return err
+	}
+	folders, err := ListFavoriteFolders(username)
+	if err != nil {
+		return err
+	}
+	customIDs := make(map[int64]bool, len(folders))
+	for _, folder := range folders {
+		if !folder.IsDefault {
+			customIDs[folder.ID] = true
+		}
+	}
+	// An empty list is never a valid order, even for a user without custom
+	// folders: it would otherwise look like a successful no-op.
+	if len(folderIDs) == 0 || len(folderIDs) != len(customIDs) {
+		return ErrFavoriteFolderInvalidOrder
+	}
+	seen := make(map[int64]bool, len(folderIDs))
+	for _, id := range folderIDs {
+		if id <= 0 || !customIDs[id] || seen[id] {
+			return ErrFavoriteFolderInvalidOrder
+		}
+		seen[id] = true
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		return fmt.Errorf("reorder favorite folders: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	for i, id := range folderIDs {
+		result, err := tx.Exec(
+			`UPDATE favorite_folders SET sort_order = ? WHERE id = ? AND username = ? AND is_default = 0`,
+			i+1, id, username)
+		if err != nil {
+			return fmt.Errorf("reorder favorite folders: %w", err)
+		}
+		affected, err := result.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("reorder favorite folders: %w", err)
+		}
+		if affected != 1 {
+			// Another request removed (or promoted) the folder after
+			// validation; report a stale/invalid order so the caller refreshes.
+			return fmt.Errorf("reorder favorite folders: folder %d not updated: %w", id, ErrFavoriteFolderInvalidOrder)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit favorite folder order: %w", err)
 	}
 	return nil
 }

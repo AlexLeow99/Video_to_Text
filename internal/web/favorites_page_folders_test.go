@@ -169,28 +169,37 @@ func TestFavoritesPageFoldersCountsAndAssignments(t *testing.T) {
 		t.Error("folderManageToggle should start collapsed")
 	}
 
-	// Folder management: the default row is locked; custom rows expose rename
-	// input plus rename/delete buttons.
+	// Folder management: the default row is pinned and locked; custom rows
+	// expose a drag handle plus icon-only rename/delete buttons. The rename
+	// input is created client-side after clicking the pencil icon, so server
+	// HTML must not render an inline input.
 	defaultRow := folderManageRowForTest(t, page, strconv.FormatInt(aliceDefault, 10))
 	if !strings.Contains(defaultRow, "Default favorites") || !strings.Contains(defaultRow, "folder-default-badge") {
 		t.Errorf("default manage row is missing its localized name/badge: %q", defaultRow)
 	}
-	for _, banned := range []string{"data-folder-rename", "data-folder-delete", "data-folder-rename-input"} {
+	if !strings.Contains(defaultRow, "folder-row-pin") {
+		t.Errorf("default manage row is missing its pin indicator: %q", defaultRow)
+	}
+	for _, banned := range []string{"data-folder-drag", "data-folder-rename", "data-folder-delete", "data-folder-rename-input"} {
 		if strings.Contains(defaultRow, banned) {
 			t.Errorf("default manage row must not expose %s: %q", banned, defaultRow)
 		}
 	}
 	for _, folder := range []favoriteFolderJSONTest{study, music} {
-		row := folderManageRowForTest(t, page, strconv.FormatInt(folder.ID, 10))
+		id := strconv.FormatInt(folder.ID, 10)
+		row := folderManageRowForTest(t, page, id)
 		for _, want := range []string{
-			`data-folder-rename-input="` + strconv.FormatInt(folder.ID, 10) + `"`,
-			`value="` + folder.Name + `"`,
-			`data-folder-rename="` + strconv.FormatInt(folder.ID, 10) + `"`,
-			`data-folder-delete="` + strconv.FormatInt(folder.ID, 10) + `"`,
+			`data-folder-drag="` + id + `"`,
+			`data-folder-rename="` + id + `"`,
+			`data-folder-delete="` + id + `"`,
+			`>` + folder.Name + `</span>`,
 		} {
 			if !strings.Contains(row, want) {
 				t.Errorf("manage row for %s missing %q: %q", folder.Name, want, row)
 			}
+		}
+		if strings.Contains(row, "data-folder-rename-input") || strings.Contains(row, "<input") {
+			t.Errorf("manage row for %s must not render an inline rename input: %q", folder.Name, row)
 		}
 	}
 	if got := strings.Count(page, `data-folder-row="`); got != 3 {

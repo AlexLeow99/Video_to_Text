@@ -84,6 +84,7 @@ func New() http.Handler {
 	mux.HandleFunc("GET /api/favorites", s.handleFavoritesList)
 	mux.HandleFunc("GET /api/favorite-folders", s.handleFavoriteFoldersList)
 	mux.HandleFunc("POST /api/favorite-folders", s.handleFavoriteFolderCreate)
+	mux.HandleFunc("POST /api/favorite-folders/reorder", s.handleFavoriteFolderReorder)
 	mux.HandleFunc("POST /api/favorite-folders/{id}/rename", s.handleFavoriteFolderRename)
 	mux.HandleFunc("POST /api/favorite-folders/{id}/delete", s.handleFavoriteFolderDelete)
 	mux.HandleFunc("GET /api/videos/{filename}/favorite", s.handleFavorite)

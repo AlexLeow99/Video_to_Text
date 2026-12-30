@@ -21,6 +21,8 @@ func writeFavoriteFolderError(w http.ResponseWriter, r *http.Request, err error)
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": T(r, "library.folder_invalid_name")})
 	case errors.Is(err, store.ErrFavoriteFolderExists):
 		writeJSON(w, http.StatusConflict, map[string]string{"error": T(r, "library.folder_exists")})
+	case errors.Is(err, store.ErrFavoriteFolderInvalidOrder):
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": T(r, "library.folder_order_invalid")})
 	default:
 		log.Printf("favorite folder operation failed: %v", err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": T(r, "library.folder_failed")})
@@ -40,10 +42,7 @@ func favoriteFoldersPayload(r *http.Request, user string) ([]store.FavoriteFolde
 	if err != nil {
 		return nil, nil, 0, err
 	}
-	defaultID := int64(0)
-	if len(folders) > 0 {
-		defaultID = folders[0].ID
-	}
+	defaultID := favoriteFoldersDefaultID(folders)
 	return folders, favoriteFolderListJSON(r, folders), defaultID, nil
 }
 
@@ -53,6 +52,33 @@ func (s *server) handleFavoriteFoldersList(w http.ResponseWriter, r *http.Reques
 	user := sessionUser(r)
 	if user == "" {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": T(r, "flash.please_login")})
+		return
+	}
+	_, payload, defaultID, err := favoriteFoldersPayload(r, user)
+	if err != nil {
+		writeFavoriteFolderError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"folders": payload, "default_id": defaultID})
+}
+
+// handleFavoriteFolderReorder persists the user's custom folder order. The
+// default folder stays pinned first and must not appear in folder_ids; the
+// response is the refreshed folder list in its new order.
+func (s *server) handleFavoriteFolderReorder(w http.ResponseWriter, r *http.Request) {
+	user := sessionUser(r)
+	if user == "" {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": T(r, "flash.please_login")})
+		return
+	}
+	var body struct {
+		FolderIDs []int64 `json:"folder_ids"`
+	}
+	if !decodeSameOriginJSON(w, r, &body) {
+		return
+	}
+	if err := store.ReorderFavoriteFolders(user, body.FolderIDs); err != nil {
+		writeFavoriteFolderError(w, r, err)
 		return
 	}
 	_, payload, defaultID, err := favoriteFoldersPayload(r, user)

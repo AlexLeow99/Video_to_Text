@@ -113,6 +113,21 @@ func favoriteFolderName(r *http.Request, folder store.FavoriteFolder) string {
 	return folder.Name
 }
 
+// favoriteFoldersDefaultID returns the default folder's id from a folder list.
+// The store pins the default folder first, but scanning for the flag keeps
+// default_id correct even if a caller supplies folders in another order.
+func favoriteFoldersDefaultID(folders []store.FavoriteFolder) int64 {
+	for _, folder := range folders {
+		if folder.IsDefault {
+			return folder.ID
+		}
+	}
+	if len(folders) > 0 {
+		return folders[0].ID
+	}
+	return 0
+}
+
 // handleFavorites renders the signed-in user's account favorites (grouped by
 // their custom folders) and the browser-local offline cache manager (rendered
 // by cache.js).
@@ -137,10 +152,7 @@ func (s *server) handleFavorites(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		log.Printf("list favorite assignments for %s: %v", user, err)
 	}
-	defaultID := int64(0)
-	if len(folders) > 0 {
-		defaultID = folders[0].ID
-	}
+	defaultID := favoriteFoldersDefaultID(folders)
 	folderCounts := map[int64]int{}
 	for i := range favorites {
 		folderID := assignments[favorites[i].Filename]
@@ -197,10 +209,7 @@ func (s *server) handleFavoritesList(w http.ResponseWriter, r *http.Request) {
 			visibleAssignments[favorite.Filename] = folderID
 		}
 	}
-	defaultID := int64(0)
-	if len(folders) > 0 {
-		defaultID = folders[0].ID
-	}
+	defaultID := favoriteFoldersDefaultID(folders)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"favorites":   filenames,
 		"count":       len(filenames),

@@ -183,6 +183,7 @@ var schemaStatements = []string{
 		username TEXT NOT NULL,
 		name TEXT NOT NULL,
 		is_default INTEGER NOT NULL DEFAULT 0,
+		sort_order INTEGER NOT NULL DEFAULT 0,
 		created_at TEXT NOT NULL)`,
 	`CREATE TABLE IF NOT EXISTS video_watch_later (
 		filename TEXT NOT NULL,
@@ -280,16 +281,74 @@ func ensureColumns() error {
 	if _, err := db.Exec(`CREATE INDEX IF NOT EXISTS idx_video_favorites_folder ON video_favorites(username, folder_id, created_at DESC)`); err != nil {
 		return err
 	}
-	return ensureTableColumns("danmaku", []columnDef{
+	if err := ensureTableColumns("danmaku", []columnDef{
 		{"mode", "TEXT NOT NULL DEFAULT 'scroll'"},
 		{"size", "TEXT NOT NULL DEFAULT 'm'"},
 		{"kind", "TEXT NOT NULL DEFAULT 'normal'"},
 		{"effect", "TEXT NOT NULL DEFAULT ''"},
 		{"bas", "TEXT NOT NULL DEFAULT ''"},
-	})
+	}); err != nil {
+		return err
+	}
+	return ensureFavoriteFolderSortOrder()
 }
 
 type columnDef struct{ name, ddl string }
+
+// columnExists reports whether table already has the named column.
+func columnExists(table, column string) (bool, error) {
+	rows, err := db.Query(`PRAGMA table_info(` + table + `)`)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var cid, notnull, pk int
+		var name, ctype string
+		var dflt sql.NullString
+		if err := rows.Scan(&cid, &name, &ctype, &notnull, &dflt, &pk); err != nil {
+			return false, err
+		}
+		if name == column {
+			return true, nil
+		}
+	}
+	return false, rows.Err()
+}
+
+// ensureFavoriteFolderSortOrder adds favorite_folders.sort_order to databases
+// created before folder ordering existed and backfills the previous display
+// order exactly once. The column is part of the current CREATE TABLE, so fresh
+// databases (and databases already migrated) skip the backfill and never have
+// their user-chosen order reset on startup.
+func ensureFavoriteFolderSortOrder() error {
+	existed, err := columnExists("favorite_folders", "sort_order")
+	if err != nil {
+		return err
+	}
+	if err := ensureTableColumns("favorite_folders", []columnDef{
+		{"sort_order", "INTEGER NOT NULL DEFAULT 0"},
+	}); err != nil {
+		return err
+	}
+	if existed {
+		return nil
+	}
+	// Rank each user's custom folders 1..n in their previous display order
+	// (old rows were listed by id ASC). The default folder stays at 0 and is
+	// pinned first by is_default DESC regardless.
+	if _, err := db.Exec(`UPDATE favorite_folders
+		SET sort_order = (
+			SELECT COUNT(*) FROM favorite_folders AS earlier
+			WHERE earlier.username = favorite_folders.username
+			  AND earlier.is_default = 0
+			  AND earlier.id <= favorite_folders.id
+		)
+		WHERE is_default = 0`); err != nil {
+		return fmt.Errorf("backfill favorite folder order: %w", err)
+	}
+	return nil
+}
 
 func ensureTableColumns(table string, wanted []columnDef) error {
 	rows, err := db.Query(`PRAGMA table_info(` + table + `)`)

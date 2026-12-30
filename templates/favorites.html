@@ -3,7 +3,6 @@
     <header class="library-head">
         <div class="library-head-copy">
             <h1>{{T "library.title"}}</h1>
-            <p class="muted">{{T "library.subtitle"}}</p>
         </div>
         <div class="library-head-actions">
             <a class="btn ghost small" href="/watch-later">{{T "nav.watch_later"}} &rarr;</a>
@@ -36,28 +35,67 @@
         </div>
 
         <div class="folder-manage" id="folderManagePanel" hidden>
+            <div class="folder-manage-head">
+                <div class="folder-manage-title">
+                    <span class="folder-manage-title-icon" aria-hidden="true">
+                        <svg class="ui-icon" viewBox="0 0 24 24"><path d="M3.5 7.5A2.5 2.5 0 0 1 6 5h3.2l1.8 2H18a2.5 2.5 0 0 1 2.5 2.5v7A2.5 2.5 0 0 1 18 19H6a2.5 2.5 0 0 1-2.5-2.5v-9Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+                    </span>
+                    <span>{{T "library.folder_manage"}}</span>
+                </div>
+                <button class="folder-manage-close" id="folderManageClose" type="button" aria-label="{{T "library.folder_done"}}" title="{{T "library.folder_done"}}">
+                    <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.2 4.2L19 6.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                    <span>{{T "library.folder_done"}}</span>
+                </button>
+            </div>
+
             <form class="folder-create-form" id="folderCreateForm" autocomplete="off">
-                <label class="folder-form-label" for="folderCreateName">{{T "library.folder_create"}}</label>
+                <label class="folder-form-label sr-only" for="folderCreateName">{{T "library.folder_create"}}</label>
                 <div class="folder-form-row">
-                    <input id="folderCreateName" name="name" type="text" maxlength="30" placeholder="{{T "library.folder_create_placeholder"}}" autocomplete="off">
-                    <button class="btn primary small" type="submit">{{T "library.folder_create"}}</button>
+                    <div class="folder-create-field">
+                        <span class="folder-create-icon" aria-hidden="true">
+                            <svg class="ui-icon" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
+                        </span>
+                        <input id="folderCreateName" name="name" type="text" maxlength="30" placeholder="{{T "library.folder_create_placeholder"}}" autocomplete="off">
+                    </div>
+                    <button class="btn primary small folder-create-submit" type="submit">
+                        <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+                        <span>{{T "library.folder_create"}}</span>
+                    </button>
                 </div>
                 <p class="folder-form-error" id="folderCreateError" role="alert" hidden></p>
             </form>
-            <div class="folder-manage-list" id="folderManageList">
+
+            <div class="folder-manage-list" id="folderManageList" role="list">
                 {{range .folders}}
-                <div class="folder-manage-row" data-folder-row="{{.ID}}">
+                <div class="folder-manage-row{{if .IsDefault}} is-default{{end}}" data-folder-row="{{.ID}}" role="listitem">
+                    {{if .IsDefault}}
+                    <span class="folder-row-pin" title="{{T "library.folder_default_locked"}}" aria-hidden="true">
+                        <svg class="ui-icon" viewBox="0 0 24 24"><rect x="6" y="10.5" width="12" height="8.5" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                    </span>
+                    {{else}}
+                    <button class="folder-drag-handle" type="button" data-folder-drag="{{.ID}}" aria-label="{{T "library.folder_drag" "name" .DisplayName}}" title="{{T "library.folder_drag_keyboard" "name" .DisplayName}}">
+                        <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="6.5" r="1.35" fill="currentColor"/><circle cx="15" cy="6.5" r="1.35" fill="currentColor"/><circle cx="9" cy="12" r="1.35" fill="currentColor"/><circle cx="15" cy="12" r="1.35" fill="currentColor"/><circle cx="9" cy="17.5" r="1.35" fill="currentColor"/><circle cx="15" cy="17.5" r="1.35" fill="currentColor"/></svg>
+                    </button>
+                    {{end}}
+                    <span class="folder-row-folder-icon" aria-hidden="true">
+                        <svg class="ui-icon" viewBox="0 0 24 24"><path d="M3.5 7.5A2.5 2.5 0 0 1 6 5h3.2l1.8 2H18a2.5 2.5 0 0 1 2.5 2.5v7A2.5 2.5 0 0 1 18 19H6a2.5 2.5 0 0 1-2.5-2.5v-9Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+                    </span>
                     <span class="folder-manage-name">{{.DisplayName}}{{if .IsDefault}} <span class="folder-default-badge">{{T "library.default_folder_badge"}}</span>{{end}}</span>
                     <span class="folder-manage-count muted">{{.Count}}</span>
                     {{if not .IsDefault}}
-                    <input class="folder-rename-input" type="text" maxlength="30" value="{{.DisplayName}}" data-folder-rename-input="{{.ID}}" aria-label="{{T "library.folder_rename"}} {{.DisplayName}}">
-                    <button class="btn ghost small" type="button" data-folder-rename="{{.ID}}">{{T "library.folder_rename"}}</button>
-                    <button class="btn ghost small" type="button" data-folder-delete="{{.ID}}">{{T "library.folder_delete"}}</button>
+                    <span class="folder-row-actions">
+                        <button class="folder-icon-btn" type="button" data-folder-rename="{{.ID}}" aria-label="{{T "library.folder_rename"}}" title="{{T "library.folder_rename"}}">
+                            <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L18.5 9.5a2.1 2.1 0 0 0-3-3L5 17v3Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="m14.5 6.5 3 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                        </button>
+                        <button class="folder-icon-btn is-danger" type="button" data-folder-delete="{{.ID}}" aria-label="{{T "library.folder_delete"}}" title="{{T "library.folder_delete"}}">
+                            <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9.5 7V5h5v2m-8 0 1 12h7l1-12M10 11v5m4-5v5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                        </button>
+                    </span>
                     {{end}}
                 </div>
                 {{end}}
             </div>
-            <p class="folder-manage-hint muted">{{T "library.folder_manage_hint"}}</p>
+
             <div class="folder-delete-confirm" id="folderDeleteConfirm" hidden>
                 <span id="folderDeleteConfirmText"></span>
                 <button class="btn ghost small" type="button" id="folderDeleteCancel">{{T "library.folder_cancel"}}</button>
@@ -65,19 +103,16 @@
             </div>
         </div>
 
-        <div class="favorites-grid" id="favoritesGrid"{{if not .favorites}} hidden{{end}}>
+        <div class="favorites-list" id="favoritesGrid"{{if not .favorites}} hidden{{end}}>
             {{range .favorites}}
             {{$fav := .}}
-            <article class="favorite-card" data-favorite-card="{{.Filename}}" data-favorite-folder="{{.FavoriteFolderID}}">
-                <a class="favorite-cover" href="/player/{{.Filename}}" aria-label="{{T "library.play"}} {{.Title}}">
+            <article class="cache-entry favorite-entry" data-favorite-card="{{.Filename}}" data-favorite-folder="{{.FavoriteFolderID}}">
+                <a class="cache-entry-thumb favorite-entry-thumb" href="/player/{{.Filename}}" aria-label="{{T "library.play"}} {{.Title}}">
                     <img src="/cover/{{.Filename}}" alt="{{.Title}}" loading="lazy">
-                    <span class="favorite-play" aria-hidden="true">
-                        <svg viewBox="0 0 24 24"><path d="M8 5.4v13.2L19 12 8 5.4Z" fill="currentColor"/></svg>
-                    </span>
                     {{if not .Published}}<span class="chip yellow favorite-unpublished">{{T "player.unpublished_badge"}}</span>{{end}}
                 </a>
-                <div class="favorite-body">
-                    <a class="favorite-title" href="/player/{{.Filename}}">{{.Title}}</a>
+                <div class="cache-entry-main favorite-entry-main">
+                    <a class="cache-entry-title favorite-title" href="/player/{{.Filename}}">{{.Title}}</a>
                     <div class="favorite-meta">
                         {{if .Username}}
                         <span class="favorite-uploader">
@@ -103,27 +138,27 @@
                             {{end}}
                         </select>
                     </div>
-                    <div class="favorite-actions">
-                        <a class="btn primary small" href="/player/{{.Filename}}">
-                            <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.4v13.2L19 12 8 5.4Z" fill="currentColor"/></svg>
-                            <span>{{T "library.play"}}</span>
-                        </a>
-                        <button class="btn ghost small favorite-toggle" type="button"
-                                data-favorite-filename="{{.Filename}}" data-favorite-title="{{.Title}}" data-favorite-remove="true"
-                                data-label-on="library.remove_favorite" data-label-off="library.favorite"
-                                aria-pressed="true"
-                                aria-label="{{T "library.toggle_aria" "action" (T "library.remove_favorite") "title" .Title}}">
-                            <svg class="ui-icon fav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m12 3.6 2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8L12 3.6Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
-                            <span data-favorite-label>{{T "library.remove_favorite"}}</span>
-                        </button>
-                        <button class="btn ghost small cache-btn" type="button"
-                                data-cache-filename="{{.Filename}}" data-cache-title="{{.Title}}"
-                                aria-label="{{T "library.cache_video_aria" "title" .Title}}">
-                            <svg class="ui-icon cache-icon-download" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 4v10m0 0 4-4m-4 4-4-4M5 17.5v1.2A1.3 1.3 0 0 0 6.3 20h11.4a1.3 1.3 0 0 0 1.3-1.3v-1.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                            <svg class="ui-icon cache-icon-check" aria-hidden="true" viewBox="0 0 24 24"><path d="m5 12.5 4.2 4.2L19 6.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                            <span data-cache-label>{{T "library.cache"}}</span>
-                        </button>
-                    </div>
+                </div>
+                <div class="cache-entry-actions favorite-entry-actions">
+                    <a class="btn primary small" href="/player/{{.Filename}}">
+                        <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.4v13.2L19 12 8 5.4Z" fill="currentColor"/></svg>
+                        <span>{{T "library.play"}}</span>
+                    </a>
+                    <button class="btn ghost small favorite-toggle" type="button"
+                            data-favorite-filename="{{.Filename}}" data-favorite-title="{{.Title}}" data-favorite-remove="true"
+                            data-label-on="library.remove_favorite" data-label-off="library.favorite"
+                            aria-pressed="true"
+                            aria-label="{{T "library.toggle_aria" "action" (T "library.remove_favorite") "title" .Title}}">
+                        <svg class="ui-icon fav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m12 3.6 2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8L12 3.6Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+                        <span data-favorite-label>{{T "library.remove_favorite"}}</span>
+                    </button>
+                    <button class="btn ghost small cache-btn" type="button"
+                            data-cache-filename="{{.Filename}}" data-cache-title="{{.Title}}"
+                            aria-label="{{T "library.cache_video_aria" "title" .Title}}">
+                        <svg class="ui-icon cache-icon-download" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 4v10m0 0 4-4m-4 4-4-4M5 17.5v1.2A1.3 1.3 0 0 0 6.3 20h11.4a1.3 1.3 0 0 0 1.3-1.3v-1.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                        <svg class="ui-icon cache-icon-check" aria-hidden="true" viewBox="0 0 24 24"><path d="m5 12.5 4.2 4.2L19 6.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                        <span data-cache-label>{{T "library.cache"}}</span>
+                    </button>
                 </div>
             </article>
             {{end}}
@@ -147,10 +182,7 @@
 
     <section class="library-section cache-storage-section" id="localCacheSection" aria-labelledby="localCacheHeading">
         <div class="library-section-head">
-            <div>
-                <h2 id="localCacheHeading" tabindex="-1">{{T "library.cache_storage_title"}}</h2>
-                <p class="muted library-section-note">{{T "library.cache_storage_hint"}}</p>
-            </div>
+            <h2 id="localCacheHeading" tabindex="-1">{{T "library.cache_storage_title"}}</h2>
             <a class="btn ghost small" href="/offline">{{T "library.cache_open_offline"}}</a>
         </div>
         <div class="cache-manager-summary-row">

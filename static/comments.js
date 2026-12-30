@@ -35,6 +35,8 @@
     var pendingImages = [];
     var composerStateTimer = 0;
     var commentRefreshKeepOpen = false;
+    var imagePickerOpen = false;
+    var imagePickerTimer = 0;
 
     function el(tag, className, text) {
         var node = document.createElement(tag);
@@ -84,6 +86,10 @@
     function composerShouldExpand() {
         if (!commentForm || commentForm.hidden) return false;
         if (commentRefreshKeepOpen) return true;
+        // The native file picker takes focus out of the page while it is open;
+        // keep the composer expanded for the whole add-image flow instead of
+        // collapsing as soon as the textarea blurs.
+        if (imagePickerOpen) return true;
         if (commentForm.classList.contains('is-dragging')) return true;
         if (document.activeElement && commentForm.contains(document.activeElement)) return true;
         var input = document.getElementById('commentText');
@@ -838,6 +844,7 @@
     /* ---------------- listeners ---------------- */
     if (commentForm) {
         var imageInput = document.getElementById('commentImage');
+        var addImageControl = commentForm.querySelector('.comment-add-image');
         var pendingHost = document.getElementById('commentPending');
         var imageCountEl = document.getElementById('commentImageCount');
         var imageErrorEl = document.getElementById('commentImageError');
@@ -875,6 +882,51 @@
             scheduleCommentDockUpdate();
         }
         function clearPendingError() { showPendingError(''); }
+        // The add-image control opens the browser's native file dialog, which
+        // pulls focus out of the page (often to <body>). Hold the composing
+        // state while that dialog is open, then return focus to the draft so
+        // the composer never collapses just from clicking Add images.
+        function focusComposerAfterPicker() {
+            var active = document.activeElement;
+            if (active && commentForm.contains(active) && active !== imageInput) return;
+            if (active && active !== document.body && active !== document.documentElement
+                    && active !== imageInput && !commentForm.contains(active)) {
+                return;
+            }
+            var draft = document.getElementById('commentText');
+            if (!draft || draft.disabled || draft.readOnly) return;
+            try { draft.focus({ preventScroll: true }); } catch (err) {
+                try { draft.focus(); } catch (err2) {}
+            }
+        }
+        function holdImagePicker() {
+            imagePickerOpen = true;
+            if (imagePickerTimer) window.clearTimeout(imagePickerTimer);
+            // Safety net for browsers that never report the dialog result.
+            imagePickerTimer = window.setTimeout(function () {
+                imagePickerTimer = 0;
+                if (!imagePickerOpen) return;
+                imagePickerOpen = false;
+                syncComposerState();
+            }, 15000);
+            syncComposerState();
+        }
+        function releaseImagePicker() {
+            if (!imagePickerOpen) return;
+            imagePickerOpen = false;
+            if (imagePickerTimer) {
+                window.clearTimeout(imagePickerTimer);
+                imagePickerTimer = 0;
+            }
+            focusComposerAfterPicker();
+            syncComposerState();
+        }
+        function scheduleImagePickerRelease() {
+            if (!imagePickerOpen) return;
+            window.setTimeout(function () {
+                if (imagePickerOpen) releaseImagePicker();
+            }, 180);
+        }
         function renderPending() {
             if (imageCountEl) {
                 imageCountEl.textContent = pendingImages.length
@@ -904,7 +956,22 @@
         commentForm.addEventListener('focusout', scheduleComposerState);
         var mainCommentInput = document.getElementById('commentText');
         if (mainCommentInput) mainCommentInput.addEventListener('input', syncComposerState);
-        if (imageInput) imageInput.addEventListener('cancel', scheduleComposerState);
+        if (addImageControl) {
+            addImageControl.addEventListener('pointerdown', holdImagePicker);
+            addImageControl.addEventListener('click', holdImagePicker);
+            addImageControl.addEventListener('keydown', function (event) {
+                if (event.key === 'Enter' || event.key === ' ') holdImagePicker();
+            });
+        }
+        if (imageInput) {
+            imageInput.addEventListener('click', holdImagePicker);
+            imageInput.addEventListener('cancel', releaseImagePicker);
+        }
+        // Returning from the native dialog focuses the window again; release
+        // shortly after so a following change event (file chosen) is handled
+        // first. If the user cancelled, focus returns to the draft and the
+        // composer stays expanded instead of dropping to the compact state.
+        window.addEventListener('focus', scheduleImagePickerRelease);
         function clearPendingImages() {
             pendingImages.forEach(function (item) {
                 if (!item.url) return;
@@ -957,6 +1024,10 @@
             imageInput.addEventListener('change', function () {
                 addFiles(imageInput.files);
                 imageInput.value = '';
+                // addFiles has already rendered pending images (which also keep
+                // the composer expanded); release the picker hold and hand focus
+                // back to the draft.
+                releaseImagePicker();
             });
         }
         if (pendingHost) {

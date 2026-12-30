@@ -805,6 +805,7 @@
 {{define "scripts"}}
 {{$processing := ne .targets.Status "ready"}}
 {{if not $processing}}
+<script src="{{asset "video-stage.js"}}"></script>
 <script src="{{asset "danmaku-fx.js"}}"></script>
 <script>
     const FILENAME = {{js .filename}};
@@ -897,7 +898,9 @@
     })();
 
     /* ---------------- danmaku ---------------- */
-    const video = document.getElementById('video');
+    /* The facade forwards to whichever <video> is currently on stage, so a
+       buffered quality can replace the element without re-binding anything. */
+    const video = window.VideoStage ? window.VideoStage.video : document.getElementById('video');
     const layer = document.getElementById('danmakuLayer');
     const dmToggle = document.getElementById('danmakuToggle');
     const dmInput = document.getElementById('danmakuInput');

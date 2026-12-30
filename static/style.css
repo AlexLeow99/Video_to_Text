@@ -1433,6 +1433,32 @@ body.profile-modal-open { overflow: hidden; }
 .vctl-menu-item:hover, .vctl-menu-item:focus-visible { background: rgba(255, 255, 255, 0.13); outline: none; }
 .vctl-menu-item.is-selected { color: var(--accent-ink); background: color-mix(in srgb, var(--accent) 15%, transparent); }
 .vctl-menu-item.is-selected::after { content: "✓"; flex: 0 0 auto; font-size: 10px; }
+/* Quality changes preload in the background; the target carries a spinner
+   while the current stream keeps playing, and can be cancelled/replaced. */
+.vctl-quality-btn.is-switching { color: var(--accent-ink); }
+.vctl-quality-btn.is-switching > span::before {
+    content: "";
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    margin-right: 5px;
+    vertical-align: -1px;
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+}
+.vctl-menu-item.is-pending::after,
+.vctl-menu-item.is-selected.is-pending::after {
+    content: "";
+    flex: 0 0 auto;
+    width: 10px;
+    height: 10px;
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+}
 .vctl-volume {
     -webkit-appearance: none;
     appearance: none;

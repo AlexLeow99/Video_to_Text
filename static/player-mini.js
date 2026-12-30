@@ -5,7 +5,7 @@
 (function initVideoMiniPlayer() {
     'use strict';
 
-    var video = document.getElementById('video');
+    var video = window.VideoStage ? window.VideoStage.video : document.getElementById('video');
     var playerWrap = document.querySelector('.player-wrap');
     var spacer = document.getElementById('playerMiniSpacer');
     var miniUi = document.getElementById('miniPlayerUi');
@@ -547,6 +547,13 @@
         }).observe(headerEl);
     }
     document.addEventListener('auth:login', scheduleUpdate);
+    document.addEventListener('video:stagechange', function () {
+        // Seamless quality handover: the new <video> is already playing (or
+        // paused) at the same timestamp; refresh the mini chrome and sizing.
+        syncPlayUi();
+        if (active) handleResize();
+        else scheduleUpdate();
+    });
     window.addEventListener('comments:dock', function (event) {
         var detail = event.detail || {};
         commentDock.active = !!detail.active;

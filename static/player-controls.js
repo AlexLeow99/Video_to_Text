@@ -360,7 +360,9 @@
     }
 
     /* ---------------- custom video controls ---------------- */
-    var video = $('video');
+    // Stable facade: the real <video> element can be swapped for a pre-buffered
+    // one during a seamless quality change (see video-stage.js).
+    var video = window.VideoStage ? window.VideoStage.video : $('video');
     var playerWrap = document.querySelector('.player-wrap');
     var videoControls = $('videoControls');
     if (!video || !playerWrap || !videoControls) return;
@@ -486,7 +488,10 @@
     }
     if (playBtn) playBtn.addEventListener('click', togglePlay);
     if (video) {
-        video.addEventListener('click', function (event) { if (event.target === video) togglePlay(); });
+        video.addEventListener('click', function (event) {
+            var activeVideo = window.VideoStage && window.VideoStage.current ? window.VideoStage.current() : video;
+            if (event.target === activeVideo) togglePlay();
+        });
         video.addEventListener('play', function () { syncPlayState(); showControls(true); });
         video.addEventListener('pause', function () { syncPlayState(); showControls(false); });
         video.addEventListener('ended', function () { syncPlayState(); showControls(false); });
@@ -657,18 +662,50 @@
     function qualityItemLabel(item) {
         return item ? (item.dataset.qualityLabel || item.textContent.trim()) : '';
     }
+    var qualitySwitch = null;
+    var qualityRaf = 0;
+    var legacyQualitySeq = 0;
+    var QUALITY_OLD_CUSHION = 1.25;
+    // The hidden seek takes a few frames while the old stream keeps playing.
+    // Compensate with a measured estimate so both playheads land together.
+    var QUALITY_LEAD = 0.06;
+    var QUALITY_SEEK_ESTIMATE = 0.12;
+    var QUALITY_DRIFT_BACK = -0.18;
+    var QUALITY_DRIFT_FORWARD = 0.30;
+    var QUALITY_SLOW_NOTICE_MS = 5000;
+    var QUALITY_MIN_AHEAD = 1.5;
+    var QUALITY_MAX_AHEAD = 6.0;
+
+    function qualityText(key, params) {
+        if (typeof window.TF === 'function') return window.TF(key, params);
+        return T(key);
+    }
     function syncQualityUI(item) {
         if (!item) return;
+        var pending = qualitySwitch;
         qualityItems.forEach(function (button) {
             var selected = button === item;
             button.classList.toggle('is-selected', selected);
             button.setAttribute('aria-selected', selected ? 'true' : 'false');
+            var isPending = !!(pending && pending.item === button);
+            button.classList.toggle('is-pending', isPending);
+            if (isPending) button.setAttribute('aria-busy', 'true');
+            else button.removeAttribute('aria-busy');
         });
         var label = qualityItemLabel(item);
         if (qualityLabel) qualityLabel.textContent = label;
         if (qualityBtn) {
-            qualityBtn.setAttribute('aria-label', T('player.video_quality') + ': ' + label);
-            qualityBtn.dataset.tooltip = T('player.video_quality') + ': ' + label;
+            if (pending) {
+                var switching = qualityText('player.quality_switching', {
+                    quality: label,
+                    current: qualityItemLabel(currentQualityItem)
+                });
+                qualityBtn.setAttribute('aria-label', switching);
+                qualityBtn.dataset.tooltip = switching;
+            } else {
+                qualityBtn.setAttribute('aria-label', T('player.video_quality') + ': ' + label);
+                qualityBtn.dataset.tooltip = T('player.video_quality') + ': ' + label;
+            }
         }
     }
     function updateCacheTarget(item) {
@@ -688,137 +725,429 @@
             }
         }));
     }
-    syncQualityUI(currentQualityItem);
-    var qualitySwitching = false;
-    var qualitySwitchSeq = 0;
-    var qualitySwitchTimer = 0;
-    var qualityRevertMeta = null;
-    var qualityRevertError = null;
-    function clearQualityListeners() {
-        video.removeEventListener('loadedmetadata', onQualityLoaded);
-        video.removeEventListener('error', onQualityError);
-        if (qualityRevertMeta) {
-            video.removeEventListener('loadedmetadata', qualityRevertMeta);
-            qualityRevertMeta = null;
-        }
-        if (qualityRevertError) {
-            video.removeEventListener('error', qualityRevertError);
-            qualityRevertError = null;
-        }
-        if (qualitySwitchTimer) {
-            window.clearTimeout(qualitySwitchTimer);
-            qualitySwitchTimer = 0;
-        }
-    }
-    function finishQualitySwitch() {
-        clearQualityListeners();
-        qualitySwitching = false;
+    function setQualityBusy(on) {
         if (qualityBtn) {
-            qualityBtn.disabled = false;
-            qualityBtn.removeAttribute('aria-busy');
+            qualityBtn.classList.toggle('is-switching', !!on);
+            if (on) qualityBtn.setAttribute('aria-busy', 'true');
+            else qualityBtn.removeAttribute('aria-busy');
         }
-        playerWrap.classList.remove('is-switching-quality');
+        playerWrap.classList.toggle('is-switching-quality', !!on);
     }
-    function onQualityLoaded() {
-        clearQualityListeners();
-        if (!qualityContext) return;
-        var ctx = qualityContext;
-        var duration = Number(video.duration);
-        var targetTime = ctx.time;
-        if (isFinite(duration) && duration > 0) {
-            targetTime = Math.min(targetTime, Math.max(0, duration - 0.05));
-        }
-        try { video.currentTime = targetTime; } catch (err) {}
-        video.playbackRate = ctx.rate;
-        video.volume = ctx.volume;
-        video.muted = ctx.muted;
-        applySubtitleModes();
-        syncSpeed();
-        syncVolume();
-        currentQualityItem = ctx.item;
-        syncQualityUI(currentQualityItem);
-        updateCacheTarget(currentQualityItem);
-        if (ctx.wasPlaying) {
-            var promise = video.play();
-            if (promise && promise.catch) promise.catch(function () {});
-        }
-        qualityContext = null;
-        finishQualitySwitch();
-    }
-    function onQualityError() {
-        if (!qualityContext) return;
-        var ctx = qualityContext;
-        qualityContext = null;
-        clearQualityListeners();
-        currentQualityItem = ctx.previousItem;
-        if (currentQualityItem) syncQualityUI(currentQualityItem);
-        showPlayerToast(T('player.quality_failed'), true);
-        if (!ctx.previousItem || !ctx.previousItem.dataset.src) {
-            finishQualitySwitch();
-            return;
-        }
-        var seq = qualitySwitchSeq;
-        var prevSrc = ctx.previousItem.dataset.src;
-        qualityRevertMeta = function () {
-            if (seq !== qualitySwitchSeq) return;
-            var duration = Number(video.duration);
-            var targetTime = ctx.time;
-            if (isFinite(duration) && duration > 0) {
-                targetTime = Math.min(targetTime, Math.max(0, duration - 0.05));
+    syncQualityUI(currentQualityItem);
+
+    /* ---------------- seamless quality switching ----------------
+       The current stream keeps playing while the requested rendition is
+       fetched, decoded and buffered in a detached <video>. The handover only
+       happens once the new stream is playing (or fully ready when paused) at
+       the same position and has enough buffer ahead; then the facade swaps the
+       playback element atomically. A slow/network error never pauses the
+       current stream: it keeps playing and the switch can be retried/cancelled
+       from the quality menu at any time. */
+    function bufferedAheadFor(el, time) {
+        if (!el) return 0;
+        try {
+            var buffered = el.buffered;
+            for (var i = 0; i < buffered.length; i++) {
+                if (time >= buffered.start(i) - 0.06 && time <= buffered.end(i) + 0.06) {
+                    return Math.max(0, buffered.end(i) - time);
+                }
             }
-            try { video.currentTime = targetTime; } catch (err) {}
-            video.playbackRate = ctx.rate;
-            video.volume = ctx.volume;
-            video.muted = ctx.muted;
-            applySubtitleModes();
-            syncSpeed();
-            syncVolume();
-            if (ctx.wasPlaying) {
-                var promise = video.play();
+        } catch (err) {}
+        return 0;
+    }
+    function qualitySlowNotice(sw) {
+        if (!sw || sw.slowNotified || Date.now() - sw.startedAt < QUALITY_SLOW_NOTICE_MS) return;
+        sw.slowNotified = true;
+        showPlayerToast(qualityText('player.quality_slow', {
+            current: qualityItemLabel(currentQualityItem)
+        }), false);
+    }
+    function qualityStage() {
+        return window.VideoStage && window.VideoStage.supported ? window.VideoStage : null;
+    }
+    function addQualityOldListeners(sw) {
+        var handlers = {
+            seeking: function () {
+                sw.oldSeeking = true;
+            },
+            seeked: function () {
+                sw.oldSeeking = false;
+                if (qualitySwitch === sw) alignPreloader(sw, !sw.old.paused && !sw.old.ended);
+            },
+            play: function () {
+                if (qualitySwitch !== sw || !sw.pre) return;
+                try { sw.pre.playbackRate = Number(sw.old.playbackRate) || 1; } catch (err) {}
+                if (sw.pre.paused) {
+                    var promise = sw.pre.play();
+                    if (promise && promise.catch) promise.catch(function () {});
+                }
+            },
+            pause: function () {
+                if (qualitySwitch === sw && sw.pre && !sw.pre.paused) {
+                    try { sw.pre.pause(); } catch (err) {}
+                }
+            },
+            ratechange: function () {
+                if (qualitySwitch === sw && sw.pre) {
+                    try { sw.pre.playbackRate = Number(sw.old.playbackRate) || 1; } catch (err) {}
+                }
+            },
+            ended: function () {
+                if (qualitySwitch === sw && sw.pre && !sw.pre.paused) {
+                    try { sw.pre.pause(); } catch (err) {}
+                }
+            }
+        };
+        sw.oldListeners = handlers;
+        Object.keys(handlers).forEach(function (type) {
+            video.addEventListener(type, handlers[type]);
+        });
+    }
+    function alignPreloader(sw, playing) {
+        if (!sw || !sw.pre || !sw.metaReady) return;
+        var old = sw.old;
+        var target = Number(old.currentTime) || 0;
+        if (playing) {
+            target += QUALITY_LEAD + (sw.seekEstimate || QUALITY_SEEK_ESTIMATE) * (Number(old.playbackRate) || 1);
+        }
+        sw.aligning = true;
+        sw.alignPlaying = !!playing;
+        sw.lastAlign = Date.now();
+        try { sw.pre.playbackRate = Number(old.playbackRate) || 1; } catch (err) {}
+        try { sw.pre.currentTime = Math.max(0, target); } catch (err) {}
+        if (playing) {
+            if (sw.pre.paused) {
+                var promise = sw.pre.play();
                 if (promise && promise.catch) promise.catch(function () {});
             }
-            finishQualitySwitch();
-        };
-        qualityRevertError = function () { finishQualitySwitch(); };
-        video.addEventListener('loadedmetadata', qualityRevertMeta);
-        video.addEventListener('error', qualityRevertError);
-        qualitySwitchTimer = window.setTimeout(function () {
-            if (seq === qualitySwitchSeq && qualitySwitching) finishQualitySwitch();
-        }, 12000);
-        video.src = prevSrc;
-        video.load();
+        } else if (!sw.pre.paused) {
+            try { sw.pre.pause(); } catch (err) {}
+        }
     }
-    var qualityContext = null;
+    function startQualityPreload(sw) {
+        if (!sw || sw.started) return;
+        sw.started = true;
+        var pre = window.VideoStage.createLoader(sw.item.dataset.src || '');
+        sw.pre = pre;
+        sw.preListeners = {
+            loadedmetadata: function () { onPreMetadata(sw); },
+            seeked: function () {
+                if (qualitySwitch !== sw) return;
+                if (sw.aligning && sw.alignPlaying && sw.lastAlign) {
+                    var elapsed = Math.max(0.01, (performance.now() - sw.lastAlign) / 1000);
+                    sw.seekEstimate = sw.seekEstimate ? sw.seekEstimate * 0.4 + elapsed * 0.6 : elapsed;
+                    sw.seekEstimate = Math.max(0.02, Math.min(0.8, sw.seekEstimate));
+                }
+                sw.aligning = false;
+            },
+            error: function () { onPreError(sw); }
+        };
+        Object.keys(sw.preListeners).forEach(function (type) {
+            pre.addEventListener(type, sw.preListeners[type]);
+        });
+        pre.load();
+    }
+    function onPreMetadata(sw) {
+        if (qualitySwitch !== sw || !sw.pre) return;
+        sw.metaReady = true;
+        sw.aligning = false;
+        try { sw.pre.playbackRate = Number(sw.old.playbackRate) || 1; } catch (err) {}
+        alignPreloader(sw, !sw.old.paused && !sw.old.ended);
+    }
+    function onPreError(sw) {
+        if (qualitySwitch !== sw) return;
+        cancelQualitySwitch(true);
+        showPlayerToast(T('player.quality_failed'), true);
+    }
+    function releaseQualityResources(sw, adopted) {
+        if (!sw) return;
+        if (sw.oldListeners) {
+            Object.keys(sw.oldListeners).forEach(function (type) {
+                try { video.removeEventListener(type, sw.oldListeners[type]); } catch (err) {}
+            });
+            sw.oldListeners = null;
+        }
+        if (sw.pre) {
+            if (sw.preListeners) {
+                Object.keys(sw.preListeners).forEach(function (type) {
+                    try { sw.pre.removeEventListener(type, sw.preListeners[type]); } catch (err) {}
+                });
+                sw.preListeners = null;
+            }
+            if (!adopted) {
+                try { sw.pre.pause(); } catch (err) {}
+                if (sw.pre.parentNode) sw.pre.parentNode.removeChild(sw.pre);
+                try { sw.pre.removeAttribute('src'); sw.pre.load(); } catch (err) {}
+            }
+        }
+    }
+    function stopQualitySwitch(sw, adopted) {
+        if (!sw) return;
+        if (qualityRaf) {
+            window.cancelAnimationFrame(qualityRaf);
+            qualityRaf = 0;
+        }
+        if (qualitySwitch === sw) qualitySwitch = null;
+        releaseQualityResources(sw, adopted);
+    }
+    function cancelQualitySwitch(revertUI) {
+        var sw = qualitySwitch;
+        if (!sw) return;
+        stopQualitySwitch(sw, false);
+        if (revertUI !== false) {
+            syncQualityUI(currentQualityItem);
+            setQualityBusy(false);
+        }
+    }
+    function finishQualitySwitch(sw, success) {
+        if (success) {
+            // Adopt is already complete; keep the new element's listeners.
+            stopQualitySwitch(sw, true);
+            currentQualityItem = sw.item;
+            syncQualityUI(currentQualityItem);
+            updateCacheTarget(currentQualityItem);
+            setQualityBusy(false);
+            if (sw.slowNotified) {
+                showPlayerToast(qualityText('player.quality_switched', {
+                    quality: qualityItemLabel(currentQualityItem)
+                }), false);
+            }
+            return;
+        }
+        stopQualitySwitch(sw, false);
+        currentQualityItem = sw.previousItem || currentQualityItem;
+        syncQualityUI(currentQualityItem);
+        setQualityBusy(false);
+        showPlayerToast(T('player.quality_failed'), true);
+    }
+    function adoptQuality(sw) {
+        if (!sw || qualitySwitch !== sw || !sw.pre) return;
+        var stage = qualityStage();
+        if (!stage || stage.current() !== sw.old) {
+            cancelQualitySwitch(true);
+            return;
+        }
+        if (document.pictureInPictureElement || document.hidden) return;
+        var old = sw.old;
+        var pre = sw.pre;
+        var oldPlaying = !old.paused && !old.ended;
+        var wasMuted = old.muted;
+        var volume = old.volume;
+        var rate = Number(old.playbackRate) || 1;
+        try { pre.playbackRate = rate; pre.volume = volume; } catch (err) {}
+        if (oldPlaying) {
+            if (pre.paused || pre.readyState < 3 || old.readyState < 3) return;
+            var drift = (Number(pre.currentTime) || 0) - (Number(old.currentTime) || 0);
+            if (drift < QUALITY_DRIFT_BACK || drift > QUALITY_DRIFT_FORWARD) {
+                if (Date.now() - sw.lastAlign > 250) alignPreloader(sw, true);
+                return;
+            }
+            // The new element is already playing. Stop the old audio and make
+            // the new (hidden-until-now) video audible/visible in one task.
+            try { old.pause(); } catch (err) {}
+            pre.muted = wasMuted;
+            if (stage.adopt(pre)) {
+                finishQualitySwitch(sw, true);
+                return;
+            }
+            try {
+                old.muted = wasMuted;
+                var resumed = old.play();
+                if (resumed && resumed.catch) resumed.catch(function () {});
+            } catch (err) {}
+            finishQualitySwitch(sw, false);
+            return;
+        }
+        try { pre.pause(); } catch (err) {}
+        try { pre.currentTime = Number(old.currentTime) || 0; } catch (err) {}
+        pre.muted = wasMuted;
+        if (stage.adopt(pre)) {
+            finishQualitySwitch(sw, true);
+            return;
+        }
+        finishQualitySwitch(sw, false);
+    }
+    function qualityTick() {
+        qualityRaf = 0;
+        var sw = qualitySwitch;
+        if (!sw) return;
+        var stage = qualityStage();
+        if (!stage || stage.current() !== sw.old) {
+            cancelQualitySwitch(true);
+            return;
+        }
+        qualityRaf = window.requestAnimationFrame(qualityTick);
+        qualitySlowNotice(sw);
+        var old = sw.old;
+        if (!sw.started) {
+            if (!old.paused && !old.ended) {
+                // Do not compete with current playback unless it already has
+                // a comfortable cushion; a struggling stream is never starved.
+                if (old.readyState < 2 || bufferedAheadFor(old, old.currentTime) < QUALITY_OLD_CUSHION) return;
+            } else if (old.readyState < 1 && !old.ended) {
+                return;
+            }
+            startQualityPreload(sw);
+            return;
+        }
+        var pre = sw.pre;
+        if (!pre || !sw.metaReady) return;
+        var oldPlaying = !old.paused && !old.ended;
+        var rate = Number(old.playbackRate) || 1;
+        var required = Math.max(QUALITY_MIN_AHEAD, Math.min(QUALITY_MAX_AHEAD, 1.3 * rate));
+        try {
+            if (Math.abs((Number(pre.playbackRate) || 1) - rate) > 0.001) pre.playbackRate = rate;
+        } catch (err) {}
+        if (sw.aligning && Date.now() - sw.lastAlign > 700) sw.aligning = false;
+        if (sw.oldSeeking || pre.seeking) return;
+        if (oldPlaying) {
+            if (pre.paused) {
+                // Start the hidden playhead as soon as its buffer covers the
+                // current position; otherwise keep buffering while old plays.
+                if (bufferedAheadFor(pre, old.currentTime) >= Math.min(0.8, required * 0.5)) alignPreloader(sw, true);
+                return;
+            }
+            if (sw.aligning) return;
+            var t = Number(old.currentTime) || 0;
+            var drift = (Number(pre.currentTime) || 0) - t;
+            // Measure readiness from the buffer covering the CURRENT playhead,
+            // not from the hidden element's own playhead. Under a tight data
+            // cap Chromium throttles hidden video playback, so the loader may
+            // buffer steadily but sit stuck at an earlier frame; a single
+            // final seek inside the already-buffered range is instant and then
+            // hands over cleanly.
+            var covered = bufferedAheadFor(pre, t);
+            var aligned = pre.readyState >= 3 && drift >= QUALITY_DRIFT_BACK && drift <= QUALITY_DRIFT_FORWARD;
+            if (!aligned) {
+                if (covered >= required && Date.now() - sw.lastAlign > 250) {
+                    alignPreloader(sw, true);
+                } else if (pre.readyState < 3 && drift < -0.7 && covered >= 0.8 && Date.now() - sw.lastAlign > 700) {
+                    alignPreloader(sw, true);
+                }
+                return;
+            }
+            if (covered < required) return;
+            adoptQuality(sw);
+            return;
+        }
+        // Paused, ended or preparing to play: align while paused and swap as
+        // soon as the requested stream can play at the same position.
+        if (!pre.paused) {
+            try { pre.pause(); } catch (err) {}
+            return;
+        }
+        if (sw.aligning) return;
+        var pausedAt = Number(old.currentTime) || 0;
+        if (Math.abs((Number(pre.currentTime) || 0) - pausedAt) > 0.08) {
+            if (Date.now() - sw.lastAlign > 250) alignPreloader(sw, false);
+            return;
+        }
+        if (pre.readyState < 3) return;
+        adoptQuality(sw);
+    }
     function selectQuality(item) {
-        if (!item || qualitySwitching) return;
-        if (item === currentQualityItem) return;
-        var previousItem = currentQualityItem;
+        if (!item) return;
         var targetSrc = item.dataset.src || '';
         if (!targetSrc) return;
-        qualityContext = {
+        var stage = qualityStage();
+        if (!stage || typeof stage.createLoader !== 'function' || typeof stage.adopt !== 'function') {
+            legacySelectQuality(item);
+            return;
+        }
+        if (qualitySwitch) {
+            if (item === qualitySwitch.item || item === currentQualityItem) {
+                cancelQualitySwitch(true);
+                return;
+            }
+            cancelQualitySwitch(false);
+        } else if (item === currentQualityItem) {
+            return;
+        }
+        qualitySwitch = {
             item: item,
-            previousItem: previousItem,
-            wasPlaying: !video.paused && !video.ended,
-            time: Number(video.currentTime) || 0,
-            rate: video.playbackRate || 1,
-            volume: video.volume,
-            muted: video.muted
+            previousItem: currentQualityItem,
+            old: stage.current(),
+            started: false,
+            startedAt: Date.now(),
+            lastAlign: 0,
+            aligning: false,
+            oldSeeking: false,
+            metaReady: false,
+            seekEstimate: QUALITY_SEEK_ESTIMATE,
+            slowNotified: false,
+            pre: null,
+            preListeners: null,
+            oldListeners: null
         };
-        qualitySwitching = true;
-        qualitySwitchSeq++;
-        var seq = qualitySwitchSeq;
-        clearQualityListeners();
-        qualityBtn.disabled = true;
-        qualityBtn.setAttribute('aria-busy', 'true');
+        setQualityBusy(true);
+        syncQualityUI(item);
+        showControls(true);
+        addQualityOldListeners(qualitySwitch);
+        if (qualityRaf) window.cancelAnimationFrame(qualityRaf);
+        qualityRaf = window.requestAnimationFrame(qualityTick);
+    }
+    /* Fallback for browsers without Proxy: the older pause/reload swap. */
+    function legacySelectQuality(item) {
+        if (!item || item === currentQualityItem) return;
+        var targetSrc = item.dataset.src || '';
+        if (!targetSrc) return;
+        var seq = ++legacyQualitySeq;
+        var previousItem = currentQualityItem;
+        var wasPlaying = !video.paused && !video.ended;
+        var time = Number(video.currentTime) || 0;
+        var rate = video.playbackRate || 1;
+        var volume = video.volume;
+        var muted = video.muted;
+        if (qualityBtn) {
+            qualityBtn.disabled = true;
+            qualityBtn.setAttribute('aria-busy', 'true');
+        }
         playerWrap.classList.add('is-switching-quality');
         syncQualityUI(item);
         showControls(true);
+        var cleanup = function () {
+            video.removeEventListener('loadedmetadata', loaded);
+            video.removeEventListener('error', failed);
+            if (qualityBtn) {
+                qualityBtn.disabled = false;
+                qualityBtn.removeAttribute('aria-busy');
+            }
+            playerWrap.classList.remove('is-switching-quality');
+        };
+        var loaded = function () {
+            if (seq !== legacyQualitySeq) return;
+            cleanup();
+            var duration = Number(video.duration);
+            var targetTime = isFinite(duration) && duration > 0 ? Math.min(time, Math.max(0, duration - 0.05)) : time;
+            try { video.currentTime = targetTime; } catch (err) {}
+            video.playbackRate = rate;
+            video.volume = volume;
+            video.muted = muted;
+            applySubtitleModes();
+            syncSpeed();
+            syncVolume();
+            currentQualityItem = item;
+            syncQualityUI(currentQualityItem);
+            updateCacheTarget(currentQualityItem);
+            if (wasPlaying) {
+                var promise = video.play();
+                if (promise && promise.catch) promise.catch(function () {});
+            }
+        };
+        var failed = function () {
+            if (seq !== legacyQualitySeq) return;
+            cleanup();
+            currentQualityItem = previousItem;
+            syncQualityUI(currentQualityItem);
+            showPlayerToast(T('player.quality_failed'), true);
+            if (previousItem && previousItem.dataset.src) {
+                video.src = previousItem.dataset.src;
+                video.load();
+            }
+        };
         video.pause();
-        video.addEventListener('loadedmetadata', onQualityLoaded);
-        video.addEventListener('error', onQualityError);
-        qualitySwitchTimer = window.setTimeout(function () {
-            if (seq === qualitySwitchSeq && qualitySwitching) onQualityError();
-        }, 12000);
+        video.addEventListener('loadedmetadata', loaded);
+        video.addEventListener('error', failed);
         video.src = targetSrc;
         video.load();
     }
@@ -827,6 +1156,15 @@
             closeVctlMenu(qualityMenuInstance, true);
             selectQuality(item);
         });
+    });
+    document.addEventListener('video:stagechange', function () {
+        syncPlayState();
+        syncProgress();
+        applySubtitleModes();
+        if (typeof syncPip === 'function') syncPip();
+        try { syncSpeed(); } catch (err) {}
+        try { syncVolume(); } catch (err) {}
+        showControls(true);
     });
 
     /* volume */
@@ -893,6 +1231,7 @@
     syncFullscreen();
 
     /* picture in picture (only when supported) */
+    var syncPip = null;
     if (pipBtn) {
         if (document.pictureInPictureEnabled && video.requestPictureInPicture) {
             pipBtn.hidden = false;
@@ -900,8 +1239,9 @@
                 var action = document.pictureInPictureElement ? document.exitPictureInPicture() : video.requestPictureInPicture();
                 if (action && action.catch) action.catch(function () {});
             });
-            var syncPip = function () {
-                var active = document.pictureInPictureElement === video;
+            syncPip = function () {
+                var activeVideo = window.VideoStage && window.VideoStage.current ? window.VideoStage.current() : video;
+                var active = document.pictureInPictureElement === activeVideo;
                 var label = active ? T('player.video_exit_pip') : T('player.video_pip');
                 pipBtn.setAttribute('aria-label', label);
                 pipBtn.dataset.tooltip = label;

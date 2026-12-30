@@ -1555,11 +1555,13 @@
 
     function positionSettingsPanel() {
         if (!settingsPanel || !settingsBtn) return;
-        // X is clamped to the viewport. Call this once before unhiding (so a
-        // too-wide panel cannot briefly widen the mobile layout viewport) and
-        // again after unhiding to choose above/below placement.
+        // The panel is always anchored directly above the settings icon by CSS.
+        // JS only clamps X so a too-wide panel cannot briefly widen the mobile
+        // layout viewport. There is no above/below switch, no Y-axis math, no
+        // max-height and no internal scrolling: the sticky header keeps its
+        // higher stacking priority (100 vs 90), so whenever scrolling brings
+        // the panel under the header, the header always paints on top.
         const margin = 12;
-        const gap = 10;
         const r = settingsBtn.getBoundingClientRect();
         const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
         const width = Math.min(360, viewportWidth - margin * 2);
@@ -1568,41 +1570,11 @@
         const baseLeft = wrap ? wrap.getBoundingClientRect().left : r.left;
         settingsPanel.style.width = width + 'px';
         settingsPanel.style.left = Math.round(left - baseLeft) + 'px';
-        if (settingsPanel.hidden) return;
-
-        // Prefer directly above the icon (the CSS default), but never let the
-        // popup run past the sticky header. If above cannot fit at full height,
-        // flip to directly below the icon when that side has room; only when
-        // neither side can fit the full panel do we cap its height and scroll
-        // inside it. scrollHeight gives the natural content height even when a
-        // previous max-height is still applied, so scroll updates never reset
-        // the popup's own scroll position.
-        const natural = Math.ceil(settingsPanel.scrollHeight) + 2;
-        const header = document.querySelector('.site-header');
-        const headerBottom = header ? header.getBoundingClientRect().bottom : 0;
-        const topLimit = Math.max(8, headerBottom + 8);
-        const viewportHeight = document.documentElement.clientHeight || window.innerHeight;
-        const aboveSpace = Math.floor(r.top - gap - topLimit);
-        const belowSpace = Math.floor(viewportHeight - r.bottom - gap - 8);
-        let below = false;
-        if (natural <= aboveSpace) {
-            below = false;
-        } else if (natural <= belowSpace) {
-            below = true;
-        } else {
-            below = belowSpace > aboveSpace;
-        }
-        const space = below ? belowSpace : aboveSpace;
-        if (space < 60) {
-            closeSettingsPanel(false);
-            return;
-        }
-        settingsPanel.classList.toggle('is-below', below);
-        settingsPanel.dataset.side = below ? 'below' : 'above';
-        const maxHeight = natural > space ? Math.max(60, space) + 'px' : '';
-        const overflowY = natural > space ? 'auto' : '';
-        if (settingsPanel.style.maxHeight !== maxHeight) settingsPanel.style.maxHeight = maxHeight;
-        if (settingsPanel.style.overflowY !== overflowY) settingsPanel.style.overflowY = overflowY;
+        // Defensive cleanup for any older inline Y/height constraints.
+        settingsPanel.classList.remove('is-below');
+        settingsPanel.dataset.side = 'above';
+        if (settingsPanel.style.maxHeight) settingsPanel.style.maxHeight = '';
+        if (settingsPanel.style.overflowY) settingsPanel.style.overflowY = '';
     }
     function openSettingsPanel() {
         if (!settingsPanel) return;

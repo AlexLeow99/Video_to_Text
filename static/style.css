@@ -1398,7 +1398,7 @@ body.profile-modal-open { overflow: hidden; }
 .vctl-menu-wrap { position: relative; flex: 0 0 auto; }
 .vctl-menu {
     position: fixed;
-    z-index: 130;
+    z-index: 90; /* below the sticky header (100); the controls' own stack is 6 */
     min-width: 132px;
     max-width: min(240px, calc(100vw - 24px));
     max-height: 260px;
@@ -1676,12 +1676,14 @@ body.profile-modal-open { overflow: hidden; }
 .danmaku-bar > input[type="text"] { flex: 1 1 170px; min-width: 140px; }
 .dm-settings-wrap { position: relative; flex: 0 0 auto; }
 .dm-settings-popover {
-    /* Always anchored directly above the settings icon: no JS Y-axis math,
-       no max-height and no internal scrolling. */
+    /* Always anchored directly above the settings icon: no JS Y-axis math, no
+       flip below, no max-height and no internal scrolling. z-index stays below
+       the sticky header (100), so the header always paints on top when
+       scrolling brings the panel underneath it. */
     position: absolute;
     left: 0;
     bottom: calc(100% + 10px);
-    z-index: 120;
+    z-index: 90;
     width: min(360px, calc(100vw - 24px));
     padding: 10px 12px;
     border: 1px solid var(--border);
@@ -1690,7 +1692,6 @@ body.profile-modal-open { overflow: hidden; }
     box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
     color: var(--text);
 }
-.dm-settings-popover.is-below { top: calc(100% + 10px); bottom: auto; }
 .dm-settings-popover[hidden] { display: none !important; }
 .dm-settings-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
 .dm-settings-head strong { font-size: 14px; }
@@ -2036,7 +2037,7 @@ body.profile-modal-open { overflow: hidden; }
 /* custom color picker */
 .dm-color-popover {
     position: fixed;
-    z-index: 96;
+    z-index: 90; /* below the sticky header (100), above the player and page content */
     width: min(268px, calc(100vw - 24px));
     padding: 10px;
     border: 1px solid var(--border);
@@ -2047,6 +2048,13 @@ body.profile-modal-open { overflow: hidden; }
     user-select: none;
 }
 .dm-color-popover[hidden] { display: none !important; }
+
+/* Danmaku / player hover hints follow the same layering rule as their panels. */
+.danmaku-bar [data-tooltip]::after,
+.video-controls [data-tooltip]::after {
+    z-index: 90;
+}
+
 .dm-color-head { display: flex; align-items: center; justify-content: space-between; margin: 0 2px 7px; }
 .dm-color-head strong { color: var(--muted); font-size: 11.5px; font-weight: 700; }
 .dm-color-area {
@@ -4020,7 +4028,6 @@ body.cover-crop-open { overflow: hidden; }
 .dropdown { animation: m-pop-down 170ms var(--ease-pop); transform-origin: top right; }
 .account-popover { animation-duration: var(--motion-base); }
 .dm-settings-popover:not([hidden]) { animation: m-pop-in var(--motion-base) var(--ease-pop); transform-origin: bottom left; }
-.dm-settings-popover.is-below:not([hidden]) { transform-origin: top left; }
 .dm-color-popover:not([hidden]) { animation: m-pop-in var(--motion-base) var(--ease-pop); transform-origin: bottom center; }
 .dm-select-menu:not([hidden]) { animation: m-pop-in var(--motion-quick) var(--ease-pop); transform-origin: bottom right; }
 .vctl-menu:not([hidden]) { animation: m-pop-in var(--motion-quick) var(--ease-pop); transform-origin: bottom center; }

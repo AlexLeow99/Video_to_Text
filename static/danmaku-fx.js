@@ -26,13 +26,13 @@
     var BAS_DEFAULTS = {
         content: '请输入内容', x: 0, y: 0, z: 0, rotateX: 0, rotateY: 0, rotateZ: 0,
         scale: 1, opacity: 1, color: '#ffffff', fontSize: 25 / 1280,
-        fontFamily: 'sans-serif', bold: true, textShadow: true, strokeWidth: 0,
+        fontFamily: 'monospace', bold: true, textShadow: true, strokeWidth: 0,
         strokeColor: '#ffffff', zIndex: 0, anchorX: 0, anchorY: 0
     };
     var DEFAULT_STATE = {
         content: '请输入内容', x: 0.5, y: 0.5, z: 0, rotateX: 0, rotateY: 0, rotateZ: 0,
         scale: 1, opacity: 1, color: '#ffffff', fontSize: 25 / 1280,
-        fontFamily: 'sans-serif', bold: true, textShadow: true, strokeWidth: 0,
+        fontFamily: 'monospace', bold: true, textShadow: true, strokeWidth: 0,
         strokeColor: '#ffffff', zIndex: 0, anchorX: 0, anchorY: 0
     };
     var RESERVED_NAMES = {
@@ -42,7 +42,7 @@
     var SAFE_NAME_RE = /^[A-Za-z_][A-Za-z0-9_-]{0,39}$/;
     var SAFE_FONT_RE = /^[\p{L}\p{N} _,-]{1,60}$/u;
     var NATIVE_FONTS = {
-        '': true, 'sans-serif': true, 'Arial': true, 'Segoe UI': true, 'Microsoft YaHei': true,
+        '': true, 'monospace': true, 'sans-serif': true, 'Arial': true, 'Segoe UI': true, 'Microsoft YaHei': true,
         'SimSun': true, 'KaiTi': true, 'Consolas': true, 'Georgia': true
     };
 
@@ -149,7 +149,7 @@
             return { ok: false, errors: errors, warnings: warnings, value: null };
         }
         var value = {
-            template: 'text', content: '请输入内容', font_size: 25 / 1280 * 100, font_family: 'sans-serif',
+            template: 'text', content: '请输入内容', font_size: 25 / 1280 * 100, font_family: 'monospace',
             bold: true, text_shadow: true, stroke_width: 0, stroke_color: '#ffffff',
             // Native X/Y coordinates refer to the text's top-left corner. BAS
             // scripts keep their own explicit anchorX/anchorY semantics.
@@ -172,7 +172,7 @@
         value.font_size = field('font_size', value.font_size, 0.1, 40, 'font_size');
         if (effect.font_family !== undefined) {
             if (typeof effect.font_family !== 'string' || !NATIVE_FONTS[effect.font_family]) add('font_family', 'UNSUPPORTED_FONT', 'unsupported font_family');
-            else value.font_family = effect.font_family || 'sans-serif';
+            else value.font_family = effect.font_family || 'monospace';
         }
         if (effect.bold !== undefined) {
             if (typeof effect.bold !== 'boolean') add('bold', 'INVALID_BOOLEAN', 'bold must be boolean');
@@ -632,8 +632,13 @@
                 if (tok.value.length > LIMITS.BAS_MAX_CONTENT) badBasValue(prop, tok, 'content is too long');
                 return tok.value;
             case 'fontFamily':
-                if (tok.type !== 'string' || !SAFE_FONT_RE.test(tok.value.trim()) || /url\(|expression|;|["'\\]/i.test(tok.value)) badBasValue(prop, tok, 'fontFamily is not a safe font name');
-                return tok.value.trim() || 'sans-serif';
+                if (tok.type !== 'string') badBasValue(prop, tok, 'fontFamily is not a safe font name');
+                var family = tok.value.trim();
+                // An explicitly empty fontFamily means "use the default", which
+                // is the fixed-width monospace drawing face. Only non-empty
+                // names go through the safety check.
+                if (family && (!SAFE_FONT_RE.test(family) || /url\(|expression|;|["'\\]/i.test(tok.value))) badBasValue(prop, tok, 'fontFamily is not a safe font name');
+                return family || 'monospace';
             case 'bold':
             case 'textShadow':
                 b = basBool(tok);

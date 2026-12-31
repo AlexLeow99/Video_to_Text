@@ -141,6 +141,22 @@ func TestParseAdvancedEffectAcceptsLargeTextDrawing(t *testing.T) {
 	}
 }
 
+func TestParseAdvancedEffectAcceptsMonospaceDrawingFont(t *testing.T) {
+	raw := strings.Replace(string(validAdvancedEffectJSON()), `"sans-serif"`, `"monospace"`, 1)
+	effect, _, err := parseAdvancedEffect([]byte(raw))
+	if err != nil {
+		t.Fatalf("monospace drawing font rejected: %v", err)
+	}
+	if effect.FontFamily != "monospace" {
+		t.Fatalf("font_family = %q, want monospace", effect.FontFamily)
+	}
+	// Explicit proportional fonts stay accepted for non-drawing advanced text.
+	proportional := strings.Replace(string(validAdvancedEffectJSON()), `"sans-serif"`, `"Segoe UI"`, 1)
+	if effect, _, err = parseAdvancedEffect([]byte(proportional)); err != nil || effect.FontFamily != "Segoe UI" {
+		t.Fatalf("explicit Segoe UI font rejected or altered: %v (%q)", err, effect.FontFamily)
+	}
+}
+
 func TestParseAdvancedEffectRejectsUnsafeOrInvalidInput(t *testing.T) {
 	cases := []struct {
 		name string

@@ -483,6 +483,7 @@
         if (initialized) return;
         initialized = true;
         textInput.value = T('studio.default_text');
+        fontFamily.value = 'monospace';
         syncTextAreaHeight();
         duration = 4;
         durationInput.value = String(duration);
@@ -558,7 +559,7 @@
             template: 'text',
             content: previewText,
             font_size: Number(fontSize.value) || 5,
-            font_family: fontFamily.value || 'sans-serif',
+            font_family: fontFamily.value || 'monospace',
             bold: bold.checked,
             text_shadow: shadow.checked,
             stroke_width: Number(strokeWidth.value) || 0,

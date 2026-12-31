@@ -3731,7 +3731,7 @@ body.cover-crop-open { overflow: hidden; }
 .danmaku-side + h3 { margin-top: 20px; }
 
 /* ------------------------------------------------ advanced danmaku studio */
-.danmaku-pro { line-height: 1.12; white-space: pre; text-align: left; font-weight: 400; }
+.danmaku-pro { line-height: 1.12; white-space: pre; text-align: left; font-weight: 400; font-variant-ligatures: none; font-kerning: none; }
 .dm-studio { min-width: 0; }
 .dm-studio-open.active { border-color: var(--accent-ink); color: var(--accent-ink); }
 .dm-studio-card {
@@ -3883,6 +3883,8 @@ body.cover-crop-open { overflow: hidden; }
     font-weight: 700;
     line-height: 1.12;
     white-space: pre;
+    font-variant-ligatures: none;
+    font-kerning: none;
     pointer-events: auto;
     cursor: grab;
     will-change: transform;

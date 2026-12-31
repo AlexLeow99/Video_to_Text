@@ -187,7 +187,11 @@
             var ay = Number.isFinite(state.anchorY) ? state.anchorY : 0;
             if (el.textContent !== (state.content || '')) el.textContent = state.content || '';
             el.style.fontSize = (state.fontSize * W) + 'px';
-            el.style.fontFamily = state.fontFamily || 'sans-serif';
+            var requestedFont = state.fontFamily || 'monospace';
+            var fixedFont = requestedFont === 'monospace' || requestedFont === 'sans-serif' || requestedFont === 'Consolas';
+            el.style.fontFamily = fixedFont ? 'Consolas, "Cascadia Mono", "Courier New", monospace' : requestedFont;
+            el.style.fontVariantLigatures = 'none';
+            el.style.fontKerning = 'none';
             el.style.fontWeight = state.bold ? '700' : '400';
             el.style.color = state.color || '#ffffff';
             el.style.opacity = String(state.opacity == null ? 1 : state.opacity);

@@ -52,7 +52,7 @@ type advancedEffect struct {
 }
 
 var allowedEffectFonts = map[string]bool{
-	"": true, "sans-serif": true, "Arial": true, "Segoe UI": true, "Microsoft YaHei": true,
+	"": true, "monospace": true, "sans-serif": true, "Arial": true, "Segoe UI": true, "Microsoft YaHei": true,
 	"SimSun": true, "KaiTi": true, "Consolas": true, "Georgia": true,
 }
 

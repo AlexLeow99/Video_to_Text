@@ -25,7 +25,7 @@ test('native validate accepts the normalized keyframe model and fills defaults',
     const defaults = fx.validateAdvanced({ duration: 2, keyframes: [{ t: 0 }, { t: 2 }] });
     assert.equal(defaults.ok, true);
     assert.equal(defaults.value.content, '请输入内容');
-    assert.equal(defaults.value.font_family, 'sans-serif');
+    assert.equal(defaults.value.font_family, 'monospace', 'advanced text drawing defaults to fixed-width monospace');
     assert.equal(defaults.value.bold, true);
     assert.equal(defaults.value.text_shadow, true);
     assert.equal(defaults.value.keyframes[0].scale, 1);
@@ -151,6 +151,24 @@ test('300-character lines and large multi-line text drawings fit the advanced co
     assert.equal(fx.evaluateAdvanced(drawing, 0).content, art);
     assert.equal(fx.validateAdvanced({ ...nativeEffect(), content: '\n'.repeat(fx.LIMITS.ADV_MAX_CONTENT - 1) + 'x' }).ok, true, 'the 64000-rune cap is accepted');
     assert.equal(fx.validateAdvanced({ ...nativeEffect(), content: '\n'.repeat(fx.LIMITS.ADV_MAX_CONTENT) + 'x' }).ok, false, '64001 runes are rejected');
+});
+
+test('text drawing defaults to fixed-width monospace for visual and BAS', () => {
+    const empty = fx.validateAdvanced({ ...nativeEffect(), font_family: '' });
+    assert.equal(empty.ok, true);
+    assert.equal(empty.value.font_family, 'monospace', 'an empty font falls back to fixed-width monospace');
+    const mono = fx.validateAdvanced({ ...nativeEffect(), font_family: 'monospace', content: 'i i\nWWW' });
+    assert.equal(mono.ok, true);
+    assert.equal(mono.value.font_family, 'monospace');
+    assert.equal(fx.evaluateAdvanced({ ...nativeEffect(), font_family: 'monospace' }, 0).fontFamily, 'monospace');
+    // Explicitly chosen proportional fonts remain available.
+    assert.equal(fx.validateAdvanced({ ...nativeEffect(), font_family: 'Segoe UI' }).value.font_family, 'Segoe UI');
+    assert.equal(fx.validateAdvanced({ ...nativeEffect(), font_family: 'sans-serif' }).value.font_family, 'sans-serif');
+    const basDefault = fx.parseBAS('def text a { content = "iiiiWWWW" x = 10% y = 20% fontSize = 5% }').objects[0];
+    assert.equal(basDefault.evaluate(0).fontFamily, 'monospace', 'BAS text objects default to fixed-width monospace');
+    assert.equal(fx.parseBAS('def text empty { content = "x" fontFamily = "" }').objects[0].evaluate(0).fontFamily, 'monospace', 'an explicitly empty BAS fontFamily falls back to monospace');
+    assert.equal(fx.parseBAS('def text b { content = "x" fontFamily = "monospace" }').objects[0].evaluate(0).fontFamily, 'monospace');
+    assert.equal(fx.parseBAS('def text c { content = "x" fontFamily = "Segoe UI" }').objects[0].evaluate(0).fontFamily, 'Segoe UI');
 });
 
 const BASIC = `

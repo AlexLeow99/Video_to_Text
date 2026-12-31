@@ -10,7 +10,7 @@
  * into it (danmaku-fx.js / offline-danmaku.js) changes; the install step
  * refreshes the shell from the network when this script itself is updated.
  */
-var SHELL_CACHE = 'mikufans-offline-shell-v10';
+var SHELL_CACHE = 'mikufans-offline-shell-v11';
 var SHELL_URL = new URL('/offline', self.location.origin).href;
 
 self.addEventListener('install', function (event) {

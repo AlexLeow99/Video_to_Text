@@ -97,12 +97,12 @@ func (s *server) handlePlayer(w http.ResponseWriter, r *http.Request) {
 	applyFavoriteCounts(related)
 	subtitle := readSubtitle(filename)
 	hasTranscript := ai.HasTranscript(subtitle)
-	// Subtitles are the master visibility switch: when they are off the
-	// description is hidden even if a dormant AI summary flag is stored. Once
-	// subtitles are on, the AI summary flag still has to be enabled, and AI
+	// Description and tags are independent of the subtitle switch: each one is
+	// shown on the player when its own AI flag is on and it has usable content.
+	// The subtitles switch only gates subtitles, AI generation and AI Q&A. AI
 	// summaries still require a usable transcript (owner-written descriptions
 	// stay grounded-free).
-	showSummary := record.FeatureSubtitles && record.FeatureAISummary && strings.TrimSpace(record.Summarize) != "" && (hasTranscript || record.SummaryCustom)
+	showSummary := record.FeatureAISummary && strings.TrimSpace(record.Summarize) != "" && (hasTranscript || record.SummaryCustom)
 	qualities, initialQuality := videoQualityOptions(r, filename)
 	renderPage(w, r, "player", record.Title+" - "+siteName, data{
 		"filename":            filename,
@@ -185,10 +185,10 @@ type videoInfoSave struct {
 // switches are overlaid on the stored flags, so AI flags stay true as dormant
 // preferences while subtitles is off and are never normalized back on.
 //
-// Subtitles gate the subtitle text only. Description and tags are always
-// editable and saved: changing non-empty description/tags enables the matching
-// AI flag so the new content becomes visible once subtitles is on (and AI
-// generation buttons become available). Clearing content keeps the stored
+// Subtitles gate the subtitle text and AI generation only. Description and
+// tags are always editable and saved: changing non-empty description/tags
+// enables the matching AI flag so the new content is visible on the player
+// immediately, even while subtitles is off. Clearing content keeps the stored
 // flag. Flags are persisted once after the content edits are resolved.
 func saveVideoInfoForm(r *http.Request, filename string) videoInfoSave {
 	record, _ := store.UploadByFilename(filename)

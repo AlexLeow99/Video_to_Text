@@ -382,8 +382,9 @@ func TestSaveVideoInfoFormDormantAIFlags(t *testing.T) {
 		t.Fatalf("saved record = %+v, want dormant AI flags and subtitles off", saved.record)
 	}
 
-	// Player + Ask API: subtitles are the master switch, so a guest cannot see
-	// the description and AI Q&A is denied even though the AI flags are true.
+	// Player + Ask API: description and tags follow their own AI flags and stay
+	// visible while subtitles is off; subtitle controls and AI Q&A remain gated
+	// by the subtitles switch.
 	guest := env.newClient(t)
 	askCalls := make(chan askCall, 4)
 	stubAskVideo(t, func(vttText, question string) (string, error) {
@@ -394,7 +395,12 @@ func TestSaveVideoInfoFormDormantAIFlags(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("dormant player status = %d, want 200", resp.StatusCode)
 	}
-	for _, hidden := range []string{"Original description", "keep-tag", `id="tagsPanel"`, `id="askPanel"`} {
+	for _, shown := range []string{"Original description", "keep-tag", `id="tagsPanel"`} {
+		if !strings.Contains(body, shown) {
+			t.Fatalf("player did not show %q while subtitles were off", shown)
+		}
+	}
+	for _, hidden := range []string{`id="askPanel"`, `id="videoSubtitleBtn"`, `id="videoSubtitleMenu"`} {
 		if strings.Contains(body, hidden) {
 			t.Fatalf("player showed %q while subtitles were off", hidden)
 		}
@@ -555,8 +561,8 @@ func TestSaveVideoInfoFormAutoEnablesContentFlags(t *testing.T) {
 	}
 
 	// Content edits save even when both AI flags are off AND subtitles is off;
-	// the changed content auto-enables the matching flags but stays dormant
-	// (subtitles remains off, so the player hides it).
+	// the changed content auto-enables the matching flags, so description and
+	// tags appear on the player immediately while subtitles itself stays off.
 	seedFeatureUpload(t, "dormant-edit", "Dormant", "owner", videoFeatures{})
 	writeSubtitle("dormant-edit", featureVTT)
 	form = editForm(false, url.Values{
@@ -579,9 +585,14 @@ func TestSaveVideoInfoFormAutoEnablesContentFlags(t *testing.T) {
 	}
 	guest := env.newClient(t)
 	_, body := env.request(t, guest, http.MethodGet, "/player/dormant-edit", "", nil)
-	for _, hidden := range []string{"Owner notes", "owner-tag", `id="tagsPanel"`} {
+	for _, shown := range []string{"Owner notes", "owner-tag", `id="tagsPanel"`} {
+		if !strings.Contains(body, shown) {
+			t.Fatalf("player did not show %q saved while subtitles are off", shown)
+		}
+	}
+	for _, hidden := range []string{`id="videoSubtitleBtn"`, `id="askPanel"`} {
 		if strings.Contains(body, hidden) {
-			t.Fatalf("player showed %q saved while subtitles are off", hidden)
+			t.Fatalf("player showed %q while subtitles are off", hidden)
 		}
 	}
 

@@ -1,29 +1,41 @@
-/* Mobile watch page sections (<=760px): Overview (description + up next),
-   Comments and Advanced danmaku.
+/* Mobile watch page (<=760px): Bilibili-style sections + player-first layout.
 
-   Below the breakpoint this controller turns the long single column into three
-   accessible tabs, moves the danmaku composer/list/studio into the Danmaku
-   section, pins the video while the Danmaku section owns the viewport (so the
-   editing stage stays visible), and restores the original desktop DOM when the
-   viewport grows again. Desktop markup and behaviour are left untouched.
+   Video is full-bleed at the top, followed by a compact nav row:
+     简介  |  评论  |  高级        [点我发弹幕]  [danmaku on/off]
+   - 简介 owns the uploader/title/actions/description/AI Q&A/up-next.
+   - 评论 pins the real player at the top (continues playing); when the video is
+     paused/ended the video collapses to a compact "继续播放" bar.
+   - 高级 owns the danmaku list + advanced studio (the real player is pinned).
+   - Tapping "点我发弹幕" opens the normal composer as a bottom sheet from any
+     tab; the composer is the same .danmaku-bar used on desktop.
+   - A floating mini player is used only in 简介 (the other tabs pin the video
+     themselves), so it can never cover comments or the editor.
+
+   Desktop (>760px) markup and behaviour are unchanged; growing the viewport
+   restores every moved node and attribute.
 
    Stable integration surface for future apps:
      window.WatchMobileTabs.activate('overview' | 'comments' | 'danmaku', {scroll, focus})
-     window.WatchMobileTabs.reveal()
-     window.WatchMobileTabs.getActive()
-     window.WatchMobileTabs.isMobile()
-     window.WatchMobileTabs.refresh()
-     document event: watch:tabschange  { tab, previous, mobile, source }
-   Body classes: watch-mobile-tabs-ready, watch-mobile-comments, watch-mobile-dm,
-                 watch-mobile-dm-editing
+     window.WatchMobileTabs.reveal() / refresh() / getActive() / isMobile()
+     window.WatchMobileTabs.openComposer() / closeComposer() / isComposerOpen()
+     document events: watch:tabschange {tab, previous, mobile, source}
+                      watch:composerchange {open}
+   Body classes: watch-mobile-tabs-ready, watch-mobile-comments,
+                 watch-mobile-comments-paused, watch-mobile-dm,
+                 watch-mobile-dm-editing, dm-composer-open
    Body attribute: data-watch-tab="overview|comments|danmaku" (mobile only)
-   CSS variables: --watch-mobile-header-h, --watch-player-h, --watch-mobile-tabs-h
+   CSS variables: --watch-mobile-header-h, --watch-player-h,
+                  --watch-mobile-tabs-h, --watch-mobile-resume-h
 */
 (function initWatchMobileTabs() {
     'use strict';
 
     var tabsEl = document.getElementById('watchMobileTabs');
     if (!tabsEl) return;
+    var navEl = document.getElementById('watchMobileNav');
+    var dmEntry = document.getElementById('watchMobileDmEntry');
+    var dmTools = document.getElementById('watchMobileDmTools');
+    var toggleBtn = document.getElementById('danmakuToggle');
 
     var overviewPanel = document.getElementById('watchMobileOverviewPanel');
     var commentsSection = document.getElementById('commentsSection');
@@ -41,18 +53,39 @@
     var spacer = document.getElementById('playerMiniSpacer');
     var summaryPanel = document.getElementById('summaryPanel');
     var askPanel = document.getElementById('askPanel');
+    var titleEl = document.querySelector('.watch-main > .watch-title');
+    var engagement = document.querySelector('.watch-main > .watch-engagement');
+    var reactionGroup = document.querySelector('.watch-main .reaction-group');
+    var ratingPill = document.querySelector('.watch-main .rating-pill');
+    var viewStats = document.querySelector('.watch-main .watch-view-stats');
+    var resumeBar = document.getElementById('watchMobileResumeBar');
+    var resumeLabel = document.getElementById('watchMobileResumeLabel');
+    var resumeTime = document.getElementById('watchMobileResumeTime');
+    var composerSheet = document.getElementById('dmComposerSheet');
+    var composerBackdrop = document.getElementById('dmComposerBackdrop');
+    var composerBody = document.getElementById('dmComposerBody');
+    var composerClose = document.getElementById('dmComposerClose');
+    var dmInput = document.getElementById('danmakuInput');
+    var dmSettingsPanel = document.getElementById('danmakuSettings');
+    var dmColorPicker = document.getElementById('dmColorPicker');
+    var video = window.VideoStage && window.VideoStage.video
+        ? window.VideoStage.video
+        : document.getElementById('video');
     var tabButtons = Array.prototype.slice.call(tabsEl.querySelectorAll('[data-watch-tab]'));
     var body = document.body;
     var root = document.documentElement;
     var mq = window.matchMedia ? window.matchMedia('(max-width: 760px)') : null;
     var BREAKPOINT = 760;
     var TAB_NAMES = ['overview', 'comments', 'danmaku'];
+    var RESUME_FALLBACK_HEIGHT = 44;
     var active = 'overview';
     var mobileApplied = false;
+    var composerOpen = false;
     var revealFrame = 0;
     var stuckFrame = 0;
     var metricFrame = 0;
     var metricsObserved = false;
+    var lastPlayerHeight = 0;
 
     /* Capture the desktop layout before anything is moved, so growing the
        viewport restores the exact original nodes and positions. */
@@ -64,6 +97,9 @@
         bar: snapshot(bar),
         side: snapshot(side),
         related: snapshot(related),
+        toggle: snapshot(toggleBtn),
+        uploader: snapshot(uploaderRow),
+        rating: snapshot(ratingPill),
         asideHidden: aside ? aside.hidden : false,
         overviewHidden: overviewPanel ? overviewPanel.hidden : false,
         commentsHidden: commentsSection ? commentsSection.hidden : false,
@@ -90,18 +126,28 @@
         return header ? header.offsetHeight : 0;
     }
 
-    function measureTabsHeight() {
-        return tabsEl && !tabsEl.hidden ? tabsEl.offsetHeight : 0;
+    function measureNavHeight() {
+        return navEl && !navEl.hidden ? navEl.offsetHeight : 0;
+    }
+
+    function measureResumeHeight() {
+        if (!resumeBar) return 0;
+        return resumeBar.offsetHeight || RESUME_FALLBACK_HEIGHT;
     }
 
     /* While the mini player is active the real player element is fixed in the
-       corner, but the spacer keeps its natural slot height. The Danmaku tab
-       needs that natural height for the sticky video offset. */
+       corner, but the spacer keeps its natural slot height. When comments pause
+       the video it is display:none, so keep the last natural height for CSS
+       offsets and restore it on resume. */
     function measurePlayerHeight() {
+        var h = 0;
         if (spacer && spacer.dataset && spacer.dataset.active === 'true' && spacer.offsetHeight > 0) {
-            return spacer.offsetHeight;
+            h = spacer.offsetHeight;
+        } else if (playerWrap) {
+            h = playerWrap.offsetHeight;
         }
-        return playerWrap ? playerWrap.offsetHeight : 0;
+        if (h > 0) lastPlayerHeight = h;
+        return h || lastPlayerHeight;
     }
 
     function setMetric(name, value) {
@@ -113,7 +159,8 @@
         if (!mobileApplied) return;
         setMetric('--watch-mobile-header-h', measureHeaderHeight());
         setMetric('--watch-player-h', measurePlayerHeight());
-        setMetric('--watch-mobile-tabs-h', measureTabsHeight());
+        setMetric('--watch-mobile-tabs-h', measureNavHeight());
+        setMetric('--watch-mobile-resume-h', measureResumeHeight());
     }
 
     function scheduleMetrics() {
@@ -121,13 +168,73 @@
         metricFrame = window.requestAnimationFrame(updateMetrics);
     }
 
+    function isVideoPaused() {
+        return !video || !!video.paused || !!video.ended;
+    }
+
+    /* A finished video reopened from saved progress sits at 0:00, paused and
+       not technically `ended`. The progress controller still marks it as
+       `data-progress-state="finished"`; the resume bar should offer 重新播放
+       in that case, matching the player's own overlay. */
+    function isFinishedProgress() {
+        if (video && video.ended) return true;
+        return !!(playerWrap && playerWrap.dataset && playerWrap.dataset.progressState === 'finished');
+    }
+
+    function formatClock(seconds) {
+        var total = Number(seconds);
+        if (!isFinite(total) || total < 0) total = 0;
+        total = Math.floor(total);
+        var h = Math.floor(total / 3600);
+        var m = Math.floor((total % 3600) / 60);
+        var s = total % 60;
+        var pad = function (n) { return n < 10 ? '0' + n : String(n); };
+        return h > 0 ? h + ':' + pad(m) + ':' + pad(s) : m + ':' + pad(s);
+    }
+
+    function updateResumeBar() {
+        if (!resumeBar) return;
+        var ended = isFinishedProgress();
+        var label = resumeBar.getAttribute('data-label-continue') || '';
+        if (ended) label = resumeBar.getAttribute('data-label-replay') || label;
+        if (resumeLabel) resumeLabel.textContent = label;
+        var timeText = '';
+        if (video) {
+            var current = Number(video.currentTime) || 0;
+            var duration = Number(video.duration);
+            timeText = formatClock(current) + (isFinite(duration) && duration > 0 ? ' / ' + formatClock(duration) : '');
+        }
+        if (resumeTime) resumeTime.textContent = timeText;
+        resumeBar.setAttribute('aria-label', (label + (timeText ? ' ' + timeText : '')).trim());
+    }
+
+    function syncVideoState() {
+        var paused = isVideoPaused();
+        var comments = mobileApplied && active === 'comments';
+        var showBar = comments && paused;
+        body.classList.toggle('watch-mobile-comments-paused', showBar);
+        if (resumeBar) resumeBar.hidden = !showBar;
+        updateResumeBar();
+        if (mobileApplied) {
+            updateMetrics();
+            scheduleStuck();
+        }
+    }
+
     function syncStuck() {
         stuckFrame = 0;
-        if (!mobileApplied) return;
-        var stickyTop = active === 'danmaku' ? measurePlayerHeight() : measureHeaderHeight();
-        var rect = tabsEl.getBoundingClientRect();
+        if (!mobileApplied || !navEl) return;
+        var stickyTop = 0;
+        if (active === 'comments') {
+            stickyTop = body.classList.contains('watch-mobile-comments-paused')
+                ? measureResumeHeight()
+                : measurePlayerHeight();
+        } else if (active === 'danmaku') {
+            stickyTop = measurePlayerHeight();
+        }
+        var rect = navEl.getBoundingClientRect();
         var stuck = scrollY() > 0 && rect.top <= stickyTop + 0.75;
-        tabsEl.classList.toggle('is-stuck', stuck);
+        navEl.classList.toggle('is-stuck', stuck);
     }
 
     function scheduleStuck() {
@@ -147,11 +254,9 @@
             btn.tabIndex = on ? 0 : -1;
         });
         tabsEl.setAttribute('data-active-tab', active);
+        if (navEl) navEl.setAttribute('data-active-tab', active);
         body.setAttribute('data-watch-tab', active);
         body.classList.toggle('watch-mobile-dm', mobileApplied && active === 'danmaku');
-        /* The phone mini player is allowed only in Overview. In Comments it
-           would cover reply forms and comment actions; in Danmaku the real
-           player is pinned at the top instead. */
         body.classList.toggle('watch-mobile-comments', mobileApplied && active === 'comments');
     }
 
@@ -173,38 +278,44 @@
 
     function firstOverviewTarget() {
         if (uploaderRow && !uploaderRow.hidden) return uploaderRow;
+        if (titleEl) return titleEl;
         if (summaryPanel) return summaryPanel;
         if (askPanel) return askPanel;
         if (relatedSlot && !relatedSlot.hidden) return relatedSlot;
         if (overviewEmpty && !overviewEmpty.hidden) return overviewEmpty;
-        return overviewPanel || tabsEl;
+        return overviewPanel || navEl || tabsEl;
     }
 
     function revealTarget() {
         if (active === 'comments') return commentsSection;
         if (active === 'danmaku') {
             /* While editing, bring the studio (with its inner list/studio
-               switch) directly under the pinned video + tabs instead of the
-               composer above it, so the text field is visible immediately. */
+               switch) directly under the pinned video + nav instead of the
+               list above it. */
             if (studio && !studio.hidden && side) return side;
             return dmPanel;
         }
         return firstOverviewTarget();
     }
 
-    /* Scroll the active section just below the sticky chrome. The actual scroll
-       happens on the next frame: switching to Danmaku may hide the mini player
-       on the same frame, and the natural player height must be measured first. */
+    /* Scroll the active section just below the sticky chrome. Runs on the next
+       frame: switching tabs may retract the mini player or swap the pinned
+       video for the resume bar, and the natural heights must be measured first. */
     function revealNow() {
         revealFrame = 0;
         if (!mobileApplied || !isMobile()) return;
         updateMetrics();
         var target = revealTarget();
         if (!target || target.hidden) return;
-        var tabsH = measureTabsHeight();
-        var stickyH = active === 'danmaku'
-            ? measurePlayerHeight() + tabsH
-            : measureHeaderHeight() + tabsH;
+        var navH = measureNavHeight();
+        var stickyH = navH;
+        if (active === 'comments') {
+            stickyH += body.classList.contains('watch-mobile-comments-paused')
+                ? measureResumeHeight()
+                : measurePlayerHeight();
+        } else if (active === 'danmaku') {
+            stickyH += measurePlayerHeight();
+        }
         var rect = target.getBoundingClientRect();
         var top = Math.max(0, rect.top + scrollY() - stickyH - 8);
         /* When the editor opens, make sure the text field itself is visible
@@ -213,7 +324,7 @@
         if (active === 'danmaku' && studio && !studio.hidden) {
             var textField = document.getElementById('dmTextInput');
             var footer = document.querySelector('.dm-studio-footer');
-            if (textField && textField.offsetParent && footer) {
+            if (textField && textField.getClientRects().length && footer) {
                 var fieldBottom = textField.getBoundingClientRect().bottom + scrollY();
                 var visibleBottom = window.innerHeight - footer.offsetHeight - 4;
                 if (visibleBottom > 160) top = Math.max(top, fieldBottom - visibleBottom);
@@ -245,6 +356,12 @@
         } catch (err) { /* very old browsers: integration is optional */ }
     }
 
+    function dispatchComposer(open) {
+        try {
+            document.dispatchEvent(new CustomEvent('watch:composerchange', { detail: { open: !!open }, bubbles: true }));
+        } catch (err) {}
+    }
+
     function focusTab(name) {
         var btn = tabButtons.filter(function (b) { return b.getAttribute('data-watch-tab') === name; })[0];
         if (btn) {
@@ -252,14 +369,80 @@
         }
     }
 
+    /* ---------------- normal danmaku bottom composer ---------------- */
+
+    function syncComposerViewport() {
+        if (!composerOpen || !composerSheet) return;
+        var vv = window.visualViewport;
+        if (!vv) {
+            composerSheet.style.removeProperty('--dm-keyboard-inset');
+            return;
+        }
+        var inset = Math.max(0, (window.innerHeight || 0) - vv.height - vv.offsetTop);
+        composerSheet.style.setProperty('--dm-keyboard-inset', Math.round(inset) + 'px');
+    }
+
+    function composerFocusables() {
+        if (!composerSheet) return [];
+        var selector = 'button, input, select, textarea, a[href], [tabindex]';
+        return Array.prototype.slice.call(composerSheet.querySelectorAll(selector)).filter(function (el) {
+            if (el.disabled || el.hidden) return false;
+            if (el.tabIndex < 0) return false;
+            if (el.getAttribute('aria-hidden') === 'true') return false;
+            return el.getClientRects().length > 0;
+        });
+    }
+
+    function openComposer() {
+        if (!mobileApplied || !composerSheet) return false;
+        if (composerOpen) {
+            if (dmInput) {
+                try { dmInput.focus({ preventScroll: true }); } catch (err) {}
+            }
+            return true;
+        }
+        composerOpen = true;
+        composerSheet.hidden = false;
+        if (composerBackdrop) composerBackdrop.hidden = false;
+        composerSheet.style.removeProperty('--dm-keyboard-inset');
+        body.classList.add('dm-composer-open');
+        if (dmEntry) dmEntry.setAttribute('aria-expanded', 'true');
+        dispatchComposer(true);
+        window.requestAnimationFrame(function () {
+            if (!composerOpen) return;
+            syncComposerViewport();
+            var target = dmInput || composerSheet;
+            if (target) {
+                try { target.focus({ preventScroll: true }); } catch (err) {}
+            }
+        });
+        return true;
+    }
+
+    function closeComposer(restoreFocus) {
+        if (!composerOpen || !composerSheet) return;
+        composerOpen = false;
+        composerSheet.hidden = true;
+        if (composerBackdrop) composerBackdrop.hidden = true;
+        composerSheet.style.removeProperty('--dm-keyboard-inset');
+        body.classList.remove('dm-composer-open');
+        if (dmEntry) dmEntry.setAttribute('aria-expanded', 'false');
+        dispatchComposer(false);
+        if (restoreFocus && dmEntry) {
+            try { dmEntry.focus({ preventScroll: true }); } catch (err) {}
+        }
+    }
+
     function setActive(name, options) {
         options = options || {};
+        if (composerOpen) closeComposer(false);
         var previous = options.initial ? null : active;
         var changed = previous !== name;
         active = name;
 
         updateTabUi();
         applyTabState();
+        syncVideoState();
         syncEditingClass();
         updateMetrics();
 
@@ -279,6 +462,7 @@
             if (listTab) listTab.click();
         }
         syncEditingClass();
+        syncVideoState();
         updateMetrics();
 
         if (options.focus) focusTab(active);
@@ -302,9 +486,13 @@
         if (mobileApplied) return;
         mobileApplied = true;
 
-        /* Move the composer, danmaku side (list + studio) and recommendations
-           inside the three tab sections. */
-        if (bar && dmPanel) dmPanel.insertBefore(bar, dmPanel.firstChild);
+        /* Composer goes into the bottom sheet; its on/off button becomes a
+           compact icon in the nav row. The uploader moves above the title and
+           the rating pill joins the stats line, mirroring the Bilibili layout. */
+        if (bar && composerBody) composerBody.appendChild(bar);
+        if (toggleBtn && dmTools) dmTools.appendChild(toggleBtn);
+        if (uploaderRow && titleEl && titleEl.parentNode) titleEl.parentNode.insertBefore(uploaderRow, titleEl);
+        if (ratingPill && viewStats) viewStats.appendChild(ratingPill);
         if (side && dmPanel) dmPanel.appendChild(side);
         if (related && relatedSlot) relatedSlot.appendChild(related);
         if (aside) aside.hidden = true;
@@ -318,9 +506,11 @@
             commentsSection.setAttribute('aria-labelledby', 'watchTabComments');
         }
 
+        if (navEl) navEl.hidden = false;
         tabsEl.hidden = false;
         body.classList.add('watch-mobile-tabs-ready');
         applyTabState();
+        syncVideoState();
         syncEditingClass();
         updateMetrics();
         observeMetrics();
@@ -330,14 +520,18 @@
 
     function revertDesktop() {
         if (!mobileApplied) return;
+        if (composerOpen) closeComposer(false);
         mobileApplied = false;
         if (revealFrame) { window.cancelAnimationFrame(revealFrame); revealFrame = 0; }
 
-        /* Restore related first: the danmaku side's original next sibling may
-           be the recommendations block. */
+        /* Restore the moved nodes. Related before the side (its original next
+           sibling may be the recommendations), bar before the toggle. */
+        restoreNode(origin.rating);
+        restoreNode(origin.uploader);
         restoreNode(origin.related);
         restoreNode(origin.side);
         restoreNode(origin.bar);
+        restoreNode(origin.toggle);
 
         if (uploaderRow) uploaderRow.hidden = origin.uploaderHidden;
         if (overviewPanel) {
@@ -358,16 +552,25 @@
         if (overviewEmpty) overviewEmpty.hidden = true;
         if (dmPanel) dmPanel.hidden = true;
         if (aside) aside.hidden = origin.asideHidden;
+        if (resumeBar) resumeBar.hidden = true;
 
+        if (navEl) {
+            navEl.hidden = true;
+            navEl.classList.remove('is-stuck');
+            navEl.removeAttribute('data-active-tab');
+        }
         tabsEl.hidden = true;
-        tabsEl.classList.remove('is-stuck');
         tabsEl.removeAttribute('data-active-tab');
-        body.classList.remove('watch-mobile-tabs-ready', 'watch-mobile-comments', 'watch-mobile-dm', 'watch-mobile-dm-editing');
+        body.classList.remove(
+            'watch-mobile-tabs-ready', 'watch-mobile-comments', 'watch-mobile-comments-paused',
+            'watch-mobile-dm', 'watch-mobile-dm-editing', 'dm-composer-open'
+        );
         body.removeAttribute('data-watch-tab');
 
         root.style.removeProperty('--watch-mobile-header-h');
         root.style.removeProperty('--watch-player-h');
         root.style.removeProperty('--watch-mobile-tabs-h');
+        root.style.removeProperty('--watch-mobile-resume-h');
     }
 
     function activate(name, options) {
@@ -398,13 +601,16 @@
     }
 
     var api = {
-        version: 1,
+        version: 2,
         breakpoint: BREAKPOINT,
         tabs: TAB_NAMES.slice(),
         isMobile: function () { return mobileApplied && isMobile(); },
         getActive: function () { return active; },
         activate: activate,
         reveal: reveal,
+        openComposer: openComposer,
+        closeComposer: function () { closeComposer(false); },
+        isComposerOpen: function () { return composerOpen; },
         refresh: function () {
             if (mobileApplied) {
                 updateMetrics();
@@ -433,13 +639,80 @@
         activate(TAB_NAMES[next], { scroll: true, focus: true, source: 'keyboard' });
     });
 
+    if (dmEntry) {
+        dmEntry.addEventListener('click', function () { openComposer(); });
+    }
+    /* A successful send from the bottom composer returns to the page, like
+       Bilibili's composer. Desktop ignores this event. */
+    document.addEventListener('danmaku:sent', function () {
+        if (composerOpen) closeComposer(true);
+    });
+    if (composerClose) composerClose.addEventListener('click', function () { closeComposer(true); });
+    if (composerBackdrop) composerBackdrop.addEventListener('click', function () { closeComposer(true); });
+    if (composerSheet) {
+        composerSheet.addEventListener('keydown', function (event) {
+            if (event.key !== 'Tab' || !composerOpen) return;
+            var items = composerFocusables();
+            if (!items.length) return;
+            var first = items[0];
+            var last = items[items.length - 1];
+            var current = document.activeElement;
+            if (event.shiftKey) {
+                if (current === first || !composerSheet.contains(current)) {
+                    event.preventDefault();
+                    last.focus();
+                }
+            } else if (current === last) {
+                event.preventDefault();
+                first.focus();
+            }
+        });
+    }
+    document.addEventListener('keydown', function (event) {
+        if (event.key !== 'Escape' || !composerOpen || event.defaultPrevented) return;
+        /* Let an open settings/colour sheet consume the first Escape. */
+        if (dmSettingsPanel && !dmSettingsPanel.hidden) return;
+        if (dmColorPicker && !dmColorPicker.hidden) return;
+        event.preventDefault();
+        closeComposer(true);
+    });
+
+    if (resumeBar) {
+        resumeBar.addEventListener('click', function () {
+            if (!video) return;
+            try {
+                if (isFinishedProgress() || (isFinite(video.duration) && video.duration > 0 && video.currentTime >= video.duration - 0.05)) {
+                    video.currentTime = 0;
+                }
+            } catch (err) {}
+            try {
+                var played = video.play();
+                if (played && played.catch) played.catch(function () {});
+            } catch (err) {}
+        });
+    }
+
+    if (video) {
+        ['play', 'pause', 'ended', 'loadedmetadata', 'durationchange'].forEach(function (type) {
+            video.addEventListener(type, syncVideoState);
+        });
+        video.addEventListener('timeupdate', function () {
+            if (body.classList.contains('watch-mobile-comments-paused')) updateResumeBar();
+        });
+    }
+    document.addEventListener('video:stagechange', function () {
+        syncVideoState();
+        scheduleMetrics();
+        scheduleStuck();
+    });
+
     if (studio && typeof MutationObserver !== 'undefined') {
         var studioWasOpen = !studio.hidden;
         new MutationObserver(function () {
             var open = !studio.hidden;
             syncEditingClass();
             /* Closing the studio (list tab, Esc, after sending) brings the
-               composer + danmaku list back under the pinned video. */
+               danmaku list/panel back under the pinned video. */
             if (studioWasOpen && !open && mobileApplied && active === 'danmaku') reveal();
             studioWasOpen = open;
         }).observe(studio, { attributes: true, attributeFilter: ['hidden'] });
@@ -456,7 +729,13 @@
         if (header) observer.observe(header);
         if (playerWrap) observer.observe(playerWrap);
         if (spacer) observer.observe(spacer);
-        if (tabsEl) observer.observe(tabsEl);
+        if (navEl) observer.observe(navEl);
+        if (resumeBar) observer.observe(resumeBar);
+    }
+
+    if (window.visualViewport) {
+        window.visualViewport.addEventListener('resize', syncComposerViewport);
+        window.visualViewport.addEventListener('scroll', syncComposerViewport);
     }
 
     window.addEventListener('scroll', scheduleStuck, { passive: true });
@@ -464,11 +743,13 @@
         handleViewport();
         scheduleMetrics();
         scheduleStuck();
+        syncComposerViewport();
     });
     window.addEventListener('orientationchange', function () {
         scheduleMetrics();
         scheduleStuck();
         reveal();
+        syncComposerViewport();
     });
     if (mq) {
         if (mq.addEventListener) mq.addEventListener('change', handleViewport);

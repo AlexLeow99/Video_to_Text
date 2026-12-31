@@ -18,6 +18,7 @@
 
     var studio = document.getElementById('danmakuStudio');
     var headerEl = document.querySelector('.site-header');
+    var mobileNav = document.getElementById('watchMobileNav');
     var DRAG_THRESHOLD = 6;
     var EXIT_HYSTERESIS = 8;
     var active = false;
@@ -77,7 +78,7 @@
         var maxLeft = Math.max(margin, viewportWidth() - width - margin);
         var clampedLeft = Math.max(margin, Math.min(left, maxLeft));
         var maxTop = Math.max(margin, viewportHeight() - height - margin - dockBottomInset(clampedLeft, width));
-        var minTop = Math.min(headerCoverTop() + margin, maxTop);
+        var minTop = Math.min(topChromeBottom() + margin, maxTop);
         return {
             left: clampedLeft,
             top: Math.max(minTop, Math.min(top, maxTop)),
@@ -96,6 +97,23 @@
         var rect = headerEl.getBoundingClientRect();
         if (rect.height <= 0) return 0;
         return Math.max(0, Math.min(rect.bottom, viewportHeight()));
+    }
+    /* In the phone layout the watch header is static and the section nav
+       sticks to the top once the video has scrolled away. The mini player
+       must stay below that pinned row (and below the header on desktop) so
+       the tabs and danmaku entry stay tappable. */
+    function topChromeBottom() {
+        var cover = headerCoverTop();
+        if (!mobileNav || mobileNav.hidden) return cover;
+        if (!document.body.classList.contains('watch-mobile-tabs-ready')) return cover;
+        if (document.body.classList.contains('watch-mobile-comments')
+            || document.body.classList.contains('watch-mobile-dm')) return cover;
+        var rect = mobileNav.getBoundingClientRect();
+        if (rect.height <= 0) return cover;
+        if (rect.top <= cover + 2 && rect.bottom > cover) {
+            cover = Math.max(cover, Math.min(rect.bottom, viewportHeight()));
+        }
+        return cover;
     }
     function studioOpen() {
         return !!(studio && !studio.hidden);
@@ -284,8 +302,16 @@
         if (!active) return;
         dismissed = false;
         hideMini();
-        var header = document.querySelector('.site-header');
-        var offset = (header ? header.getBoundingClientRect().height : 0) + 12;
+        var offset;
+        if (document.body.classList.contains('watch-mobile-tabs-ready')) {
+            // The phone header is static and the section nav sits below the
+            // video in flow, so scrolling back to the top shows the header and
+            // the player together, exactly like a fresh page load.
+            offset = Math.max(0, playerWrap.getBoundingClientRect().top + (window.pageYOffset || document.documentElement.scrollTop || 0));
+        } else {
+            var header = document.querySelector('.site-header');
+            offset = (header ? header.getBoundingClientRect().height : 0) + 12;
+        }
         var playerTop = playerWrap.getBoundingClientRect().top + (window.pageYOffset || document.documentElement.scrollTop || 0);
         var target = Math.max(0, playerTop - offset);
         var reduce = prefersReducedMotion();
@@ -343,7 +369,7 @@
 
     function update() {
         updateFrame = 0;
-        var cover = headerCoverTop();
+        var cover = topChromeBottom();
         var spacerRect = spacer.getBoundingClientRect();
         var naturalHeight = active ? spacerRect.height : playerWrap.getBoundingClientRect().height;
         var naturalBottom = spacerRect.top + naturalHeight;

@@ -1358,6 +1358,11 @@
 
     document.addEventListener('keydown', function (event) {
         if (studio.hidden) return;
+        /* The bottom danmaku composer can be opened on top of the studio.
+           Escape must close that modal first and leave the editor (and its
+           draft) open; the composer handler consumes the key. */
+        if (window.WatchMobileTabs && typeof window.WatchMobileTabs.isComposerOpen === 'function'
+            && window.WatchMobileTabs.isComposerOpen()) return;
         if (event.key === 'Escape') {
             event.preventDefault();
             exitAdvanced(true, false);

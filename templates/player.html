@@ -450,6 +450,28 @@
             </div>
         </div>
 
+        <button class="watch-mobile-resume-bar" id="watchMobileResumeBar" type="button"
+                data-label-continue="{{T "library.cache_continue"}}" data-label-replay="{{T "library.cache_replay"}}" hidden>
+            <span class="watch-mobile-resume-icon" aria-hidden="true">
+                <svg class="ui-icon" viewBox="0 0 24 24"><use href="#i-play"></use></svg>
+            </span>
+            <span class="watch-mobile-resume-label" id="watchMobileResumeLabel">{{T "library.cache_continue"}}</span>
+            <span class="watch-mobile-resume-time" id="watchMobileResumeTime"></span>
+        </button>
+
+        <div class="watch-mobile-nav" id="watchMobileNav" hidden>
+            <div class="watch-mobile-tabs" id="watchMobileTabs" role="tablist" aria-label="{{T "player.mobile_tabs_aria"}}" hidden>
+                <button class="watch-mobile-tab active" id="watchTabOverview" type="button" role="tab" aria-selected="true" aria-controls="watchMobileOverviewPanel" data-watch-tab="overview" tabindex="0">{{T "player.mobile_tab_overview"}}</button>
+                <button class="watch-mobile-tab" id="watchTabComments" type="button" role="tab" aria-selected="false" aria-controls="commentsSection" data-watch-tab="comments" tabindex="-1">{{T "player.mobile_tab_comments"}}</button>
+                <button class="watch-mobile-tab" id="watchTabDanmaku" type="button" role="tab" aria-selected="false" aria-controls="watchMobileDmPanel" data-watch-tab="danmaku" tabindex="-1">{{T "player.mobile_tab_danmaku"}}</button>
+            </div>
+            <button class="watch-mobile-dm-entry" id="watchMobileDmEntry" type="button" aria-haspopup="dialog" aria-controls="dmComposerSheet" aria-expanded="false" aria-label="{{T "player.mobile_open_composer"}}">
+                <svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-danmaku"></use></svg>
+                <span>{{T "player.mobile_open"}}</span>
+            </button>
+            <span class="watch-mobile-dm-tools" id="watchMobileDmTools"></span>
+        </div>
+
         <div class="danmaku-bar">
             <button class="dm-icon-btn" id="danmakuToggle" type="button" aria-pressed="true" aria-label="{{T "player.danmaku_on"}}" data-tooltip="{{T "player.danmaku_on"}}">
                 <svg class="ui-icon dm-on-icon" aria-hidden="true"><use href="#i-danmaku"></use></svg>
@@ -523,6 +545,7 @@
                    placeholder="{{if .user}}{{T "player.danmaku_placeholder"}}{{else}}{{T "player.danmaku_placeholder_login"}}{{end}}"
                    {{if not .user}}readonly aria-disabled="true"{{end}}>
             <div class="dm-bar-secondary">
+            <span class="dm-mobile-opt-label">{{T "player.color"}}</span>
             <div class="danmaku-colors" id="danmakuColors" role="group" aria-label="{{T "player.color"}}">
                 {{range $i, $c := .danmakuColors}}
                 <button type="button" class="danmaku-color{{if eq $i 0}} active{{end}}"
@@ -582,6 +605,24 @@
                 </select>
                 <div class="dm-select-menu" id="dmSizeMenu" role="listbox" aria-label="{{T "player.size_tooltip" "size" (T "player.size_m")}}" hidden></div>
             </span>
+            </div>
+            <div class="dm-mobile-options">
+                <div class="dm-mobile-opt-row">
+                    <span class="dm-mobile-opt-label">{{T "player.mobile_font_size"}}</span>
+                    <div class="dm-mobile-seg" role="group" aria-label="{{T "player.mobile_font_size"}}">
+                        <button type="button" class="dm-mobile-seg-btn" data-mobile-dm-size="s" aria-pressed="false">{{T "player.size_s"}}</button>
+                        <button type="button" class="dm-mobile-seg-btn is-active" data-mobile-dm-size="m" aria-pressed="true">{{T "player.size_m"}}</button>
+                        <button type="button" class="dm-mobile-seg-btn" data-mobile-dm-size="l" aria-pressed="false">{{T "player.size_l"}}</button>
+                    </div>
+                </div>
+                <div class="dm-mobile-opt-row">
+                    <span class="dm-mobile-opt-label">{{T "player.mobile_position"}}</span>
+                    <div class="dm-mobile-seg" role="group" aria-label="{{T "player.mobile_position"}}">
+                        <button type="button" class="dm-mobile-seg-btn is-active" data-mobile-dm-mode="scroll" aria-pressed="true">{{T "player.mode_scroll"}}</button>
+                        <button type="button" class="dm-mobile-seg-btn" data-mobile-dm-mode="top" aria-pressed="false">{{T "player.mode_top"}}</button>
+                        <button type="button" class="dm-mobile-seg-btn" data-mobile-dm-mode="bottom" aria-pressed="false">{{T "player.mode_bottom"}}</button>
+                    </div>
+                </div>
             </div>
             <button class="dm-icon-btn primary" id="danmakuSend" type="button" aria-label="{{T "player.send"}}" data-tooltip="{{T "player.send"}}"
                     {{if not .user}}disabled{{end}}>
@@ -651,12 +692,6 @@
                 <span class="view-stat"><svg class="ui-icon" aria-hidden="true"><use href="#i-eye"></use></svg> <strong id="viewCount">{{.targets.Views}}</strong> {{T "player.views"}}</span>
                 {{if not .targets.Published}}<span class="chip yellow">{{T "player.unpublished_badge"}}</span>{{end}}
             </div>
-        </div>
-
-        <div class="watch-mobile-tabs" id="watchMobileTabs" role="tablist" aria-label="{{T "player.mobile_tabs_aria"}}" hidden>
-            <button class="watch-mobile-tab active" id="watchTabOverview" type="button" role="tab" aria-selected="true" aria-controls="watchMobileOverviewPanel" data-watch-tab="overview" tabindex="0">{{T "player.mobile_tab_overview"}}</button>
-            <button class="watch-mobile-tab" id="watchTabComments" type="button" role="tab" aria-selected="false" aria-controls="commentsSection" data-watch-tab="comments" tabindex="-1">{{T "player.mobile_tab_comments"}}</button>
-            <button class="watch-mobile-tab" id="watchTabDanmaku" type="button" role="tab" aria-selected="false" aria-controls="watchMobileDmPanel" data-watch-tab="danmaku" tabindex="-1">{{T "player.mobile_tab_danmaku"}}</button>
         </div>
 
         <div class="uploader-row">
@@ -781,6 +816,14 @@
             <script type="application/json" id="commentsData">{{js .comments}}</script>
         </section>
         <div class="watch-mobile-dm-panel" id="watchMobileDmPanel" role="tabpanel" aria-labelledby="watchTabDanmaku" data-watch-panel="danmaku" hidden></div>
+        <div class="dm-composer-backdrop" id="dmComposerBackdrop" hidden></div>
+        <div class="dm-composer-sheet" id="dmComposerSheet" role="dialog" aria-modal="true" aria-labelledby="dmComposerTitle" tabindex="-1" hidden>
+            <div class="dm-composer-head">
+                <strong id="dmComposerTitle">{{T "player.mobile_composer_title"}}</strong>
+                <button class="dm-composer-close" id="dmComposerClose" type="button" aria-label="{{T "player.mobile_composer_close"}}">&times;</button>
+            </div>
+            <div class="dm-composer-body" id="dmComposerBody"></div>
+        </div>
         {{end}}
     </div>
 
@@ -1733,6 +1776,7 @@
                 document.dispatchEvent(new CustomEvent('danmaku:updated'));
             }
             dmInput.value = '';
+            document.dispatchEvent(new CustomEvent('danmaku:sent', { detail: { item: item } }));
         } catch (err) { /* network error */ }
     }
     dmSend.addEventListener('click', sendDanmaku);
@@ -1745,6 +1789,7 @@
         if (window.openLoginModal) {
             window.openLoginModal({
                 message: T('player.danmaku_placeholder_login'),
+                trigger: dmInput,
                 onSuccess: function () { if (CURRENT_USER) dmInput.focus(); }
             });
         }

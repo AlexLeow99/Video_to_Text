@@ -103,6 +103,36 @@
     initDmSelect('danmakuMode', 'dmModeBtn', 'dmModeMenu');
     initDmSelect('danmakuSize', 'dmSizeBtn', 'dmSizeMenu');
 
+    /* ---------------- phone composer: segmented mode / size ----------------
+       The bottom sheet shows the font-size and position options as proper
+       segmented touch buttons. They drive the same hidden selects the desktop
+       dropdowns and the send payload use, so both surfaces always agree. */
+    function initDmMobileOptions(selectId, attr) {
+        var select = $(selectId);
+        if (!select) return;
+        var buttons = Array.prototype.slice.call(document.querySelectorAll('[' + attr + ']'));
+        if (!buttons.length) return;
+        function sync() {
+            buttons.forEach(function (btn) {
+                var on = btn.getAttribute(attr) === select.value;
+                btn.classList.toggle('is-active', on);
+                btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+            });
+        }
+        buttons.forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                var value = btn.getAttribute(attr);
+                if (!value || select.value === value) return;
+                select.value = value;
+                select.dispatchEvent(new Event('change', { bubbles: true }));
+            });
+        });
+        select.addEventListener('change', sync);
+        sync();
+    }
+    initDmMobileOptions('danmakuSize', 'data-mobile-dm-size');
+    initDmMobileOptions('danmakuMode', 'data-mobile-dm-mode');
+
     document.addEventListener('click', function (event) {
         var target = event.target;
         dmSelectMenus.forEach(function (menu) {

@@ -86,12 +86,17 @@ func parseAdvancedEffect(raw []byte) (advancedEffect, []byte, error) {
 	if effect.Template != "text" {
 		return effect, nil, fmt.Errorf("effect template must be text")
 	}
-	effect.Content = strings.TrimSpace(effect.Content)
-	if effect.Content == "" || utf8.RuneCountInString(effect.Content) > 200 {
+	// Text-drawing danmaku keep the user's own line breaks and spacing (used to
+	// place each line). Only validation looks at a trimmed copy; CRLF/CR input
+	// is normalized to LF so the stored content and the browser model agree.
+	effect.Content = strings.ReplaceAll(strings.ReplaceAll(effect.Content, "\r\n", "\n"), "\r", "\n")
+	if strings.TrimSpace(effect.Content) == "" || utf8.RuneCountInString(effect.Content) > 200 {
 		return effect, nil, fmt.Errorf("effect text must be 1-200 characters")
 	}
-	if !finiteIn(effect.FontSize, 0.5, 40) {
-		return effect, nil, fmt.Errorf("font_size must be 0.5-40 percent")
+	// The lower bound is tiny enough for a 200-character single line to fit on
+	// the stage (0.1% of the width); the upper bound is unchanged.
+	if !finiteIn(effect.FontSize, 0.1, 40) {
+		return effect, nil, fmt.Errorf("font_size must be 0.1-40 percent")
 	}
 	if !allowedEffectFonts[effect.FontFamily] {
 		return effect, nil, fmt.Errorf("unsupported font_family")

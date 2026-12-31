@@ -70,13 +70,29 @@ test('native per-keyframe ease applies to the segment ending at that keyframe', 
     near(c.evaluate(0.5).opacity, 1);
 });
 
+test('native text-drawing content keeps line breaks, leading spaces and CRLF normalization', () => {
+    const drawing = '  /\\\n /  \\\n/    \\\n';
+    for (const content of [drawing, '第一行\n  第二行', '  indented\n\n  spaced  ']) {
+        const effect = { ...nativeEffect(), content };
+        const result = fx.validateAdvanced(effect);
+        assert.equal(result.ok, true, JSON.stringify(content));
+        assert.equal(result.value.content, content, 'validateAdvanced must not trim or collapse text-drawing content');
+        assert.equal(fx.evaluateAdvanced(effect, 0).content, content);
+        assert.equal(fx.compileAdvanced(effect).evaluate(3).content, content);
+    }
+    assert.equal(fx.validateAdvanced({ ...nativeEffect(), content: 'A\r\nB\rC' }).value.content, 'A\nB\nC');
+    assert.equal(fx.validateAdvanced({ ...nativeEffect(), content: ' \n\t ' }).ok, false, 'whitespace-only text is still invalid');
+    assert.equal(fx.validateAdvanced({ ...nativeEffect(), content: '\n'.repeat(199) + 'x' }).ok, true, '200 runes including line breaks are allowed');
+    assert.equal(fx.validateAdvanced({ ...nativeEffect(), content: '\n'.repeat(200) + 'x' }).ok, false, '201 runes including line breaks are rejected');
+});
+
 test('native validator rejects malformed, unknown or out-of-range effects', () => {
     const bad = [
         null, [], 'x', {},
         { ...nativeEffect(), template: 'html' },
         { ...nativeEffect(), duration: 0.1 },
         { ...nativeEffect(), duration: 61 },
-        { ...nativeEffect(), font_size: 0.1 },
+        { ...nativeEffect(), font_size: 0.05 },
         { ...nativeEffect(), font_family: 'url(evil)' },
         { ...nativeEffect(), bold: 'yes' },
         { ...nativeEffect(), easing: 'bounce' },
@@ -95,6 +111,28 @@ test('native validator rejects malformed, unknown or out-of-range effects', () =
     assert.equal(fx.validateAdvanced(range).ok, false);
     assert.throws(() => fx.compileAdvanced(range), fx.AdvancedEffectError);
     assert.throws(() => fx.evaluateAdvanced({ template: 'text' }, 0), fx.AdvancedEffectError);
+});
+
+test('BAS text objects draw multiple lines with \\n escapes and keep spacing', () => {
+    const source = 'def text art { content = "  A A\\n B B\\n    C" x = 10% y = 20% fontSize = 4% }';
+    const art = fx.parseBAS(source).objects[0];
+    assert.equal(art.evaluate(0).content, '  A A\n B B\n    C');
+    assert.equal(art.evaluate(1).content, '  A A\n B B\n    C');
+    // BAS string literals still cannot contain a raw newline; use the \n escape.
+    assert.throws(() => fx.parseBAS('def text x { content = "A\nB" }'), fx.BASError);
+});
+
+test('tiny font sizes accept a 200-character single line and clamp at 0.1%', () => {
+    const line = 'A'.repeat(200);
+    const result = fx.validateAdvanced({ ...nativeEffect(), content: line, font_size: 0.1 });
+    assert.equal(result.ok, true);
+    assert.equal(Array.from(result.value.content).length, 200);
+    near(result.value.font_size, 0.1);
+    near(fx.compileAdvanced({ ...nativeEffect(), content: line, font_size: 0.4 }).evaluate(0).fontSize, 0.004);
+    assert.equal(fx.validateAdvanced({ ...nativeEffect(), font_size: 0.05 }).ok, false, 'below 0.1% is rejected');
+    assert.equal(fx.validateAdvanced({ ...nativeEffect(), font_size: 0.1 }).ok, true, '0.1% is accepted');
+    assert.equal(fx.validateAdvanced({ ...nativeEffect(), font_size: 40 }).ok, true, '40% is still accepted');
+    assert.equal(fx.validateAdvanced({ ...nativeEffect(), font_size: 40.1 }).ok, false, 'above 40% is rejected');
 });
 
 const BASIC = `

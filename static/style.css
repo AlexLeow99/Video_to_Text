@@ -3969,6 +3969,24 @@ body.cover-crop-open { overflow: hidden; }
 .dm-control input[type="text"],
 .dm-control input[type="number"],
 .dm-control select { padding: 7px 9px; font-size: 13px; }
+.dm-control textarea {
+    display: block;
+    min-height: 58px;
+    padding: 7px 9px;
+    font-size: 13px;
+    line-height: 1.5;
+    /* Text drawing: line breaks and runs of spaces are shown (and edited)
+       exactly as they will be drawn; the field scrolls horizontally instead
+       of soft-wrapping a drawing line. */
+    white-space: pre;
+    overflow-wrap: normal;
+}
+.dm-control-hint {
+    margin: 5px 1px 0;
+    color: var(--muted);
+    font-size: 11px;
+    line-height: 1.45;
+}
 .dm-control input[type="range"] { display: block; width: 100%; margin: 5px 0; accent-color: var(--accent-ink); }
 .dm-control input[type="color"] { display: block; width: 100%; height: 34px; padding: 2px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel-2); cursor: pointer; }
 .dm-control input:disabled { opacity: 0.55; cursor: not-allowed; }

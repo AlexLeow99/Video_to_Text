@@ -158,12 +158,17 @@
         if (effect.content !== undefined) {
             if (typeof effect.content !== 'string') add('content', 'INVALID_CONTENT', 'content must be text');
             else {
-                var content = effect.content.trim();
-                if (!content || Array.from(content).length > 200) add('content', 'INVALID_CONTENT', 'content must be 1-200 characters');
+                /* Text-drawing danmaku keep the typed line breaks and spacing:
+                   only an all-whitespace content is rejected. CRLF/CR input is
+                   normalized to LF so every renderer sees the same lines. */
+                var content = effect.content.replace(/\r\n?/g, '\n');
+                if (!content.trim() || Array.from(content).length > 200) add('content', 'INVALID_CONTENT', 'content must be 1-200 characters');
                 else value.content = content;
             }
         }
-        value.font_size = field('font_size', value.font_size, 0.5, 40, 'font_size');
+        // 0.1% of the stage width lets a 200-character single line shrink to
+        // fit inside the video; the upper bound is unchanged.
+        value.font_size = field('font_size', value.font_size, 0.1, 40, 'font_size');
         if (effect.font_family !== undefined) {
             if (typeof effect.font_family !== 'string' || !NATIVE_FONTS[effect.font_family]) add('font_family', 'UNSUPPORTED_FONT', 'unsupported font_family');
             else value.font_family = effect.font_family || 'sans-serif';

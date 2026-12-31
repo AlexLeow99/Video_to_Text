@@ -6,10 +6,11 @@
  * it answer with the self-contained /offline shell, which lists videos cached
  * in Cache Storage by static/cache.js.
  *
- * Bump SHELL_CACHE whenever static/offline.html changes; the install step
+ * Bump SHELL_CACHE whenever static/offline.html or the danmaku runtime inlined
+ * into it (danmaku-fx.js / offline-danmaku.js) changes; the install step
  * refreshes the shell from the network when this script itself is updated.
  */
-var SHELL_CACHE = 'mikufans-offline-shell-v8';
+var SHELL_CACHE = 'mikufans-offline-shell-v9';
 var SHELL_URL = new URL('/offline', self.location.origin).href;
 
 self.addEventListener('install', function (event) {

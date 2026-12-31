@@ -7,7 +7,7 @@
     'use strict';
 
     var CACHE_NAME = 'mikufans-media-v1';
-    var SHELL_CACHE = 'mikufans-offline-shell-v8';
+    var SHELL_CACHE = 'mikufans-offline-shell-v9';
     var SHELL_URL = '/offline';
     var META_KEY = 'mikufans.videoCache.v1';
     var PROGRESS_KEY = 'mikufans.offlineProgress.v1';

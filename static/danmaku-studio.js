@@ -529,7 +529,11 @@
     }
 
     function buildEffect() {
-        var previewText = textInput.value.trim() || T('studio.default_text');
+        /* Text-drawing danmaku keep their own line breaks, leading spaces and
+           trailing layout; only an all-whitespace field falls back to the
+           default preview text. */
+        var rawText = textInput.value;
+        var previewText = rawText.trim() ? rawText : T('studio.default_text');
         return {
             template: 'text',
             content: previewText,

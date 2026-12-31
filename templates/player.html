@@ -17,7 +17,8 @@
                     <div class="dm-control-grid">
                         <div class="dm-control dm-control-wide">
                             <label for="dmTextInput">{{T "studio.content"}}</label>
-                            <input type="text" id="dmTextInput" maxlength="200" autocomplete="off">
+                            <textarea id="dmTextInput" rows="2" maxlength="200" autocomplete="off" spellcheck="false" wrap="off" aria-describedby="dmTextHint"></textarea>
+                            <p class="dm-control-hint" id="dmTextHint">{{T "studio.content_hint"}}</p>
                         </div>
                         <div class="dm-control dm-slider-control">
                             <div class="dm-control-head">
@@ -25,13 +26,13 @@
                                 <div class="dm-step-group" role="group" aria-label="{{T "studio.font_size"}}">
                                     <button class="dm-step-btn" type="button" data-step-for="dmFontSize" data-step="-1" aria-label="{{T "studio.step_down"}} {{T "studio.font_size"}}">&minus;</button>
                                     <span class="dm-number-wrap">
-                                        <input class="dm-number-input" type="number" id="dmFontSizeValue" min="1" max="30" step="0.5" value="5" inputmode="decimal" aria-label="{{T "studio.font_size"}}">
+                                        <input class="dm-number-input" type="number" id="dmFontSizeValue" min="0.1" max="30" step="0.5" value="5" inputmode="decimal" aria-label="{{T "studio.font_size"}}">
                                         <span class="dm-number-unit" aria-hidden="true">%</span>
                                     </span>
                                     <button class="dm-step-btn" type="button" data-step-for="dmFontSize" data-step="1" aria-label="{{T "studio.step_up"}} {{T "studio.font_size"}}">+</button>
                                 </div>
                             </div>
-                            <input type="range" id="dmFontSize" min="1" max="30" step="0.01" value="5">
+                            <input type="range" id="dmFontSize" min="0.1" max="30" step="0.01" value="5">
                         </div>
                         <div class="dm-control">
                             <label for="dmFontFamily">{{T "studio.font_family"}}</label>

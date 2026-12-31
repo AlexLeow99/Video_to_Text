@@ -42,6 +42,75 @@ func TestParseAdvancedEffectAcceptsNormalizedKeyframes(t *testing.T) {
 	}
 }
 
+func advancedEffectWithContent(t *testing.T, content string) []byte {
+	t.Helper()
+	var effect map[string]any
+	if err := json.Unmarshal(validAdvancedEffectJSON(), &effect); err != nil {
+		t.Fatalf("decode base effect: %v", err)
+	}
+	effect["content"] = content
+	raw, err := json.Marshal(effect)
+	if err != nil {
+		t.Fatalf("encode effect: %v", err)
+	}
+	return raw
+}
+
+func TestParseAdvancedEffectPreservesTextDrawingWhitespace(t *testing.T) {
+	drawing := "  /\\\n /  \\\n/    \\\n"
+	effect, canonical, err := parseAdvancedEffect(advancedEffectWithContent(t, drawing))
+	if err != nil {
+		t.Fatalf("multiline text drawing rejected: %v", err)
+	}
+	if effect.Content != drawing {
+		t.Fatalf("content = %q, want %q", effect.Content, drawing)
+	}
+	var again advancedEffect
+	if err := json.Unmarshal(canonical, &again); err != nil || again.Content != drawing {
+		t.Fatalf("canonical content = %q (err %v), want %q", again.Content, err, drawing)
+	}
+	crlf, _, err := parseAdvancedEffect(advancedEffectWithContent(t, "A\r\nB\rC"))
+	if err != nil {
+		t.Fatalf("CRLF text drawing rejected: %v", err)
+	}
+	if crlf.Content != "A\nB\nC" {
+		t.Fatalf("normalized content = %q, want LF line breaks", crlf.Content)
+	}
+}
+
+func TestParseAdvancedEffectRejectsBlankOrOversizedText(t *testing.T) {
+	for _, content := range []string{" ", "\n", " \n\t "} {
+		if _, _, err := parseAdvancedEffect(advancedEffectWithContent(t, content)); err == nil {
+			t.Errorf("whitespace-only content %q: expected rejection", content)
+		}
+	}
+	if _, _, err := parseAdvancedEffect(advancedEffectWithContent(t, strings.Repeat("\n", 199)+"x")); err != nil {
+		t.Errorf("200 runes including line breaks should be accepted: %v", err)
+	}
+	if _, _, err := parseAdvancedEffect(advancedEffectWithContent(t, strings.Repeat("\n", 200)+"x")); err == nil {
+		t.Error("201 runes including line breaks should be rejected")
+	}
+}
+
+func TestParseAdvancedEffectAcceptsTinyFontForLongSingleLine(t *testing.T) {
+	var base map[string]any
+	if err := json.Unmarshal(advancedEffectWithContent(t, strings.Repeat("A", 200)), &base); err != nil {
+		t.Fatalf("decode effect: %v", err)
+	}
+	base["font_size"] = 0.1
+	raw, err := json.Marshal(base)
+	if err != nil {
+		t.Fatalf("encode effect: %v", err)
+	}
+	effect, _, err := parseAdvancedEffect(raw)
+	if err != nil {
+		t.Fatalf("200-char single line at 0.1%% rejected: %v", err)
+	}
+	if effect.FontSize != 0.1 || len([]rune(effect.Content)) != 200 {
+		t.Fatalf("font_size=%v runes=%d, want 0.1 and 200", effect.FontSize, len([]rune(effect.Content)))
+	}
+}
+
 func TestParseAdvancedEffectRejectsUnsafeOrInvalidInput(t *testing.T) {
 	cases := []struct {
 		name string
@@ -61,6 +130,7 @@ func TestParseAdvancedEffectRejectsUnsafeOrInvalidInput(t *testing.T) {
 		{"unknown easing", strings.Replace(string(validAdvancedEffectJSON()), `"easeInOut"`, `"bounce"`, 1)},
 		{"unknown font", strings.Replace(string(validAdvancedEffectJSON()), `"sans-serif"`, `"url(evil)"`, 1)},
 		{"missing content", strings.Replace(string(validAdvancedEffectJSON()), `"Hello 高级弹幕"`, `""`, 1)},
+		{"font size below minimum", strings.Replace(string(validAdvancedEffectJSON()), `"font_size":5`, `"font_size":0.05`, 1)},
 	}
 	for _, tc := range cases {
 		if _, _, err := parseAdvancedEffect([]byte(tc.raw)); err == nil {

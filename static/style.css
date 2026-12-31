@@ -5299,6 +5299,9 @@ body.folder-dragging, body.folder-dragging * {
 .favorite-folder-popover {
     box-sizing: border-box;
     min-width: 220px;
+    /* Keep the menu compact on desktop now that the hint explains staging and
+       Done; on narrow screens positionPopover sizes it to the viewport. */
+    max-width: 360px;
     padding: 6px;
     border: 1px solid color-mix(in srgb, var(--accent) 24%, var(--border));
     border-radius: 14px;
@@ -5309,6 +5312,9 @@ body.folder-dragging, body.folder-dragging * {
     outline: none;
 }
 .favorite-folder-popover:focus { outline: none; }
+@media (max-width: 560px) {
+    .favorite-folder-popover { max-width: none; }
+}
 .favorite-folder-popover-head {
     padding: 6px 9px 2px;
     color: var(--muted);
@@ -5321,6 +5327,9 @@ body.folder-dragging, body.folder-dragging * {
     color: var(--muted);
     font-size: 11.5px;
     line-height: 1.45;
+    /* The staging hint is long enough to wrap at the compact desktop width;
+       balance the two lines instead of leaving one orphaned character. */
+    text-wrap: balance;
 }
 .favorite-folder-option {
     display: flex;

@@ -35,6 +35,7 @@
     var popoverEl = null;
     var pickerTrigger = null;
     var pickerFilename = '';
+    var pickerDraft = [];           // pending folder membership while open; applied only on Done
     var pickerCreating = false;
     var pickerOpenedAt = 0;        // ignore scroll events queued right before opening
 
@@ -500,10 +501,13 @@
            treats an omitted folder_id as "save to the default folder". */
         return [{ id: 0, name: txt('library.favorite_default_folder'), isDefault: true }];
     }
-    function buildPickerItem(folder, selectedIDs, favorited) {
+    function pickerDraftSelection() {
+        return cleanFolderIDs(normalizeIDList(pickerDraft), folders, 0);
+    }
+    function buildPickerItem(folder, selectedIDs) {
         var item = document.createElement('button');
         item.type = 'button';
-        var isCurrent = !!favorited && selectedIDs.indexOf(folder.id) >= 0;
+        var isCurrent = selectedIDs.indexOf(folder.id) >= 0;
         item.className = 'favorite-folder-option' + (isCurrent ? ' is-current' : '');
         item.setAttribute('role', 'menuitemcheckbox');
         item.setAttribute('aria-checked', isCurrent ? 'true' : 'false');
@@ -608,11 +612,12 @@
     }
     /* The menu is rebuilt in place after every toggle or folder creation so
        the check marks, the inline create block and the remove/done rows always
-       match the current membership, while the popover stays open. */
+       match the pending selection, while the popover stays open. The pending
+       selection is only sent to the server when Done is pressed. */
     function fillPickerMenu(popover, filename) {
         while (popover.firstChild) popover.removeChild(popover.firstChild);
         var favorited = favoriteSet.has(filename);
-        var selected = favorited ? favoriteFoldersFor(filename) : [];
+        var selected = pickerDraftSelection();
         var list = pickerFolders();
 
         var heading = document.createElement('div');
@@ -627,7 +632,7 @@
         popover.appendChild(hint);
 
         list.forEach(function (folder) {
-            popover.appendChild(buildPickerItem(folder, selected, favorited));
+            popover.appendChild(buildPickerItem(folder, selected));
         });
 
         popover.appendChild(pickerDivider());
@@ -799,6 +804,7 @@
         if (!filename) return;
         pickerTrigger = btn;
         pickerFilename = filename;
+        pickerDraft = favoriteSet.has(filename) ? favoriteFoldersFor(filename).slice() : [];
         pickerOpenedAt = Date.now();
         popoverEl = buildPickerMenu(filename);
         document.body.appendChild(popoverEl);
@@ -819,6 +825,7 @@
         popoverEl = null;
         pickerTrigger = null;
         pickerFilename = '';
+        pickerDraft = [];
         pickerCreating = false;
         pickerOpenedAt = 0;
         if (trigger) {
@@ -836,7 +843,7 @@
         else if (ir.top < pr.top + 6) popoverEl.scrollTop -= pr.top + 6 - ir.top;
     }
     function openPickerCreateForm() {
-        if (!popoverEl || pickerCreating) return;
+        if (!popoverEl || pickerCreating || busy.has(pickerFilename)) return;
         var toggle = popoverEl.querySelector('[data-favorite-create-toggle]');
         var form = popoverEl.querySelector('[data-favorite-create-form]');
         if (!form) return;
@@ -873,11 +880,12 @@
         event.preventDefault();
         submitPickerCreate();
     }
-    /* Create a folder inline from the player picker. This is a fetch-only flow:
-       the page never navigates, and a freshly created folder becomes the
-       favorite's destination so the player keeps playing while it is saved. */
+    /* Create a folder inline from the picker. This is a fetch-only flow: the
+       page never navigates; the folder itself is created immediately and added
+       to the pending selection, which Done saves for the current video. */
     function submitPickerCreate() {
-        if (!popoverEl || pickerCreating) return;
+        if (!popoverEl || pickerCreating || busy.has(pickerFilename)) return;
+        var popover = popoverEl;
         var trigger = pickerTrigger;
         var filename = pickerFilename;
         var form = popoverEl.querySelector('[data-favorite-create-form]');
@@ -902,18 +910,18 @@
         toArray(form.querySelectorAll('input, button')).forEach(function (el) { el.disabled = true; });
         postJSON('/api/favorite-folders', { name: name }).then(function (result) {
             pickerCreating = false;
-            if (popoverEl) {
-                popoverEl.classList.remove('is-creating');
+            if (popoverEl === popover) {
+                popover.classList.remove('is-creating');
                 form.classList.remove('is-busy');
                 form.removeAttribute('aria-busy');
             }
             if (result.status === 401) {
-                if (popoverEl && pickerTrigger === trigger) closePicker(false);
+                if (popoverEl === popover && pickerTrigger === trigger) closePicker(false);
                 openLoginThenReopenPicker(trigger);
                 return;
             }
             if (!result.ok) {
-                if (!popoverEl || pickerTrigger !== trigger) {
+                if (popoverEl !== popover || pickerTrigger !== trigger) {
                     toast((result.data && result.data.error) || txt('library.folder_failed'), true);
                     return;
                 }
@@ -947,44 +955,24 @@
                 toast(txt('library.folder_created'));
                 return;
             }
-            if (!popoverEl || pickerTrigger !== trigger) {
-                /* The picker was dismissed while the request was in flight: keep
-                   the new folder, but do not silently change the favorite. */
+            if (popoverEl !== popover || pickerTrigger !== trigger) {
+                /* The picker was dismissed (or replaced by a newer one) while
+                   the request was in flight: keep the new folder, but do not
+                   silently change the favorite or the newer picker's draft. */
                 toast(txt('library.folder_created'));
                 return;
             }
-            /* Add the new folder to the current selection instead of replacing
-               it, so creating a folder never drops the video from other folders. */
-            var desired = favoriteSet.has(filename) ? favoriteFoldersFor(filename) : [];
+            /* The folder itself is created immediately, but selecting it for
+               this video is part of the pending membership: add it to the
+               draft and keep the picker open until Done saves the selection. */
+            var desired = pickerDraftSelection();
             if (desired.indexOf(newID) < 0) desired.push(newID);
-            performFavoriteChange(filename, { favorited: true, folder_ids: desired }, {
-                trigger: trigger,
-                errorKey: 'library.favorite_failed',
-                toastScope: 'folder',
-                focusAfterRemove: isCardTrigger(trigger)
-            }).then(function (favResult) {
-                if (!favResult || !popoverEl || pickerTrigger !== trigger) return;
-                if (favResult.status === 'unauthorized' || favResult.status === 'login') {
-                    closePicker(false);
-                    openLoginThenReopenPicker(trigger);
-                } else if (favResult.status === 'ok' || favResult.status === 'noop') {
-                    if (isCardTrigger(trigger)) {
-                        var card = trigger.closest ? trigger.closest('[data-favorite-card]') : null;
-                        if (!document.contains(trigger) || !card || card.hidden) {
-                            closePicker(false);
-                            return;
-                        }
-                    }
-                    /* Keep the picker open with the new folder checked. */
-                    refreshPicker(newID);
-                } else {
-                    refreshPicker(newID);
-                }
-            });
+            pickerDraft = desired;
+            refreshPicker(newID);
         }).catch(function (err) {
             pickerCreating = false;
             warn('favorites: create folder from picker failed', err);
-            if (!popoverEl || pickerTrigger !== trigger) {
+            if (popoverEl !== popover || pickerTrigger !== trigger) {
                 toast(txt('library.folder_failed'), true);
                 return;
             }
@@ -1028,6 +1016,12 @@
     function handlePopoverClick(event) {
         var target = event.target;
         if (!target || !target.closest) return;
+        /* Clicks inside the popover are never outside clicks. Toggling a
+           folder rebuilds the menu synchronously, which detaches the clicked
+           row before the event reaches document; stop it here so the
+           outside-click handler cannot mistake the stale target for a click
+           outside the picker and close it. */
+        event.stopPropagation();
         var createToggle = target.closest('[data-favorite-create-toggle]');
         if (createToggle) {
             event.preventDefault();
@@ -1049,7 +1043,7 @@
         var doneBtn = target.closest('[data-favorite-menu-done]');
         if (doneBtn) {
             event.preventDefault();
-            closePicker(true);
+            applyPickerDone();
             return;
         }
         var choiceBtn = target.closest('[data-folder-choice]');
@@ -1058,21 +1052,35 @@
             togglePickerFolder(Number(choiceBtn.getAttribute('data-folder-choice')));
         }
     }
-    /* Toggle one folder in the video's membership. The popover stays open so
-       several folders can be picked in a row; unchecking the last folder
-       unfavorites the video, mirroring "no folder = not favorited". */
+    /* Toggle one folder in the pending selection only. The popover stays open
+       so several folders can be picked in a row; nothing is sent to the
+       server, and the favorite state, cards and counts stay as saved until
+       Done applies the whole selection. Unchecking every folder is allowed:
+       pressing Done with an empty selection unfavorites the video. */
     function togglePickerFolder(choiceID) {
         if (!pickerTrigger || !pickerFilename) return;
-        var filename = pickerFilename;
-        var trigger = pickerTrigger;
-        var cardTrigger = isCardTrigger(trigger);
-        if (busy.has(filename)) return;
+        if (busy.has(pickerFilename) || pickerCreating) return;
         if (!folderExists(choiceID)) return;
-        var active = favoriteSet.has(filename);
-        var desired = active ? favoriteFoldersFor(filename) : [];
+        var desired = pickerDraftSelection();
         var at = desired.indexOf(choiceID);
         if (at >= 0) desired.splice(at, 1);
         else desired.push(choiceID);
+        pickerDraft = desired;
+        refreshPicker(choiceID);
+    }
+    /* Apply the pending selection when Done is pressed. The final set is sent
+       in one request: a non-empty selection favorites the video into exactly
+       those folders, while an empty selection unfavorites it (only when it was
+       actually favorited; otherwise there is nothing to send). On failure the
+       popover and the pending selection stay so the user can retry. */
+    function applyPickerDone() {
+        if (!pickerTrigger || !pickerFilename) return;
+        var filename = pickerFilename;
+        var trigger = pickerTrigger;
+        var popover = popoverEl;
+        var cardTrigger = isCardTrigger(trigger);
+        if (busy.has(filename) || pickerCreating) return;
+        var desired = pickerDraftSelection();
         var payload = desired.length
             ? { favorited: true, folder_ids: desired }
             : { favorited: false };
@@ -1083,14 +1091,23 @@
             focusAfterRemove: cardTrigger
         }).then(function (result) {
             if (!result) return;
+            /* The popover was dismissed or replaced while the request ran:
+               never touch a newer picker or steal focus from the page. */
+            if (!popoverEl || popoverEl !== popover || pickerTrigger !== trigger) return;
             if (result.status === 'unauthorized' || result.status === 'login') {
-                if (popoverEl && pickerTrigger === trigger) closePicker(false);
+                closePicker(false);
                 openLoginThenReopenPicker(trigger);
+                return;
+            }
+            if (result.status !== 'ok' && result.status !== 'noop') {
+                /* Error (already toasted with the server message) or busy:
+                   keep the popover open with the pending selection intact. */
+                refreshPicker();
                 return;
             }
             if (cardTrigger) {
                 /* The card can disappear from the current folder tab (or be
-                   removed entirely) after its membership changes: close the
+                   removed entirely) once the selection is applied: close the
                    popover and hand focus to the next visible card. */
                 var card = trigger.closest ? trigger.closest('[data-favorite-card]') : null;
                 var gone = !document.contains(trigger) || !card || card.hidden;
@@ -1099,14 +1116,14 @@
                     var moved = !!(activeEl && activeEl !== document.body && activeEl !== document.documentElement
                         && !(popoverEl && popoverEl.contains(activeEl)));
                     var nextCard = card ? nextVisibleCard(card) : null;
-                    if (popoverEl && pickerTrigger === trigger) closePicker(false);
+                    closePicker(false);
                     if (result.status === 'ok' && !moved) {
                         focusEl(nextCard ? focusTargetForCard(nextCard) : pageFocusFallback());
                     }
                     return;
                 }
             }
-            if (popoverEl && pickerTrigger === trigger) refreshPicker(choiceID);
+            closePicker(true);
         });
     }
     function removeFromPicker() {
@@ -1114,7 +1131,7 @@
         var filename = pickerFilename;
         var trigger = pickerTrigger;
         var cardTrigger = isCardTrigger(trigger);
-        if (busy.has(filename)) return;
+        if (busy.has(filename) || pickerCreating) return;
         performFavoriteChange(filename, { favorited: false }, {
             trigger: trigger,
             errorKey: 'library.favorite_failed',
@@ -2485,7 +2502,9 @@
         paintAll();
         if (popoverEl && pickerTrigger) {
             var trigger = pickerTrigger;
-            if (isLoggedIn() && document.contains(trigger)) openPicker(trigger);
+            /* Refresh the open menu in place so a background sync keeps the
+               pending selection instead of resetting it to the saved state. */
+            if (isLoggedIn() && document.contains(trigger)) refreshPicker();
             else closePicker(false);
         }
     }

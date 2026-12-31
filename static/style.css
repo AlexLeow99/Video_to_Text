@@ -3580,20 +3580,6 @@ body.cover-crop-open { overflow: hidden; }
 }
 /* The mini player has its own chrome; the resume overlay is for the inline slot. */
 .player-wrap.player-mini .watch-resume { display: none !important; }
-.watch-progress-chip {
-    display: inline-flex;
-    align-items: center;
-    padding: 2px 8px;
-    border: 1px solid var(--accent-border);
-    border-radius: 999px;
-    background: var(--accent-soft);
-    color: var(--accent-ink);
-    font-size: 11.5px;
-    font-weight: 600;
-    line-height: 1.5;
-    white-space: nowrap;
-}
-
 /* ------------------------------------------------ right-side danmaku panel + list */
 .danmaku-side {
     /* Stays in its column beside the player: it scrolls away with the video

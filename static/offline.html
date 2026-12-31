@@ -899,19 +899,6 @@ img { max-width: 100%; }
 .offline-player-info .watch-title:focus { outline: none; }
 .offline-player-meta-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .player-meta { margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.5; overflow-wrap: anywhere; }
-.offline-progress-chip {
-    display: inline-flex;
-    align-items: center;
-    padding: 2px 8px;
-    border: 1px solid var(--accent-border);
-    border-radius: 999px;
-    background: var(--accent-soft);
-    color: var(--accent-ink);
-    font-size: 11.5px;
-    font-weight: 600;
-    line-height: 1.5;
-    white-space: nowrap;
-}
 .player-note { margin: 8px 0 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
 .player-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 14px; }
 .player-confirm {
@@ -1274,7 +1261,6 @@ img { max-width: 100%; }
                 <h1 id="playerTitle" class="watch-title" tabindex="-1"></h1>
                 <div class="offline-player-meta-row">
                     <p class="player-meta" id="playerMeta"></p>
-                    <span class="offline-progress-chip" id="playerProgress" hidden></span>
                 </div>
                 <p class="player-note" data-i18n="playerNote"></p>
                 <div class="player-actions">
@@ -2242,18 +2228,6 @@ img { max-width: 100%; }
             updateDanmakuUI();
         }
     }
-    function updatePlayerProgressUI() {
-        var chip = id('playerProgress');
-        if (!chip) return;
-        var p = currentVideoProgress();
-        if (p && (p.finished || p.time >= RESUME_MIN)) {
-            chip.hidden = false;
-            chip.textContent = progressText(p);
-        } else {
-            chip.hidden = true;
-            chip.textContent = '';
-        }
-    }
     function sideLabelForEntry(entry) {
         var current = !!(currentEntry && currentEntry.filename === entry.filename);
         if (current) {
@@ -2336,7 +2310,6 @@ img { max-width: 100%; }
             var fill = item.querySelector('.offline-side-bar > span');
             if (fill) fill.style.width = (p ? p.percent : 0) + '%';
         });
-        updatePlayerProgressUI();
     }
     function saveCurrentProgress() {
         if (!currentEntry || removing) return;
@@ -2384,8 +2357,6 @@ img { max-width: 100%; }
         id('currentConfirmBtn').disabled = false;
         id('currentCancelBtn').disabled = false;
         removing = false;
-        var progressChip = id('playerProgress');
-        if (progressChip) { progressChip.hidden = true; progressChip.textContent = ''; }
         var bigPlayLabel = id('bigPlayLabel');
         if (bigPlayLabel) bigPlayLabel.textContent = dict.bigPlay;
         resetPlayerControls();

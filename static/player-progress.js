@@ -27,14 +27,11 @@
 
     var resumeBtn = document.getElementById('watchResume');
     var resumeLabel = document.getElementById('watchResumeLabel');
-    var chip = document.getElementById('watchProgressChip');
     var titleEl = document.querySelector('.watch-title');
     var pageTitle = titleEl ? String(titleEl.textContent || '').replace(/\s+/g, ' ').trim() : '';
 
     var FALLBACK_CONTINUE = 'Continue playing';
     var FALLBACK_REPLAY = 'Play again';
-    var FALLBACK_FINISHED = 'Finished';
-    var FALLBACK_PROGRESS = 'Watched {percent}% · Last at {time}';
 
     var resumeApplied = false;
     // Last state reflected in the DOM: 'none' | 'resumable' | 'finished'.
@@ -52,33 +49,8 @@
         }
         return fallback || key;
     }
-    function TF(key, params, fallback) {
-        if (typeof window.TF === 'function') {
-            try { return window.TF(key, params, fallback); } catch (err) {}
-        }
-        var text = T(key, fallback);
-        if (params) {
-            Object.keys(params).forEach(function (name) {
-                text = text.split('{' + name + '}').join(String(params[name]));
-            });
-        }
-        return text;
-    }
     function continueLabel() { return T('library.cache_continue', FALLBACK_CONTINUE); }
     function replayLabel() { return T('library.cache_replay', FALLBACK_REPLAY); }
-    function finishedLabel() { return T('library.cache_finished', FALLBACK_FINISHED); }
-
-    function formatTime(seconds) {
-        var total = Number(seconds);
-        if (!isFinite(total) || total < 0) total = 0;
-        total = Math.floor(total);
-        var hours = Math.floor(total / 3600);
-        var minutes = Math.floor((total % 3600) / 60);
-        var secs = total % 60;
-        function pad(value) { return (value < 10 ? '0' : '') + value; }
-        if (hours > 0) return hours + ':' + pad(minutes) + ':' + pad(secs);
-        return minutes + ':' + pad(secs);
-    }
 
     // ------------------------------------------------------------ progress store
 
@@ -223,9 +195,6 @@
     function setState(state) {
         progressState = state;
         try { playerWrap.setAttribute('data-progress-state', state); } catch (err) {}
-        if (chip) {
-            try { chip.setAttribute('data-progress-state', state); } catch (err) {}
-        }
     }
     function showOverlay(label) {
         if (!resumeBtn) return;
@@ -235,16 +204,6 @@
     function hideOverlay() {
         if (resumeBtn) resumeBtn.hidden = true;
     }
-    function showChip(text) {
-        if (!chip) return;
-        chip.textContent = text;
-        chip.hidden = false;
-    }
-    function hideChip() {
-        if (!chip) return;
-        chip.hidden = true;
-        chip.textContent = '';
-    }
     function markReady() {
         try { playerWrap.setAttribute('data-watch-progress-ready', '1'); } catch (err) {}
     }
@@ -252,12 +211,6 @@
         var duration = Number(video.duration);
         return isFinite(duration) && duration > 0 ? duration : 0;
     }
-    function progressText(state) {
-        if (!state) return '';
-        if (state.finished) return finishedLabel();
-        return TF('player.watch_progress', { percent: state.percent, time: formatTime(state.time) }, FALLBACK_PROGRESS);
-    }
-
     // ------------------------------------------------------------ restore
 
     /* Applied exactly once, when metadata (and therefore duration) is available.
@@ -269,7 +222,6 @@
             // Metadata duration 0/NaN: never seek or save a position.
             setState('none');
             hideOverlay();
-            hideChip();
             markReady();
             return;
         }
@@ -280,54 +232,42 @@
             setState('resumable');
             try { video.currentTime = target; } catch (err) {}
             showOverlay(continueLabel());
-            showChip(progressText(state));
         } else if (state && state.finished) {
             // Stay at 0:00: the viewer chooses "Play again" (or presses play)
             // before anything is written over the finished record.
             restoredFinished = true;
             setState('finished');
             showOverlay(replayLabel());
-            showChip(finishedLabel());
         } else {
             setState('none');
             hideOverlay();
-            hideChip();
         }
         markReady();
     }
 
-    // Current position -> chip text + data-progress-state. The chip shows the
-    // live/last position and never appears before 2s unless the video is done.
-    function syncChip() {
+    // Current position -> data-progress-state. There is no visible progress
+    // label next to the stats; the state only drives the resume/replay button
+    // and keeps finished/resumable thresholds consistent everywhere.
+    function syncProgressState() {
         var duration = currentDuration();
-        if (!duration) {
-            hideChip();
-            return;
-        }
+        if (!duration) return;
         var current = Number(video.currentTime);
         if (!isFinite(current) || current < 0) current = 0;
         if (restoredFinished && !video.ended && current < RESUME_MIN) {
             setState('finished');
-            showChip(finishedLabel());
             return;
         }
         var state = rawProgress(video.ended ? duration : current, duration);
-        if (!state) {
-            hideChip();
-            return;
-        }
+        if (!state) return;
         if (state.finished) {
             setState('finished');
-            showChip(finishedLabel());
             return;
         }
         if (state.time >= RESUME_MIN) {
             setState('resumable');
-            showChip(progressText(state));
             return;
         }
         setState('none');
-        hideChip();
     }
 
     // ------------------------------------------------------------ save
@@ -368,8 +308,8 @@
             return;
         }
         // Metadata reloaded by a quality switch: never re-apply the saved
-        // position; only refresh the chip for the handed-over current time.
-        syncChip();
+        // position; only refresh the progress state for the handed-over time.
+        syncProgressState();
     }
     function onTimeUpdate() {
         var now = Date.now();
@@ -377,13 +317,13 @@
             lastSavedAt = now;
             saveProgress();
         }
-        syncChip();
+        syncProgressState();
     }
     function onPlay() {
         var restarting = restoredFinished || progressState === 'finished';
         restoredFinished = false;
         hideOverlay();
-        syncChip();
+        syncProgressState();
         // Replaying a finished video starts at 0:00: reset the saved record as
         // soon as playback actually begins (a rejected play() never gets here,
         // so the finished affordance survives when playback could not start).
@@ -394,18 +334,18 @@
     }
     function onPause() {
         saveProgress();
-        syncChip();
+        syncProgressState();
     }
     function onSeeked() {
         var current = Number(video.currentTime);
         if (video.ended || (isFinite(current) && current >= RESUME_MIN)) restoredFinished = false;
         saveProgress();
-        syncChip();
+        syncProgressState();
     }
     function onEnded() {
         restoredFinished = false;
         saveProgress();
-        syncChip();
+        syncProgressState();
     }
     function onPageHide() {
         saveProgress();
@@ -418,7 +358,7 @@
     // position or bring back a dismissed overlay.
     function onStageChange() {
         if (!video.paused && !video.ended) hideOverlay();
-        syncChip();
+        syncProgressState();
     }
     function onResumeClick() {
         if (!resumeBtn) return;
@@ -459,7 +399,6 @@
         state: function () { return progressState; },
         applied: function () { return resumeApplied; },
         bestSavedEntry: function () { return bestSavedEntry(); },
-        saveNow: function () { return saveProgress(); },
-        syncChip: function () { syncChip(); }
+        saveNow: function () { return saveProgress(); }
     };
 })();

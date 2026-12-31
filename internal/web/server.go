@@ -93,6 +93,7 @@ func New() http.Handler {
 	mux.HandleFunc("GET /api/videos/{filename}/watch-later", s.handleWatchLaterItem)
 	mux.HandleFunc("POST /api/videos/{filename}/watch-later", s.handleWatchLaterItem)
 	mux.HandleFunc("GET /api/videos/{filename}/qualities", s.handleVideoQualities)
+	mux.HandleFunc("GET /api/videos/{filename}/subtitles", s.handleVideoSubtitles)
 
 	return logRequests(withSessionRefresh(mux))
 }

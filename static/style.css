@@ -3520,10 +3520,11 @@ body.cover-crop-open { overflow: hidden; }
 .chip.gray { color: var(--muted); }
 
 /* ------------------------------------------------ online player watch progress */
-/* Resume/replay affordance on the paused video: only the circular play button is
-   visible (no label, transparent backdrop), sitting above the custom control bar
-   (z-index 6). Only the circle is clickable so tapping elsewhere on touch still
-   toggles the controls; the sr-only label supplies the accessible name. */
+/* Resume/replay affordance on the paused video: a standalone rounded play
+   triangle with no circular backdrop and no visible label, sitting above the
+   custom control bar (z-index 6). Only the triangle button is clickable so
+   tapping elsewhere on touch still toggles the controls; the sr-only label
+   supplies the accessible name. */
 .watch-resume {
     position: absolute;
     left: 50%;
@@ -3531,8 +3532,8 @@ body.cover-crop-open { overflow: hidden; }
     z-index: 5;
     display: grid;
     place-items: center;
-    width: 62px;
-    height: 62px;
+    width: 76px;
+    height: 76px;
     padding: 0;
     border: 0;
     border-radius: 50%;
@@ -3545,37 +3546,34 @@ body.cover-crop-open { overflow: hidden; }
 }
 .watch-resume:hover { color: #fff; }
 .watch-resume:focus { outline: none; }
-.watch-resume:focus-visible { outline: none; }
-.watch-resume-circle {
+.watch-resume:focus-visible { outline: 2px solid rgba(255, 255, 255, 0.9); outline-offset: 4px; }
+.watch-resume-glyph {
     display: grid;
     flex: 0 0 auto;
     place-items: center;
-    width: 62px;
-    height: 62px;
-    border-radius: 50%;
-    background: var(--accent);
-    color: var(--on-accent);
-    box-shadow: 0 12px 34px rgba(0, 0, 0, 0.35);
-    transition: transform 0.16s ease;
+    background: transparent;
 }
-.watch-resume:hover .watch-resume-circle { transform: scale(1.05); }
-.watch-resume:focus-visible .watch-resume-circle {
-    box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.92), 0 12px 34px rgba(0, 0, 0, 0.35);
+.watch-resume-glyph .play-glyph {
+    display: block;
+    width: 76px;
+    height: 76px;
+    filter: drop-shadow(0 6px 18px rgba(0, 0, 0, 0.55)) drop-shadow(0 1px 3px rgba(0, 0, 0, 0.65));
+    transition: transform 0.18s ease, filter 0.18s ease;
 }
-.watch-resume-circle .ui-icon { width: 28px; height: 28px; margin-left: 2px; }
+.watch-resume:hover .watch-resume-glyph .play-glyph {
+    transform: scale(1.06);
+    filter: drop-shadow(0 9px 22px rgba(0, 0, 0, 0.55)) drop-shadow(0 0 18px rgba(255, 255, 255, 0.24));
+}
+.watch-resume:active .watch-resume-glyph .play-glyph { transform: scale(0.97); }
 @media (max-width: 420px) {
     .watch-resume {
-        top: calc(50% - 22px);
-        width: 52px;
-        height: 52px;
+        top: calc(50% - 28px);
+        width: 62px;
+        height: 62px;
     }
-    .watch-resume-circle {
-        width: 52px;
-        height: 52px;
-    }
-    .watch-resume-circle .ui-icon {
-        width: 24px;
-        height: 24px;
+    .watch-resume-glyph .play-glyph {
+        width: 62px;
+        height: 62px;
     }
 }
 /* The mini player has its own chrome; the resume overlay is for the inline slot. */

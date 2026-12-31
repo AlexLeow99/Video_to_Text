@@ -7,7 +7,7 @@
     'use strict';
 
     var CACHE_NAME = 'mikufans-media-v1';
-    var SHELL_CACHE = 'mikufans-offline-shell-v7';
+    var SHELL_CACHE = 'mikufans-offline-shell-v8';
     var SHELL_URL = '/offline';
     var META_KEY = 'mikufans.videoCache.v1';
     var PROGRESS_KEY = 'mikufans.offlineProgress.v1';
@@ -15,6 +15,7 @@
     var VIDEO_PREFIX = '/__mikufans_cache__/video/';
     var COVER_PREFIX = '/__mikufans_cache__/cover/';
     var DANMAKU_PREFIX = '/__mikufans_cache__/danmaku/';
+    var SUBTITLE_PREFIX = '/__mikufans_cache__/subtitle/';
     var SW_TIMEOUT_MS = 8000;
 
     var hasCacheApi = typeof window.caches !== 'undefined'
@@ -104,6 +105,67 @@
     function danmakuKey(filename) {
         return new URL(DANMAKU_PREFIX + encodeURIComponent(filename), window.location.origin).href;
     }
+    function subtitleKey(filename, lang) {
+        return new URL(SUBTITLE_PREFIX + encodeURIComponent(filename) + '/' + encodeURIComponent(lang) + '.vtt', window.location.origin).href;
+    }
+    function subtitlePrefix(filename) {
+        return new URL(SUBTITLE_PREFIX + encodeURIComponent(filename) + '/', window.location.origin).href;
+    }
+    function resolveSubtitleSrc(src) {
+        if (typeof src !== 'string' || !src) return '';
+        try {
+            var url = new URL(src, window.location.origin);
+            if (url.origin === window.location.origin
+                && url.pathname.indexOf('/static/subtitles/') === 0
+                && /\.vtt$/.test(url.pathname)) {
+                return url.pathname;
+            }
+        } catch (err) {}
+        return '';
+    }
+    function normalizeSubtitleList(value, keepSrc) {
+        if (!Array.isArray(value)) return [];
+        var seen = new Set();
+        var out = [];
+        value.forEach(function (item) {
+            if (out.length >= 24 || !item || typeof item.lang !== 'string') return;
+            var lang = item.lang.trim();
+            if (!lang || seen.has(lang)) return;
+            var label = typeof item.label === 'string' && item.label.trim() ? item.label.trim() : lang;
+            var track = { lang: lang.slice(0, 64), label: label.slice(0, 120), default: item.default === true };
+            var size = Number(item.size);
+            if (isFinite(size) && size > 0) track.size = Math.floor(size);
+            if (keepSrc && typeof item.src === 'string' && item.src) track.src = item.src;
+            seen.add(track.lang);
+            out.push(track);
+        });
+        return out;
+    }
+    function isWebVTTSource(text) {
+        if (typeof text !== 'string' || !text || text.length > 2 * 1024 * 1024) return false;
+        return text.replace(/^\uFEFF/, '').replace(/^\s+/, '').slice(0, 6) === 'WEBVTT';
+    }
+    function loadVideoSubtitles(filename) {
+        return fetch('/api/videos/' + encodeURIComponent(filename) + '/subtitles', {
+            headers: { 'Accept': 'application/json' },
+            credentials: 'same-origin',
+            cache: 'no-store'
+        }).then(function (res) {
+            if (!res.ok) throw new Error('subtitles ' + res.status);
+            return res.json();
+        });
+    }
+    async function deleteCachedSubtitles(cache, filename) {
+        var prefix = subtitlePrefix(filename);
+        try {
+            var keys = await cache.keys();
+            await Promise.all(keys.filter(function (req) {
+                return req.url.indexOf(prefix) === 0;
+            }).map(function (req) {
+                return cache.delete(req).catch(function () {});
+            }));
+        } catch (err) {}
+    }
     function shellKey() {
         return new URL(SHELL_URL, window.location.origin).href;
     }
@@ -153,6 +215,23 @@
         return entry && entry.danmakuUpdatedAt
             ? txt('library.cache_danmaku_update')
             : txt('library.cache_danmaku_download');
+    }
+    function subtitleMetaText(entry) {
+        if (!entry || !Array.isArray(entry.subtitles) || !entry.subtitles.length) return '';
+        var labels = entry.subtitles.map(function (track) {
+            if (!track) return '';
+            if (track.default || track.lang === 'def') return txt('player.subtitle_default', 'Default');
+            return track.label || track.lang || '';
+        }).filter(Boolean);
+        if (!labels.length) return '';
+        return fmt('library.cache_subtitles_meta', { tracks: labels.join(' · ') });
+    }
+    function buildCacheSubtitleNote(entry) {
+        var text = subtitleMetaText(entry);
+        if (!text) return null;
+        var note = el('p', 'cache-subtitle-note muted', text);
+        note.setAttribute('data-cache-subtitles', entry.filename);
+        return note;
     }
 
     // ------------------------------------------------------------ offline playback progress
@@ -272,6 +351,8 @@
                 var count = Number(item.danmakuCount);
                 entry.danmakuCount = isFinite(count) && count > 0 ? Math.floor(count) : 0;
             }
+            var subtitles = normalizeSubtitleList(item.subtitles, false);
+            if (subtitles.length) entry.subtitles = subtitles;
             out.push(entry);
         });
         return out;
@@ -367,14 +448,30 @@
             // is no longer in Cache Storage (e.g. a partial browser cleanup).
             // Drop the stale claim so the UI offers "Download danmaku".
             return Promise.all(kept.map(function (entry) {
-                if (!entry.danmakuUpdatedAt) return entry;
-                return cache.match(danmakuKey(entry.filename)).then(function (res) {
-                    if (res) return entry;
-                    var copy = Object.assign({}, entry);
-                    delete copy.danmakuUpdatedAt;
-                    delete copy.danmakuCount;
-                    return copy;
-                }, function () { return entry; });
+                var pending = entry;
+                if (entry.danmakuUpdatedAt) {
+                    pending = cache.match(danmakuKey(entry.filename)).then(function (res) {
+                        if (res) return entry;
+                        var copy = Object.assign({}, entry);
+                        delete copy.danmakuUpdatedAt;
+                        delete copy.danmakuCount;
+                        return copy;
+                    }, function () { return entry; });
+                }
+                return Promise.resolve(pending).then(function (current) {
+                    if (!current.subtitles || !current.subtitles.length) return current;
+                    return Promise.all(current.subtitles.map(function (track) {
+                        return cache.match(subtitleKey(current.filename, track.lang)).then(function (res) {
+                            return res ? track : null;
+                        }, function () { return track; });
+                    })).then(function (tracks) {
+                        var keptTracks = tracks.filter(Boolean);
+                        if (keptTracks.length === current.subtitles.length) return current;
+                        var copy = Object.assign({}, current);
+                        if (keptTracks.length) copy.subtitles = keptTracks; else delete copy.subtitles;
+                        return copy;
+                    });
+                });
             })).then(function (reconciled) {
                 state.entries = reconciled;
                 rebuildMap();
@@ -402,6 +499,12 @@
                             if (!known.has(filename)) removals.push(req);
                         } else if (pathname.indexOf(DANMAKU_PREFIX) === 0) {
                             encoded = pathname.slice(DANMAKU_PREFIX.length);
+                            try { filename = decodeURIComponent(encoded); } catch (err) { filename = encoded; }
+                            if (!known.has(filename)) removals.push(req);
+                        } else if (pathname.indexOf(SUBTITLE_PREFIX) === 0) {
+                            var rest = pathname.slice(SUBTITLE_PREFIX.length);
+                            var slash = rest.indexOf('/');
+                            encoded = slash >= 0 ? rest.slice(0, slash) : rest;
                             try { filename = decodeURIComponent(encoded); } catch (err) { filename = encoded; }
                             if (!known.has(filename)) removals.push(req);
                         }
@@ -550,6 +653,7 @@
                     await cache.delete(key);
                     await cache.delete(cover);
                     await cache.delete(danmaku);
+                    await deleteCachedSubtitles(cache, filename);
                 }
                 // Download the danmaku snapshot first, then the video. A
                 // danmaku failure never blocks offline video playback; the
@@ -646,8 +750,47 @@
                 }
                 if (signal && signal.aborted) throw makeError('canceled', 'Canceled');
 
+                // Subtitle tracks are optional, like danmaku: a missing API or
+                // track never fails the video cache. Only tracks that really
+                // exist and pass the WEBVTT sanity check are saved.
+                var cachedSubtitleTracks = [];
+                try {
+                    var subtitleData = await loadVideoSubtitles(filename);
+                    if (subtitleData && subtitleData.enabled !== false) {
+                        var apiTracks = normalizeSubtitleList(subtitleData.tracks, true);
+                        for (var ti = 0; ti < apiTracks.length; ti++) {
+                            var track = apiTracks[ti];
+                            var trackSrc = resolveSubtitleSrc(track.src);
+                            if (!trackSrc) continue;
+                            if (signal && signal.aborted) throw makeError('canceled', 'Canceled');
+                            try {
+                                var trackResp = await fetch(trackSrc, {
+                                    cache: 'no-store',
+                                    credentials: 'same-origin',
+                                    signal: signal
+                                });
+                                if (!trackResp.ok) continue;
+                                var trackText = await trackResp.text();
+                                if (!isWebVTTSource(trackText)) continue;
+                                var trackKey = subtitleKey(filename, track.lang);
+                                var trackHeaders = new Headers();
+                                trackHeaders.set('Content-Type', 'text/vtt; charset=utf-8');
+                                await cache.put(new Request(trackKey), new Response(trackText, { status: 200, statusText: 'OK', headers: trackHeaders }));
+                                cachedSubtitleTracks.push({ lang: track.lang, label: track.label, default: track.default, size: trackText.length });
+                            } catch (trackErr) {
+                                if ((trackErr && trackErr.name === 'AbortError') || (signal && signal.aborted)) throw makeError('canceled', 'Canceled');
+                            }
+                        }
+                    }
+                } catch (subtitleErr) {
+                    if ((subtitleErr && subtitleErr.code === 'canceled') || (subtitleErr && subtitleErr.name === 'AbortError') || (signal && signal.aborted)) throw makeError('canceled', 'Canceled');
+                    if (window.console && console.warn) console.warn('cache subtitles failed', subtitleErr);
+                }
+                if (signal && signal.aborted) throw makeError('canceled', 'Canceled');
+
                 var entry = { filename: filename, title: titleText, size: loaded, cachedAt: new Date().toISOString() };
                 if (quality) entry.quality = quality;
+                if (cachedSubtitleTracks.length) entry.subtitles = cachedSubtitleTracks;
                 if (danmakuSnapshot) {
                     entry.danmakuCount = danmakuSnapshot.count;
                     entry.danmakuUpdatedAt = danmakuSnapshot.updatedAt;
@@ -683,6 +826,7 @@
                     try { await cache.delete(key); } catch (deleteErr) {}
                     try { await cache.delete(cover); } catch (deleteErr) {}
                     try { await cache.delete(danmaku); } catch (deleteErr) {}
+                    try { await deleteCachedSubtitles(cache, filename); } catch (deleteErr) {}
                 }
                 throw normalizeError(err, signal);
             } finally {
@@ -699,7 +843,9 @@
         if (state.busy.has(filename)) return Promise.reject(makeError('busy', 'Caching in progress'));
         if (state.danmakuBusy.has(filename)) return Promise.reject(makeError('busy', 'Updating danmaku'));
         return caches.open(CACHE_NAME).then(function (cache) {
-            return Promise.all([cache.delete(videoKey(filename)), cache.delete(coverKey(filename)), cache.delete(danmakuKey(filename))]);
+            return deleteCachedSubtitles(cache, filename).then(function () {
+                return Promise.all([cache.delete(videoKey(filename)), cache.delete(coverKey(filename)), cache.delete(danmakuKey(filename))]);
+            });
         }).then(function () {
             var next = state.entries.filter(function (entry) { return entry.filename !== filename; });
             if (!saveMeta(next)) throw makeError('storage', 'Could not save cache metadata');
@@ -1256,6 +1402,8 @@
         if (entry.quality) {
             result.appendChild(el('p', 'cache-quality-note muted', fmt('library.cache_quality_meta', { quality: entry.quality })));
         }
+        var subtitleNote = buildCacheSubtitleNote(entry);
+        if (subtitleNote) result.appendChild(subtitleNote);
         result.appendChild(buildCacheDanmakuBlock(ctx));
         var note = el('p', 'cache-offline-note');
         note.id = 'cacheOfflineNote';
@@ -1289,6 +1437,8 @@
         if (ctx.entry && ctx.entry.quality) {
             result.appendChild(el('p', 'cache-quality-note muted', fmt('library.cache_quality_meta', { quality: ctx.entry.quality })));
         }
+        var subtitleNote = buildCacheSubtitleNote(ctx.entry);
+        if (subtitleNote) result.appendChild(subtitleNote);
         result.appendChild(buildCacheDanmakuBlock(ctx));
         var note = el('p', 'cache-offline-note');
         note.id = 'cacheOfflineNote';
@@ -1584,21 +1734,25 @@
                 var inMeta = state.map.has(ctx.filename);
                 if (exists && !inMeta) {
                     return caches.open(CACHE_NAME).then(function (cache) {
-                        return Promise.all([
-                            cache.delete(videoKey(ctx.filename)),
-                            cache.delete(coverKey(ctx.filename)),
-                            cache.delete(danmakuKey(ctx.filename))
-                        ]);
+                        return deleteCachedSubtitles(cache, ctx.filename).then(function () {
+                            return Promise.all([
+                                cache.delete(videoKey(ctx.filename)),
+                                cache.delete(coverKey(ctx.filename)),
+                                cache.delete(danmakuKey(ctx.filename))
+                            ]);
+                        });
                     }).then(function () {
                         if (current === ctx) startCaching(ctx);
                     });
                 }
                 if (!exists && inMeta) {
                     caches.open(CACHE_NAME).then(function (cache) {
-                        return Promise.all([
-                            cache.delete(coverKey(ctx.filename)),
-                            cache.delete(danmakuKey(ctx.filename))
-                        ]);
+                        return deleteCachedSubtitles(cache, ctx.filename).then(function () {
+                            return Promise.all([
+                                cache.delete(coverKey(ctx.filename)),
+                                cache.delete(danmakuKey(ctx.filename))
+                            ]);
+                        });
                     }).catch(function () {});
                     state.entries = state.entries.filter(function (entry) { return entry.filename !== ctx.filename; });
                     rebuildMap();

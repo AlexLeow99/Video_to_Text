@@ -32,6 +32,8 @@ func TestOfflineShellAndServiceWorkerRoutes(t *testing.T) {
 		`id="offlinePlayBtn"`,
 		`id="offlineSeek"`,
 		`id="offlineSpeedBtn"`,
+		`id="offlineSubtitleBtn"`,
+		`id="offlineSubtitleMenu"`,
 		`id="offlineMuteBtn"`,
 		`id="offlineFullscreenBtn"`,
 		`id="offlineDanmakuTools"`,
@@ -39,12 +41,14 @@ func TestOfflineShellAndServiceWorkerRoutes(t *testing.T) {
 		`id="i-danmaku"`,
 		`id="i-danmaku-off"`,
 		`id="i-refresh"`,
+		`id="i-subtitles"`,
 		`id="i-play"`,
 		`id="i-pause"`,
 		`id="offlineGrid"`,
 		`id="emptyState"`,
 		`mikufans.videoCache.v1`,
 		`mikufans-media-v1`,
+		`__mikufans_cache__/subtitle/`,
 		`offline?video=`,
 		`data-i18n="listTitle"`,
 		`window.OfflineDanmaku`,
@@ -85,7 +89,7 @@ func TestOfflineShellAndServiceWorkerRoutes(t *testing.T) {
 		t.Fatalf("Service-Worker-Allowed = %q, want /", got)
 	}
 	for _, want := range []string{
-		"mikufans-offline-shell-v7",
+		"mikufans-offline-shell-v8",
 		"skipWaiting",
 		"clients.claim",
 		"request.mode !== 'navigate'",

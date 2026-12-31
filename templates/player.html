@@ -11,6 +11,7 @@
         <div class="dm-studio-panel" id="dmPanelVisual" role="tabpanel" aria-labelledby="dmTabVisual">
             <div class="dm-studio-layout">
                 <div class="dm-studio-preview">
+                    <p class="dm-mobile-editing-tip">{{T "studio.mobile_drag_tip"}}</p>
                     <p class="dm-stage-tip">{{T "studio.drag_tip"}}</p>
                 </div>
                 <div class="dm-studio-controls">
@@ -521,6 +522,7 @@
             <input type="text" id="danmakuInput" maxlength="100"
                    placeholder="{{if .user}}{{T "player.danmaku_placeholder"}}{{else}}{{T "player.danmaku_placeholder_login"}}{{end}}"
                    {{if not .user}}readonly aria-disabled="true"{{end}}>
+            <div class="dm-bar-secondary">
             <div class="danmaku-colors" id="danmakuColors" role="group" aria-label="{{T "player.color"}}">
                 {{range $i, $c := .danmakuColors}}
                 <button type="button" class="danmaku-color{{if eq $i 0}} active{{end}}"
@@ -580,6 +582,7 @@
                 </select>
                 <div class="dm-select-menu" id="dmSizeMenu" role="listbox" aria-label="{{T "player.size_tooltip" "size" (T "player.size_m")}}" hidden></div>
             </span>
+            </div>
             <button class="dm-icon-btn primary" id="danmakuSend" type="button" aria-label="{{T "player.send"}}" data-tooltip="{{T "player.send"}}"
                     {{if not .user}}disabled{{end}}>
                 <svg class="ui-icon" aria-hidden="true"><use href="#i-send"></use></svg>
@@ -650,6 +653,12 @@
             </div>
         </div>
 
+        <div class="watch-mobile-tabs" id="watchMobileTabs" role="tablist" aria-label="{{T "player.mobile_tabs_aria"}}" hidden>
+            <button class="watch-mobile-tab active" id="watchTabOverview" type="button" role="tab" aria-selected="true" aria-controls="watchMobileOverviewPanel" data-watch-tab="overview" tabindex="0">{{T "player.mobile_tab_overview"}}</button>
+            <button class="watch-mobile-tab" id="watchTabComments" type="button" role="tab" aria-selected="false" aria-controls="commentsSection" data-watch-tab="comments" tabindex="-1">{{T "player.mobile_tab_comments"}}</button>
+            <button class="watch-mobile-tab" id="watchTabDanmaku" type="button" role="tab" aria-selected="false" aria-controls="watchMobileDmPanel" data-watch-tab="danmaku" tabindex="-1">{{T "player.mobile_tab_danmaku"}}</button>
+        </div>
+
         <div class="uploader-row">
             {{if .targets.Username}}
             <button class="user-trigger user-trigger-uploader" type="button" data-user-preview="{{.targets.Username}}" aria-haspopup="dialog" aria-label="{{T "user_preview.open" "name" (or .targets.DisplayName .targets.Username)}}">
@@ -667,6 +676,7 @@
             {{end}}
         </div>
 
+        <div class="watch-mobile-overview" id="watchMobileOverviewPanel" data-watch-panel="overview">
         {{$isOwner := and .user (eq .user .targets.Username)}}
         {{$showDescription := and .targets.FeatureAISummary (or .showSummary $isOwner)}}
         {{$showTags := and .targets.FeatureAITags .targets.Tags}}
@@ -709,7 +719,11 @@
             </form>
         </section>
         {{end}}
-        <section class="comments-panel" id="commentsSection" data-owner="{{.targets.Username}}" data-count="{{.commentCount}}" data-comment-etag="{{.commentEtag}}">
+            <div class="watch-mobile-related-slot" id="watchMobileRelatedSlot" hidden></div>
+            <p class="panel watch-mobile-empty" id="watchMobileOverviewEmpty" hidden>{{T "player.mobile_overview_empty"}}</p>
+        </div>
+
+        <section class="comments-panel" id="commentsSection" data-owner="{{.targets.Username}}" data-count="{{.commentCount}}" data-comment-etag="{{.commentEtag}}" data-watch-panel="comments">
             <div class="comment-topbar">
                 <h3 id="commentTitle">{{T "comments.title_count" "count" .commentCount}}</h3>
                 <div class="comment-topbar-actions">
@@ -766,6 +780,7 @@
             </div>
             <script type="application/json" id="commentsData">{{js .comments}}</script>
         </section>
+        <div class="watch-mobile-dm-panel" id="watchMobileDmPanel" role="tabpanel" aria-labelledby="watchTabDanmaku" data-watch-panel="danmaku" hidden></div>
         {{end}}
     </div>
 
@@ -796,7 +811,8 @@
         </section>
         {{end}}
         {{if .records}}
-        <h3>{{T "player.up_next"}}</h3>
+        <section class="watch-related" id="relatedVideos" aria-labelledby="relatedVideosTitle">
+        <h3 id="relatedVideosTitle">{{T "player.up_next"}}</h3>
         {{range .records}}
         <div class="side-item">
             <a class="side-thumb" href="/player/{{.Filename}}" aria-label="{{.Title}}">
@@ -813,6 +829,7 @@
             </div>
         </div>
         {{end}}
+        </section>
         {{end}}
     </aside>
 </div>
@@ -1576,6 +1593,20 @@
 
     function positionSettingsPanel() {
         if (!settingsPanel || !settingsBtn) return;
+        const mobileSheet = document.body.classList.contains('watch-mobile-tabs-ready')
+            && window.matchMedia && window.matchMedia('(max-width: 760px)').matches;
+        if (mobileSheet) {
+            // Phones use a fixed bottom sheet (see style.css) because the
+            // pinned video leaves no room above the composer. Clear the
+            // desktop anchor math so it cannot displace the sheet.
+            settingsPanel.style.width = '';
+            settingsPanel.style.left = '';
+            settingsPanel.style.removeProperty('max-height');
+            settingsPanel.style.removeProperty('overflow-y');
+            settingsPanel.classList.remove('is-below');
+            settingsPanel.dataset.side = 'sheet';
+            return;
+        }
         // The panel is always anchored directly above the settings icon by CSS.
         // JS only clamps X so a too-wide panel cannot briefly widen the mobile
         // layout viewport. There is no above/below switch, no Y-axis math, no
@@ -1792,6 +1823,7 @@
 <script type="application/json" id="favoriteFoldersData">{{js .favoriteFoldersData}}</script>
 <script src="{{asset "favorites.js"}}"></script>
 <script src="{{asset "cache.js"}}"></script>
+<script src="{{asset "watch-mobile-tabs.js"}}"></script>
 {{else}}
 <script>
     const FILENAME = {{js .filename}};

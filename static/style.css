@@ -3728,7 +3728,7 @@ body.cover-crop-open { overflow: hidden; }
 .dm-side-kind.kind-advanced { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); color: var(--accent-ink); }
 .dm-side-kind.kind-bas { border-color: rgba(66, 230, 222, 0.5); color: #5ff4ec; }
 .dm-side-empty { margin: 0; padding: 26px 16px; color: var(--muted); font-size: 12.5px; line-height: 1.6; text-align: center; }
-.danmaku-side + h3 { margin-top: 20px; }
+.watch-related > h3 { margin-top: 20px; }
 
 /* ------------------------------------------------ advanced danmaku studio */
 .danmaku-pro { line-height: 1.12; white-space: pre; text-align: left; font-weight: 400; font-variant-ligatures: none; font-kerning: none; }
@@ -5667,4 +5667,346 @@ body.folder-dragging, body.folder-dragging * {
 @media (max-width: 380px) {
     .publish-banner-copy { gap: 8px; }
     .publish-banner-icon { width: 30px; height: 30px; }
+}
+
+/* ============================================================
+   Mobile watch page: three-section tab bar + touch-first editor
+   (<=760px). Desktop keeps the original single-column flow and
+   every rule below is scoped to body.watch-mobile-tabs-ready.
+   ============================================================ */
+.watch-mobile-tabs { display: none; }
+.watch-mobile-overview { display: contents; }
+.watch-mobile-related-slot { min-width: 0; }
+.watch-mobile-dm-panel { display: none; }
+.watch-mobile-empty { display: none; }
+.watch-related { min-width: 0; }
+.dm-bar-secondary { display: contents; }
+.dm-mobile-editing-tip { display: none; }
+.vctl-text,
+.vctl-quality-btn > span { white-space: nowrap; }
+
+@media (max-width: 760px) {
+    /* --- slimmer header, page rhythm and title --- */
+    body.watch-mobile-tabs-ready .site-header { gap: 8px 10px; padding: 8px 12px; }
+    body.watch-mobile-tabs-ready .brand { gap: 7px; font-size: 18px; }
+    body.watch-mobile-tabs-ready .brand-logo { height: 42px; }
+    body.watch-mobile-tabs-ready .page { padding: 12px 12px 28px; }
+    body.watch-mobile-tabs-ready .search input[type="text"] { font-size: 16px; }
+    body.watch-mobile-tabs-ready .watch-title { font-size: 19px; line-height: 1.4; margin: 12px 0 8px; }
+    body.watch-mobile-tabs-ready .watch-engagement { gap: 8px; margin-bottom: 10px; }
+    body.watch-mobile-tabs-ready .watch-engagement-main { gap: 6px 8px; }
+    body.watch-mobile-tabs-ready .watch-library-actions { gap: 6px; }
+    body.watch-mobile-tabs-ready .reaction-btn,
+    body.watch-mobile-tabs-ready .library-btn { min-height: 38px; padding: 5px 9px; font-size: 12.5px; }
+    body.watch-mobile-tabs-ready .watch-view-stats { font-size: 12px; }
+    body.watch-mobile-tabs-ready .uploader-row { margin: 10px 0 0; font-size: 12.5px; }
+    body.watch-mobile-tabs-ready .uploader-row .avatar { width: 32px; height: 32px; }
+    body.watch-mobile-tabs-ready .watch-mobile-overview {
+        display: block;
+        min-height: calc(100vh - var(--watch-mobile-header-h, 0px) - var(--watch-mobile-tabs-h, 0px) - 56px);
+    }
+    body.watch-mobile-tabs-ready .watch-mobile-overview .panel { margin-top: 14px; padding: 14px; }
+    body.watch-mobile-tabs-ready .watch-mobile-overview .summary-box { font-size: 13.5px; }
+    body.watch-mobile-tabs-ready .watch-mobile-related-slot .watch-related > h3 { margin-top: 16px; }
+    body.watch-mobile-tabs-ready .watch-mobile-related-slot .side-title {
+        font-size: 13.5px;
+        /* Long unbreakable words in an up-next title must wrap inside the
+           card instead of widening the phone layout viewport. */
+        overflow-wrap: anywhere;
+        word-break: break-word;
+    }
+    body.watch-mobile-tabs-ready .watch-mobile-related-slot .side-item { margin-bottom: 12px; }
+    body.watch-mobile-tabs-ready .watch-mobile-empty:not([hidden]) { display: block; color: var(--muted); font-size: 13px; line-height: 1.6; }
+    body.watch-mobile-tabs-ready .comments-panel {
+        margin-top: 12px;
+        min-height: calc(100vh - var(--watch-mobile-header-h, 0px) - var(--watch-mobile-tabs-h, 0px) - 8px);
+    }
+    body.watch-mobile-tabs-ready .ask-form input { min-height: 44px; font-size: 16px; }
+    body.watch-mobile-tabs-ready .comment-form textarea { font-size: 16px; }
+    body.watch-mobile-tabs-ready .reply-form textarea { font-size: 16px; }
+
+    /* --- three-section tab bar (sticky below the header, or below the pinned video) --- */
+    body.watch-mobile-tabs-ready .watch-mobile-tabs:not([hidden]) {
+        position: sticky;
+        top: var(--watch-mobile-header-h, 0px);
+        z-index: 80;
+        display: flex;
+        gap: 4px;
+        margin: 10px 0 0;
+        padding: 4px;
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        background: var(--panel);
+        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.10);
+    }
+    body.watch-mobile-tabs-ready .watch-mobile-tabs.is-stuck { box-shadow: 0 8px 22px rgba(0, 0, 0, 0.22); }
+    body.watch-mobile-tabs-ready .watch-mobile-tab {
+        flex: 1 1 0;
+        min-width: 0;
+        min-height: 44px;
+        padding: 0 6px;
+        border: 0;
+        border-radius: 10px;
+        background: transparent;
+        color: var(--muted);
+        font: inherit;
+        font-size: 13px;
+        font-weight: 700;
+        line-height: 1.2;
+        white-space: nowrap;
+        cursor: pointer;
+        -webkit-tap-highlight-color: transparent;
+        transition: background-color 0.16s ease, color 0.16s ease, transform 0.14s var(--ease-out);
+    }
+    body.watch-mobile-tabs-ready .watch-mobile-tab:active { transform: scale(0.98); }
+    body.watch-mobile-tabs-ready .watch-mobile-tab.active {
+        background: var(--accent);
+        color: var(--on-accent);
+        box-shadow: 0 2px 8px color-mix(in srgb, var(--accent) 34%, transparent);
+    }
+    body.watch-mobile-tabs-ready .watch-mobile-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+    /* --- Danmaku section: pin the video + tab bar while it owns the viewport --- */
+    body.watch-mobile-tabs-ready.watch-mobile-dm .site-header { position: static; }
+    body.watch-mobile-tabs-ready.watch-mobile-dm .player-wrap { position: sticky; top: 0; z-index: 50; }
+    body.watch-mobile-tabs-ready.watch-mobile-dm .watch-mobile-tabs { top: var(--watch-player-h, 0px); }
+    body.watch-mobile-tabs-ready .watch-mobile-dm-panel:not([hidden]) {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        min-width: 0;
+        min-height: calc(100vh - var(--watch-player-h, 0px) - var(--watch-mobile-tabs-h, 0px) - 8px);
+        margin-top: 12px;
+    }
+    /* Editing: the whole video becomes the stage; controls/resume/badge step
+       aside so the text can be grabbed anywhere. The bottom studio footer
+       stays sticky for preview/send. */
+    body.watch-mobile-tabs-ready.watch-mobile-dm-editing .player-wrap .video-controls,
+    body.watch-mobile-tabs-ready.watch-mobile-dm-editing .player-wrap .watch-resume,
+    body.watch-mobile-tabs-ready.watch-mobile-dm-editing .player-wrap .dm-stage-badge { display: none !important; }
+    body.watch-mobile-tabs-ready.watch-mobile-dm-editing .player-wrap > .dm-video-stage .dm-stage-item::before {
+        content: "";
+        position: absolute;
+        inset: -14px;
+        pointer-events: auto;
+    }
+    /* Leaving the Danmaku tab while a send is in flight closes the studio
+       logically; never let its stage leak over Overview/Comments. */
+    body.watch-mobile-tabs-ready:not(.watch-mobile-dm) .player-wrap > .dm-video-stage,
+    body.watch-mobile-tabs-ready:not(.watch-mobile-dm) .player-wrap > .dm-preview-layer { display: none !important; }
+
+    /* --- ordinary danmaku composer: two compact rows --- */
+    body.watch-mobile-tabs-ready .danmaku-bar {
+        display: grid;
+        grid-template-columns: 44px 44px minmax(0, 1fr) 44px;
+        grid-template-areas:
+            "toggle settings input send"
+            "secondary secondary secondary secondary";
+        gap: 8px;
+        margin-top: 0;
+        padding: 8px;
+        border-radius: 14px;
+    }
+    body.watch-mobile-tabs-ready .danmaku-bar > #danmakuToggle { grid-area: toggle; }
+    body.watch-mobile-tabs-ready .danmaku-bar > .dm-settings-wrap { grid-area: settings; }
+    body.watch-mobile-tabs-ready .danmaku-bar > #danmakuInput {
+        grid-area: input;
+        width: 100%;
+        min-width: 0;
+        height: 44px;
+        min-height: 44px;
+        padding: 8px 12px;
+        font-size: 16px;
+    }
+    body.watch-mobile-tabs-ready .danmaku-bar > #danmakuSend { grid-area: send; }
+    body.watch-mobile-tabs-ready .danmaku-bar > #danmakuToggle,
+    body.watch-mobile-tabs-ready .danmaku-bar > #danmakuSend,
+    body.watch-mobile-tabs-ready .danmaku-bar > .dm-settings-wrap { width: 44px; height: 44px; }
+    body.watch-mobile-tabs-ready .danmaku-bar > .dm-settings-wrap .dm-icon-btn { width: 44px; height: 44px; }
+    body.watch-mobile-tabs-ready .dm-bar-secondary {
+        grid-area: secondary;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+        overflow: visible;
+    }
+    body.watch-mobile-tabs-ready .dm-bar-secondary > * { flex: 0 0 auto; }
+    body.watch-mobile-tabs-ready .dm-bar-secondary > .danmaku-colors {
+        flex: 1 1 auto;
+        min-width: 0;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        overflow-y: hidden;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+        padding: 1px 0;
+    }
+    body.watch-mobile-tabs-ready .dm-bar-secondary > .danmaku-colors::-webkit-scrollbar { display: none; }
+    body.watch-mobile-tabs-ready .danmaku-color { flex: 0 0 auto; width: 40px; height: 40px; }
+    body.watch-mobile-tabs-ready .danmaku-color .color-dot { width: 24px; height: 24px; }
+    body.watch-mobile-tabs-ready .dm-bar-secondary > .dm-custom-color,
+    body.watch-mobile-tabs-ready .dm-bar-secondary > .dm-icon-select { width: 44px; height: 44px; }
+
+    /* The two large popovers cannot open upwards under the pinned video on a
+       phone, so they become bottom sheets (desktop keeps them anchored above). */
+    body.watch-mobile-tabs-ready .dm-settings-popover,
+    body.watch-mobile-tabs-ready .dm-color-popover {
+        position: fixed;
+        top: auto;
+        left: 10px;
+        right: 10px;
+        bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+        width: auto;
+        max-height: min(72vh, 560px);
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        z-index: 140;
+        border-radius: 16px;
+    }
+    body.watch-mobile-tabs-ready .dm-settings-popover { padding: 12px 14px 14px; }
+    body.watch-mobile-tabs-ready .dm-settings-popover .dm-settings-head strong { font-size: 14px; }
+    body.watch-mobile-tabs-ready .dm-settings-close { width: 40px; height: 40px; font-size: 22px; }
+    body.watch-mobile-tabs-ready .dm-settings-popover .dm-check { min-height: 40px; gap: 7px; font-size: 13px !important; }
+    body.watch-mobile-tabs-ready .dm-settings-popover .dm-check input { width: 18px; height: 18px; }
+    body.watch-mobile-tabs-ready .dm-settings-popover .dm-setting-row { min-height: 40px; grid-template-columns: 74px minmax(0, 1fr); gap: 6px; }
+    body.watch-mobile-tabs-ready .dm-settings-popover .dm-setting-row > label { font-size: 12.5px; }
+    body.watch-mobile-tabs-ready .dm-settings-popover .dm-setting-number input { width: 56px; min-height: 36px; padding: 4px 6px; font-size: 16px; }
+    body.watch-mobile-tabs-ready .dm-settings-popover .blocked-word-input { min-height: 40px; font-size: 16px; }
+    body.watch-mobile-tabs-ready .dm-settings-popover .blocked-add-btn { min-height: 40px; padding: 4px 10px; font-size: 12.5px; }
+    body.watch-mobile-tabs-ready .dm-settings-popover .dm-settings-scope .dm-check { font-size: 12.5px !important; }
+    body.watch-mobile-tabs-ready .dm-settings-popover .dm-settings-foot .btn.small { min-height: 40px; padding: 5px 12px; font-size: 12.5px; }
+    body.watch-mobile-tabs-ready .dm-color-popover { padding: 12px; }
+    body.watch-mobile-tabs-ready .dm-color-hex { min-height: 40px; font-size: 16px; }
+    body.watch-mobile-tabs-ready .dm-color-done { min-height: 40px; font-size: 13px; }
+
+    /* --- danmaku side: list + studio tabs, touch-sized rows --- */
+    body.watch-mobile-tabs-ready .danmaku-side { border-radius: 14px; }
+    body.watch-mobile-tabs-ready .danmaku-side-tab { min-height: 44px; padding: 10px 12px; font-size: 13.5px; }
+    body.watch-mobile-tabs-ready .dm-side-list-head { position: static; }
+    body.watch-mobile-tabs-ready .dm-side-item { min-height: 44px; padding: 10px 46px 10px 12px; font-size: 13.5px; }
+    body.watch-mobile-tabs-ready .dm-side-delete { width: 38px; height: 38px; right: 4px; }
+    body.watch-mobile-tabs-ready .dm-side-confirm-btn { min-height: 40px; padding: 6px 12px; font-size: 12.5px; }
+    body.watch-mobile-tabs-ready .dm-side-text { font-size: 13px; }
+    body.watch-mobile-tabs-ready .dm-side-time { font-size: 12px; }
+
+    /* --- advanced studio: 44px steppers and 16px fields (no iOS focus zoom) --- */
+    body.watch-mobile-tabs-ready .dm-studio-tab { min-height: 44px; padding: 10px 14px; font-size: 14px; }
+    body.watch-mobile-tabs-ready .dm-studio-tabbar { padding: 2px 4px 0 8px; }
+    body.watch-mobile-tabs-ready .dm-studio-panel { padding: 10px 12px 6px; }
+    body.watch-mobile-tabs-ready .dm-studio-preview { display: block; }
+    body.watch-mobile-tabs-ready .dm-stage-tip { display: none; }
+    body.watch-mobile-tabs-ready .dm-mobile-editing-tip {
+        display: block;
+        margin: 0 0 10px;
+        padding: 8px 10px;
+        border: 1px dashed color-mix(in srgb, var(--accent) 42%, var(--border));
+        border-radius: 10px;
+        background: color-mix(in srgb, var(--accent) 7%, var(--panel-2));
+        color: var(--muted);
+        font-size: 12px;
+        line-height: 1.55;
+    }
+    body.watch-mobile-tabs-ready .dm-control-grid { gap: 12px 10px; }
+    body.watch-mobile-tabs-ready .dm-control label { margin-bottom: 5px; font-size: 12.5px; }
+    body.watch-mobile-tabs-ready .dm-control-head { gap: 6px 8px; margin-bottom: 5px; }
+    body.watch-mobile-tabs-ready .dm-step-group { gap: 4px; }
+    body.watch-mobile-tabs-ready .dm-step-btn {
+        width: 44px;
+        height: 44px;
+        border-color: var(--border);
+        border-radius: 10px;
+        background: var(--panel-2);
+        color: var(--text);
+        font-size: 20px;
+    }
+    body.watch-mobile-tabs-ready .dm-control .dm-step-group .dm-number-input {
+        width: 68px;
+        min-height: 44px;
+        padding: 4px 6px;
+        border-color: var(--border);
+        border-radius: 10px;
+        background: var(--panel-2);
+        font-size: 16px;
+    }
+    body.watch-mobile-tabs-ready .dm-number-unit { min-width: 12px; font-size: 12px; }
+    body.watch-mobile-tabs-ready .dm-control input[type="text"],
+    body.watch-mobile-tabs-ready .dm-control input[type="number"],
+    body.watch-mobile-tabs-ready .dm-control select { min-height: 44px; padding: 8px 10px; border-radius: 10px; font-size: 16px; }
+    body.watch-mobile-tabs-ready .dm-control input[type="color"] { height: 44px; border-radius: 10px; }
+    body.watch-mobile-tabs-ready .dm-control textarea {
+        min-height: 92px;
+        max-height: 260px;
+        padding: 9px 10px;
+        border-radius: 10px;
+        font-size: 16px;
+        line-height: 1.5;
+    }
+    body.watch-mobile-tabs-ready .dm-control-hint { margin-top: 6px; font-size: 12px; line-height: 1.55; }
+    body.watch-mobile-tabs-ready .dm-slider-control input[type="range"] { height: 28px; margin: 7px 0 2px; }
+    body.watch-mobile-tabs-ready .dm-toggles { gap: 0 20px; padding-top: 0; }
+    body.watch-mobile-tabs-ready .dm-check { min-height: 44px; gap: 8px; font-size: 13.5px !important; }
+    body.watch-mobile-tabs-ready .dm-check input { width: 20px; height: 20px; }
+    body.watch-mobile-tabs-ready .dm-keyframe-bar { gap: 8px; margin-top: 10px; }
+    body.watch-mobile-tabs-ready .dm-field-label { font-size: 12.5px; }
+    body.watch-mobile-tabs-ready .dm-keyframes { flex-wrap: nowrap; max-width: 100%; overflow-x: auto; padding: 2px 0 4px; scrollbar-width: none; }
+    body.watch-mobile-tabs-ready .dm-keyframes::-webkit-scrollbar { display: none; }
+    body.watch-mobile-tabs-ready .dm-kf-btn { flex: 0 0 auto; min-height: 44px; padding: 8px 12px; font-size: 13px; }
+    body.watch-mobile-tabs-ready .dm-keyframe-bar .btn { min-height: 44px; padding: 6px 12px; font-size: 13px; }
+    body.watch-mobile-tabs-ready .dm-keyframe-bar .link { display: inline-flex; align-items: center; min-height: 44px; padding: 0 4px; font-size: 13px; }
+    body.watch-mobile-tabs-ready .dm-keyframe-fields { margin-top: 10px; padding: 10px 10px 12px; border-radius: 12px; }
+    body.watch-mobile-tabs-ready .dm-keyframe-fields legend { font-size: 12.5px; }
+    body.watch-mobile-tabs-ready .dm-bas-hint { font-size: 12.5px; line-height: 1.6; }
+    body.watch-mobile-tabs-ready .dm-bas-input { min-height: 220px; padding: 10px 12px; font-size: 16px; line-height: 1.55; }
+    body.watch-mobile-tabs-ready .dm-bas-actions { gap: 8px; }
+    body.watch-mobile-tabs-ready .dm-bas-actions .btn { min-height: 44px; padding: 8px 12px; font-size: 13px; }
+    body.watch-mobile-tabs-ready .dm-studio-side .dm-studio-footer {
+        gap: 8px 10px;
+        padding: 10px 12px calc(12px + env(safe-area-inset-bottom, 0px));
+        background: color-mix(in srgb, var(--panel) 96%, transparent);
+        -webkit-backdrop-filter: blur(10px);
+        backdrop-filter: blur(10px);
+    }
+    body.watch-mobile-tabs-ready .dm-time-row { gap: 8px; }
+    body.watch-mobile-tabs-ready .dm-time-label { font-size: 12.5px; }
+    body.watch-mobile-tabs-ready .dm-time-row input.dm-time-input { width: 108px; min-height: 44px; padding: 8px 10px; font-size: 16px; }
+    body.watch-mobile-tabs-ready .dm-time-row .dm-time-now.btn { min-height: 44px; padding: 8px 10px; font-size: 13px; }
+    body.watch-mobile-tabs-ready .dm-time-hint { display: none; }
+    body.watch-mobile-tabs-ready .dm-studio-footer .form-status { min-height: 0; font-size: 12.5px; }
+    body.watch-mobile-tabs-ready .dm-studio-footer .form-status:empty { display: none; }
+    body.watch-mobile-tabs-ready .dm-studio-actions { gap: 8px; }
+    body.watch-mobile-tabs-ready .dm-studio-actions .btn { min-height: 48px; padding: 11px 14px; border-radius: 12px; font-size: 14px; }
+
+    /* --- video controls: one row, quality label never wraps --- */
+    body.watch-mobile-tabs-ready .video-controls { padding: 24px 8px 6px; }
+    body.watch-mobile-tabs-ready .vctl-row { flex-wrap: nowrap; gap: 2px; min-height: 38px; }
+    body.watch-mobile-tabs-ready .vctl-btn { width: 34px; height: 34px; }
+    body.watch-mobile-tabs-ready .vctl-play { width: 38px; height: 38px; }
+    body.watch-mobile-tabs-ready .vctl-time { gap: 3px; padding: 0 3px; font-size: 11.5px; }
+    body.watch-mobile-tabs-ready .vctl-text { min-width: 32px; padding: 0 5px; font-size: 12px; }
+    body.watch-mobile-tabs-ready .vctl-volume { display: none; }
+    body.watch-mobile-tabs-ready .vctl-spacer { min-width: 0; }
+}
+
+@media (max-width: 420px) {
+    body.watch-mobile-tabs-ready .watch-mobile-tab { padding: 0 4px; font-size: 12.5px; }
+    body.watch-mobile-tabs-ready #videoPipBtn { display: none !important; }
+    body.watch-mobile-tabs-ready .vctl-row { gap: 1px; }
+    body.watch-mobile-tabs-ready .vctl-btn { width: 33px; height: 34px; }
+    body.watch-mobile-tabs-ready .vctl-play { width: 36px; height: 36px; }
+    body.watch-mobile-tabs-ready .vctl-text { min-width: 30px; padding: 0 4px; font-size: 12px; }
+    body.watch-mobile-tabs-ready .vctl-time { gap: 2px; padding: 0 2px; font-size: 11px; }
+}
+
+@media (max-width: 360px) {
+    body.watch-mobile-tabs-ready .watch-mobile-tab { font-size: 12px; }
+    body.watch-mobile-tabs-ready #videoSpeedWrap { display: none !important; }
+    body.watch-mobile-tabs-ready .vctl-time { font-size: 10.5px; }
+    body.watch-mobile-tabs-ready .vctl-btn { width: 32px; }
+}
+
+/* 320px phones: raise the resume triangle 14px so the 62px glyph stays clear
+   of the taller compact control bar (at 375px it already clears naturally). */
+@media (max-width: 340px) {
+    body.watch-mobile-tabs-ready .watch-resume { top: calc(50% - 42px); }
 }

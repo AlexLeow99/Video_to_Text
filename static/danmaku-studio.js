@@ -1238,7 +1238,12 @@
         renderStudioPreview();
         var activeStudioTab = tabs.filter(function (tab) { return tab.dataset.dmTab === activeTab; })[0];
         if (activeStudioTab) activeStudioTab.focus({ preventScroll: true });
-        if (sidePanel && window.matchMedia && window.matchMedia('(max-width: 1000px)').matches) {
+        if (window.WatchMobileTabs && window.WatchMobileTabs.isMobile && window.WatchMobileTabs.isMobile()) {
+            // The mobile tab controller owns the scroll position: it keeps the
+            // sticky video + tab bar in view and brings the panel (and its
+            // editing controls) directly underneath them.
+            if (window.WatchMobileTabs.reveal) window.WatchMobileTabs.reveal();
+        } else if (sidePanel && window.matchMedia && window.matchMedia('(max-width: 1000px)').matches) {
             var header = document.querySelector('.site-header');
             var headerHeight = header ? header.getBoundingClientRect().height : 0;
             var panelTop = sidePanel.getBoundingClientRect().top + (window.pageYOffset || document.documentElement.scrollTop || 0);

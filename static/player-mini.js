@@ -101,6 +101,12 @@
         return !!(studio && !studio.hidden);
     }
     function blocked() {
+        // In the phone tab layout the mini is only allowed in Overview.
+        // Comments needs its reply forms/actions unobstructed, and Danmaku
+        // pins the real player to the top instead. The tab controller emits
+        // watch:tabschange when switching tabs.
+        if (document.body.classList.contains('watch-mobile-dm')
+            || document.body.classList.contains('watch-mobile-comments')) return true;
         if (studioOpen()) return true;
         if (document.fullscreenElement || document.webkitFullscreenElement) return true;
         if (document.pictureInPictureElement) return true;
@@ -547,6 +553,7 @@
         }).observe(headerEl);
     }
     document.addEventListener('auth:login', scheduleUpdate);
+    document.addEventListener('watch:tabschange', scheduleUpdate);
     document.addEventListener('video:stagechange', function () {
         // Seamless quality handover: the new <video> is already playing (or
         // paused) at the same timestamp; refresh the mini chrome and sizing.

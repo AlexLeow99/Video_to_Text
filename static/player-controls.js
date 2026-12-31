@@ -213,6 +213,20 @@
     }
     function positionColorPicker() {
         if (!colorPicker || !colorBtn || colorPicker.hidden) return;
+        var mobileSheet = document.body.classList.contains('watch-mobile-tabs-ready')
+            && window.matchMedia && window.matchMedia('(max-width: 760px)').matches;
+        if (mobileSheet) {
+            // Phones show the picker as a fixed bottom sheet (CSS); clear the
+            // desktop anchor offset so it fills the sheet inset instead.
+            colorPicker.style.width = '';
+            colorPicker.style.left = '';
+            colorPicker.style.removeProperty('top');
+            colorPicker.style.removeProperty('max-height');
+            colorPicker.style.removeProperty('overflow-y');
+            colorPicker.classList.remove('is-below');
+            colorPicker.dataset.side = 'sheet';
+            return;
+        }
         // The picker is always anchored directly above the palette button by
         // CSS. JS only clamps X so a narrow viewport cannot overflow; there is
         // no above/below switch and no Y-axis math (same rule as the settings

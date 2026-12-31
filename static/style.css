@@ -3126,7 +3126,7 @@ body.cover-crop-open { overflow: hidden; }
 .field-label-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 4px; }
 .field-label-row label { margin: 0; }
 .edit-note { margin: 0; padding: 9px 11px; border: 1px dashed var(--border); border-radius: 9px; font-size: 12.5px; line-height: 1.55; background: var(--panel); }
-.tags-module { margin-top: 16px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); }
+.tags-module { margin: 16px 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); }
 .tags-module .field-label-row { margin-bottom: 4px; }
 .tags-module .field-label-row label { color: var(--text); font-size: 14px; font-weight: 600; }
 .field-hint { margin: 0 0 7px; font-size: 12px; line-height: 1.55; }

@@ -13,6 +13,7 @@
         BAS_MAX_OBJECTS: 24,
         BAS_MAX_SET_BLOCKS: 160,
         BAS_MAX_CONTENT: 1000,
+        ADV_MAX_CONTENT: 64000,
         ADV_MAX_KEYFRAMES: 12,
         ADV_MIN_DURATION: 0.2,
         ADV_MAX_DURATION: 60
@@ -162,7 +163,7 @@
                    only an all-whitespace content is rejected. CRLF/CR input is
                    normalized to LF so every renderer sees the same lines. */
                 var content = effect.content.replace(/\r\n?/g, '\n');
-                if (!content.trim() || Array.from(content).length > 200) add('content', 'INVALID_CONTENT', 'content must be 1-200 characters');
+                if (!content.trim() || Array.from(content).length > LIMITS.ADV_MAX_CONTENT) add('content', 'INVALID_CONTENT', 'content must be 1-' + LIMITS.ADV_MAX_CONTENT + ' characters');
                 else value.content = content;
             }
         }

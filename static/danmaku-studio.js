@@ -73,6 +73,9 @@
     var previewing = false;
     var previewFrame = 0;
     var videoPreviewEl = null;
+    var previewEls = [];            // BAS preview objects: [{ el, obj }]
+    var previewMode = 'visual';     // 'visual' or 'bas'
+    var previewEnd = 0;             // seconds until the running preview finishes
     var previewAnchor = 0;
     var sendTime = 0;
     var previousFocus = null;
@@ -84,6 +87,7 @@
     var dragX = 0;
     var dragY = 0;
     var dragPointerType = 'mouse';
+    var TEXTAREA_MAX_HEIGHT = 260;
     var pendingDeleteId = null;
     var deletingId = null;
     var TRASH_ICON = '<svg class="dm-side-delete-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4.5h6V7M6.5 7l.9 12.2h9.2L17.5 7M10 10.5v5.5M14 10.5v5.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -178,14 +182,19 @@
         setTimeInputValue(parsed);
         return sendTime;
     }
+    function truncateListText(value) {
+        var chars = Array.from(String(value || ''));
+        if (chars.length <= 160) return chars.join('');
+        return chars.slice(0, 160).join('') + '…';
+    }
     function danmakuListText(item) {
         if (item.kind === 'bas') {
             var source = String(item.bas || '');
             var match = /(?:^|[;\n])\s*content\s*=\s*"([^"\n]+)"/.exec(source)
                 || /(?:^|[;\n])\s*content\s*=\s*'([^'\n]+)'/.exec(source);
-            return match ? match[1] : (item.content || 'BAS');
+            return truncateListText(match ? match[1] : (item.content || 'BAS'));
         }
-        return String(item.content || '').replace(/\s+/g, ' ').trim();
+        return truncateListText(String(item.content || '').replace(/\s+/g, ' ').trim());
     }
     function danmakuKindLabel(kind) {
         kind = kind === 'advanced' || kind === 'bas' ? kind : 'normal';
@@ -460,10 +469,21 @@
     function newKeyframe(t, x, y) {
         return { t: t, x: x, y: y, z: 0, rx: 0, ry: 0, rz: 0, scale: 1, opacity: 1, color: '#ffffff' };
     }
+    /* Text-drawing danmaku can be a large pasted picture: let the field grow
+       with its lines (up to a cap, then it scrolls internally) and shrink back
+       when the content gets shorter, instead of editing a huge drawing in a
+       two-line box. */
+    function syncTextAreaHeight() {
+        if (!textInput) return;
+        textInput.style.height = 'auto';
+        var next = Math.min(Math.max(textInput.scrollHeight + 2, 58), TEXTAREA_MAX_HEIGHT);
+        textInput.style.height = next + 'px';
+    }
     function initDraft() {
         if (initialized) return;
         initialized = true;
         textInput.value = T('studio.default_text');
+        syncTextAreaHeight();
         duration = 4;
         durationInput.value = String(duration);
         // Start with one keyframe: a single frame keeps the text fixed. Adding a
@@ -607,7 +627,14 @@
     function removeVideoPreview() {
         if (videoPreviewEl && videoPreviewEl.parentNode) videoPreviewEl.parentNode.removeChild(videoPreviewEl);
         videoPreviewEl = null;
-        if (previewLayer) previewLayer.hidden = true;
+        previewEls.forEach(function (entry) {
+            if (entry && entry.el && entry.el.parentNode) entry.el.parentNode.removeChild(entry.el);
+        });
+        previewEls = [];
+        if (previewLayer) {
+            previewLayer.hidden = true;
+            previewLayer.removeAttribute('data-preview-mode');
+        }
         var liveLayer = document.getElementById('danmakuLayer');
         if (liveLayer) liveLayer.classList.remove('is-previewing');
     }
@@ -632,25 +659,71 @@
             if (sendTimeInput) sendTimeInput.focus();
             return;
         }
-        var result = DanmakuFX.validateAdvanced(buildEffect());
-        if (!result.ok) {
-            setStatus(TF('studio.bas_invalid', { error: (result.errors && result.errors[0] && (result.errors[0].message || result.errors[0])) || T('studio.invalid_value') }), 'error');
-            return;
-        }
-        var compiled;
-        try { compiled = DanmakuFX.compileAdvanced(result.value); } catch (err) {
-            setStatus(err.message || T('studio.invalid_value'), 'error');
-            return;
+        /* Preview follows the active tab: the visual draft on the keyframe tab,
+           or the parsed BAS text objects (each with its own delay, duration and
+           animation) on the BAS code tab. */
+        var mode = activeTab === 'bas' ? 'bas' : 'visual';
+        var compiled = null;
+        var basObjects = null;
+        var previewDuration = duration;
+        if (mode === 'bas') {
+            var source = String(basInput.value || '').trim();
+            if (!source) {
+                setStatus(T('studio.bas_empty'), 'error');
+                basInput.focus();
+                return;
+            }
+            var parsed;
+            try { parsed = DanmakuFX.parseBAS(source); } catch (err) {
+                setStatus(TF('studio.bas_invalid', { error: err.message || String(err) }), 'error');
+                return;
+            }
+            basObjects = (parsed && parsed.objects) || [];
+            previewDuration = 0;
+            basObjects.forEach(function (obj) {
+                var start = Number(obj.start) || 0;
+                var dur = Number(obj.duration) || 0;
+                if (dur > 0 && start + dur > previewDuration) previewDuration = start + dur;
+            });
+            if (!basObjects.length || !(previewDuration > 0)) {
+                setStatus(TF('studio.bas_invalid', { error: T('studio.invalid_value') }), 'error');
+                return;
+            }
+        } else {
+            var result = DanmakuFX.validateAdvanced(buildEffect());
+            if (!result.ok) {
+                setStatus(TF('studio.bas_invalid', { error: (result.errors && result.errors[0] && (result.errors[0].message || result.errors[0])) || T('studio.invalid_value') }), 'error');
+                return;
+            }
+            try { compiled = DanmakuFX.compileAdvanced(result.value); } catch (err) {
+                setStatus(err.message || T('studio.invalid_value'), 'error');
+                return;
+            }
         }
         removeVideoPreview();
         editPreviewSuppressed = true;
+        previewMode = mode;
+        previewEnd = previewDuration;
         if (previewLayer) {
-            videoPreviewEl = document.createElement('span');
-            videoPreviewEl.className = 'danmaku-item danmaku-pro dm-preview-live';
-            videoPreviewEl.id = 'dmVideoPreview';
-            videoPreviewEl.setAttribute('aria-hidden', 'true');
-            videoPreviewEl.style.visibility = 'hidden';
-            previewLayer.appendChild(videoPreviewEl);
+            previewLayer.setAttribute('data-preview-mode', mode);
+            if (mode === 'bas') {
+                basObjects.forEach(function (obj, index) {
+                    var el = document.createElement('span');
+                    el.className = 'danmaku-item danmaku-pro dm-preview-live';
+                    el.setAttribute('aria-hidden', 'true');
+                    el.setAttribute('data-dm-preview-object', String(index));
+                    el.style.visibility = 'hidden';
+                    previewLayer.appendChild(el);
+                    previewEls.push({ el: el, obj: obj });
+                });
+            } else {
+                videoPreviewEl = document.createElement('span');
+                videoPreviewEl.className = 'danmaku-item danmaku-pro dm-preview-live';
+                videoPreviewEl.id = 'dmVideoPreview';
+                videoPreviewEl.setAttribute('aria-hidden', 'true');
+                videoPreviewEl.style.visibility = 'hidden';
+                previewLayer.appendChild(videoPreviewEl);
+            }
             previewLayer.hidden = false;
             var liveLayer = document.getElementById('danmakuLayer');
             if (liveLayer) liveLayer.classList.add('is-previewing');
@@ -679,23 +752,45 @@
             // A preview is a finite clip: once its own duration has elapsed (or
             // the video ends before it can finish), end it instead of leaving
             // the final frame parked on the player indefinitely.
-            if (elapsed >= duration - 0.0005 || (video && video.ended && elapsed >= -0.0005)) {
+            if (elapsed >= previewEnd - 0.0005 || (video && video.ended && elapsed >= -0.0005)) {
                 stopPreview(T('studio.preview_finished'));
                 return;
             }
             var beforeStart = elapsed < -0.0005;
             var t = beforeStart ? 0 : Math.max(0, elapsed);
-            var state = null;
-            try { state = compiled.evaluate(t); } catch (err) { state = null; }
-            var stageW = stage.clientWidth || (previewLayer ? previewLayer.clientWidth : 0) || (video ? video.clientWidth : 0);
-            var stageH = stage.clientHeight || (previewLayer ? previewLayer.clientHeight : 0) || (video ? video.clientHeight : 0);
-            if (state && stageW && stageH) applyStageState(state, stageW, stageH);
-            if (state && videoPreviewEl && previewLayer && previewLayer.clientWidth) {
-                if (beforeStart) {
-                    videoPreviewEl.style.visibility = 'hidden';
-                } else {
-                    videoPreviewEl.style.visibility = 'visible';
-                    DanmakuRenderer.applyState(videoPreviewEl, state, previewLayer.clientWidth, previewLayer.clientHeight);
+            if (previewMode === 'bas') {
+                var previewW = previewLayer ? previewLayer.clientWidth : 0;
+                var previewH = previewLayer ? previewLayer.clientHeight : 0;
+                previewEls.forEach(function (entry) {
+                    var el = entry.el;
+                    var obj = entry.obj;
+                    if (!el || !obj) return;
+                    var objStart = Number(obj.start) || 0;
+                    var objDuration = Number(obj.duration) || 0;
+                    var local = elapsed - objStart;
+                    if (beforeStart || local < -0.0005 || local > objDuration || !previewW || !previewH) {
+                        el.style.visibility = 'hidden';
+                        return;
+                    }
+                    var basState = null;
+                    try { basState = obj.evaluate(Math.max(0, Math.min(local, objDuration))); } catch (err) { basState = null; }
+                    if (!basState) { el.style.visibility = 'hidden'; return; }
+                    el.style.visibility = 'visible';
+                    DanmakuRenderer.applyState(el, basState, previewW, previewH);
+                });
+            } else {
+                var state = null;
+                try { state = compiled.evaluate(t); } catch (err) { state = null; }
+                var stageW = stage.clientWidth || (previewLayer ? previewLayer.clientWidth : 0) || (video ? video.clientWidth : 0);
+                var stageH = stage.clientHeight || (previewLayer ? previewLayer.clientHeight : 0) || (video ? video.clientHeight : 0);
+                if (state && stageW && stageH) applyStageState(state, stageW, stageH);
+                if (state && videoPreviewEl && previewLayer && previewLayer.clientWidth) {
+                    if (beforeStart) {
+                        videoPreviewEl.style.visibility = 'hidden';
+                    } else {
+                        videoPreviewEl.style.visibility = 'visible';
+                        DanmakuRenderer.applyState(videoPreviewEl, state, previewLayer.clientWidth, previewLayer.clientHeight);
+                    }
                 }
             }
             previewFrame = requestAnimationFrame(tick);
@@ -751,7 +846,7 @@
     fontSize.addEventListener('input', function () { syncBaseLabels(); edited(); });
     fontFamily.addEventListener('change', edited);
     easing.addEventListener('change', edited);
-    textInput.addEventListener('input', edited);
+    textInput.addEventListener('input', function () { edited(); syncTextAreaHeight(); });
     bold.addEventListener('change', edited);
     shadow.addEventListener('change', edited);
     strokeColor.addEventListener('input', edited);
@@ -1101,6 +1196,7 @@
             if (active) active.focus();
         }
         if (activeTab === 'visual') renderStudioPreview();
+        if (activeTab === 'visual') syncTextAreaHeight();
         setStatus('', '');
     }
     tabs.forEach(function (tab) {

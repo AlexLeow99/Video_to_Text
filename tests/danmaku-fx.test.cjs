@@ -82,8 +82,8 @@ test('native text-drawing content keeps line breaks, leading spaces and CRLF nor
     }
     assert.equal(fx.validateAdvanced({ ...nativeEffect(), content: 'A\r\nB\rC' }).value.content, 'A\nB\nC');
     assert.equal(fx.validateAdvanced({ ...nativeEffect(), content: ' \n\t ' }).ok, false, 'whitespace-only text is still invalid');
-    assert.equal(fx.validateAdvanced({ ...nativeEffect(), content: '\n'.repeat(199) + 'x' }).ok, true, '200 runes including line breaks are allowed');
-    assert.equal(fx.validateAdvanced({ ...nativeEffect(), content: '\n'.repeat(200) + 'x' }).ok, false, '201 runes including line breaks are rejected');
+    assert.equal(fx.validateAdvanced({ ...nativeEffect(), content: '\n'.repeat(fx.LIMITS.ADV_MAX_CONTENT - 1) + 'x' }).ok, true, 'the full rune cap including line breaks is allowed');
+    assert.equal(fx.validateAdvanced({ ...nativeEffect(), content: '\n'.repeat(fx.LIMITS.ADV_MAX_CONTENT) + 'x' }).ok, false, 'one rune over the cap is rejected');
 });
 
 test('native validator rejects malformed, unknown or out-of-range effects', () => {
@@ -133,6 +133,24 @@ test('tiny font sizes accept a 200-character single line and clamp at 0.1%', () 
     assert.equal(fx.validateAdvanced({ ...nativeEffect(), font_size: 0.1 }).ok, true, '0.1% is accepted');
     assert.equal(fx.validateAdvanced({ ...nativeEffect(), font_size: 40 }).ok, true, '40% is still accepted');
     assert.equal(fx.validateAdvanced({ ...nativeEffect(), font_size: 40.1 }).ok, false, 'above 40% is rejected');
+});
+
+test('300-character lines and large multi-line text drawings fit the advanced content cap', () => {
+    const line300 = '字'.repeat(300);
+    const single = fx.validateAdvanced({ ...nativeEffect(), content: line300, font_size: 0.4 });
+    assert.equal(single.ok, true, 'a 300-character single line is accepted');
+    assert.equal(Array.from(single.value.content).length, 300);
+    assert.equal(fx.evaluateAdvanced({ ...nativeEffect(), content: line300, font_size: 0.4 }, 0).content, line300);
+    // ~16k characters, like a pasted multi-line character drawing.
+    const art = Array.from({ length: 80 }, (_, i) => (' ' + String(i % 10)).repeat(100)).join('\n');
+    assert.ok(Array.from(art).length > 16000, 'test drawing is larger than the old 200-char limit by a wide margin');
+    const drawing = { ...nativeEffect(), content: art };
+    const big = fx.validateAdvanced(drawing);
+    assert.equal(big.ok, true, 'a large multi-line text drawing is accepted');
+    assert.equal(big.value.content, art, 'large drawing content is preserved exactly');
+    assert.equal(fx.evaluateAdvanced(drawing, 0).content, art);
+    assert.equal(fx.validateAdvanced({ ...nativeEffect(), content: '\n'.repeat(fx.LIMITS.ADV_MAX_CONTENT - 1) + 'x' }).ok, true, 'the 64000-rune cap is accepted');
+    assert.equal(fx.validateAdvanced({ ...nativeEffect(), content: '\n'.repeat(fx.LIMITS.ADV_MAX_CONTENT) + 'x' }).ok, false, '64001 runes are rejected');
 });
 
 const BASIC = `

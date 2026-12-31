@@ -3972,6 +3972,7 @@ body.cover-crop-open { overflow: hidden; }
 .dm-control textarea {
     display: block;
     min-height: 58px;
+    max-height: 260px;
     padding: 7px 9px;
     font-size: 13px;
     line-height: 1.5;

@@ -14,8 +14,12 @@ import (
 )
 
 const (
-	maxAdvancedEffectBytes = 24 << 10
-	maxBASSourceBytes      = 32 << 10
+	// Text-drawing danmaku can be a large multi-line picture: a 300-character
+	// single line and large pasted character art must both fit. The effect JSON
+	// bound leaves room for UTF-8 CJK text and JSON escaping.
+	maxAdvancedEffectBytes  = 512 << 10
+	maxBASSourceBytes       = 32 << 10
+	maxAdvancedContentRunes = 64000
 )
 
 type advancedKeyframe struct {
@@ -90,8 +94,8 @@ func parseAdvancedEffect(raw []byte) (advancedEffect, []byte, error) {
 	// place each line). Only validation looks at a trimmed copy; CRLF/CR input
 	// is normalized to LF so the stored content and the browser model agree.
 	effect.Content = strings.ReplaceAll(strings.ReplaceAll(effect.Content, "\r\n", "\n"), "\r", "\n")
-	if strings.TrimSpace(effect.Content) == "" || utf8.RuneCountInString(effect.Content) > 200 {
-		return effect, nil, fmt.Errorf("effect text must be 1-200 characters")
+	if strings.TrimSpace(effect.Content) == "" || utf8.RuneCountInString(effect.Content) > maxAdvancedContentRunes {
+		return effect, nil, fmt.Errorf("effect text must be 1-%d characters", maxAdvancedContentRunes)
 	}
 	// The lower bound is tiny enough for a 200-character single line to fit on
 	// the stage (0.1% of the width); the upper bound is unchanged.

@@ -84,30 +84,60 @@ func TestParseAdvancedEffectRejectsBlankOrOversizedText(t *testing.T) {
 			t.Errorf("whitespace-only content %q: expected rejection", content)
 		}
 	}
-	if _, _, err := parseAdvancedEffect(advancedEffectWithContent(t, strings.Repeat("\n", 199)+"x")); err != nil {
-		t.Errorf("200 runes including line breaks should be accepted: %v", err)
+	if _, _, err := parseAdvancedEffect(advancedEffectWithContent(t, strings.Repeat("\n", maxAdvancedContentRunes-1)+"x")); err != nil {
+		t.Errorf("the full %d-rune cap including line breaks should be accepted: %v", maxAdvancedContentRunes, err)
 	}
-	if _, _, err := parseAdvancedEffect(advancedEffectWithContent(t, strings.Repeat("\n", 200)+"x")); err == nil {
-		t.Error("201 runes including line breaks should be rejected")
+	if _, _, err := parseAdvancedEffect(advancedEffectWithContent(t, strings.Repeat("\n", maxAdvancedContentRunes)+"x")); err == nil {
+		t.Errorf("%d runes including line breaks should be rejected", maxAdvancedContentRunes+1)
 	}
 }
 
 func TestParseAdvancedEffectAcceptsTinyFontForLongSingleLine(t *testing.T) {
 	var base map[string]any
-	if err := json.Unmarshal(advancedEffectWithContent(t, strings.Repeat("A", 200)), &base); err != nil {
+	if err := json.Unmarshal(advancedEffectWithContent(t, strings.Repeat("字", 300)), &base); err != nil {
 		t.Fatalf("decode effect: %v", err)
 	}
-	base["font_size"] = 0.1
+	base["font_size"] = 0.4
 	raw, err := json.Marshal(base)
 	if err != nil {
 		t.Fatalf("encode effect: %v", err)
 	}
 	effect, _, err := parseAdvancedEffect(raw)
 	if err != nil {
-		t.Fatalf("200-char single line at 0.1%% rejected: %v", err)
+		t.Fatalf("300-char single line at 0.4%% rejected: %v", err)
 	}
-	if effect.FontSize != 0.1 || len([]rune(effect.Content)) != 200 {
-		t.Fatalf("font_size=%v runes=%d, want 0.1 and 200", effect.FontSize, len([]rune(effect.Content)))
+	if effect.FontSize != 0.4 || len([]rune(effect.Content)) != 300 {
+		t.Fatalf("font_size=%v runes=%d, want 0.4 and 300", effect.FontSize, len([]rune(effect.Content)))
+	}
+}
+
+func TestParseAdvancedEffectAcceptsLargeTextDrawing(t *testing.T) {
+	var drawing strings.Builder
+	for i := 0; i < 80; i++ {
+		if i > 0 {
+			drawing.WriteByte('\n')
+		}
+		for j := 0; j < 100; j++ {
+			drawing.WriteString(" " + string(rune('0'+i%10)))
+		}
+	}
+	art := drawing.String()
+	if len([]rune(art)) <= 16000 {
+		t.Fatalf("test drawing is too small: %d runes", len([]rune(art)))
+	}
+	effect, canonical, err := parseAdvancedEffect(advancedEffectWithContent(t, art))
+	if err != nil {
+		t.Fatalf("large multi-line text drawing rejected: %v", err)
+	}
+	if effect.Content != art {
+		t.Fatalf("large drawing content was altered: %d runes stored, want %d", len([]rune(effect.Content)), len([]rune(art)))
+	}
+	var again advancedEffect
+	if err := json.Unmarshal(canonical, &again); err != nil || again.Content != art {
+		t.Fatalf("canonical JSON lost the large drawing (err %v)", err)
+	}
+	if _, _, err := parseAdvancedEffect(advancedEffectWithContent(t, strings.Repeat("\n", maxAdvancedContentRunes-1)+"x")); err != nil {
+		t.Fatalf("content at the %d-rune cap rejected: %v", maxAdvancedContentRunes, err)
 	}
 }
 

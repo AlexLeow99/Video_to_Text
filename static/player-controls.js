@@ -422,6 +422,7 @@
     var hoverControls = false;
     var pointerInPlayer = false;
     var lastPointerWasMouse = false;
+    var lastPointerType = '';
     var idleTimer = 0;
     var IDLE_HIDE_DELAY = 2600;
     var LEAVE_HIDE_DELAY = 500;
@@ -430,18 +431,23 @@
         return !!(activeElement && videoControls.contains(activeElement) && activeElement.matches && activeElement.matches(':focus-visible'));
     }
     function markPointerType(event) {
-        if (event && event.pointerType) lastPointerWasMouse = event.pointerType === 'mouse';
+        if (event && event.pointerType) {
+            lastPointerType = event.pointerType;
+            lastPointerWasMouse = event.pointerType === 'mouse';
+        }
     }
     function scheduleIdle(delay) {
         clearTimeout(idleTimer);
-        if (video.paused || video.ended || hoverControls || draggingSeek || anyVctlMenuOpen() || hasKeyboardFocusInControls()) return;
-        // Leaving the player with a mouse hides the bar after 0.5s. While the
-        // pointer stays over the video (or for touch input) keep the roomier
-        // 2.6s idle window so the controls never feel twitchy.
+        if (hoverControls || draggingSeek || anyVctlMenuOpen() || hasKeyboardFocusInControls()) return;
+        // Controls hide after inactivity while playing OR paused, so a paused
+        // frame can be inspected without the seek bar over it. Mouse users bring
+        // them back by pointing at the player; touch users tap the video. Leaving
+        // the player with a mouse hides the bar after 0.5s; otherwise the roomier
+        // 2.6s idle window keeps controls from feeling twitchy.
         var wait = typeof delay === 'number' ? delay
             : (pointerInPlayer || !lastPointerWasMouse ? IDLE_HIDE_DELAY : LEAVE_HIDE_DELAY);
         idleTimer = window.setTimeout(function () {
-            if (!video.paused && !video.ended && !hoverControls && !draggingSeek && !anyVctlMenuOpen() && !hasKeyboardFocusInControls()) {
+            if (!hoverControls && !draggingSeek && !anyVctlMenuOpen() && !hasKeyboardFocusInControls()) {
                 playerWrap.classList.add('controls-idle');
             }
         }, wait);
@@ -450,6 +456,17 @@
         playerWrap.classList.remove('controls-idle');
         clearTimeout(idleTimer);
         if (restartTimer !== false) scheduleIdle();
+    }
+    // Touch devices have no hover: tapping the video toggles the control bar
+    // instead of changing playback, so frames can be inspected and controls
+    // summoned/hidden with one finger. Play/pause stays on the control button.
+    function toggleControlsFromTap() {
+        clearTimeout(idleTimer);
+        if (playerWrap.classList.contains('controls-idle')) {
+            showControls(true);
+        } else if (!draggingSeek && !anyVctlMenuOpen()) {
+            playerWrap.classList.add('controls-idle');
+        }
     }
     function syncPlayState() {
         var playing = !video.paused && !video.ended;
@@ -509,32 +526,51 @@
     if (video) {
         video.addEventListener('click', function (event) {
             var activeVideo = window.VideoStage && window.VideoStage.current ? window.VideoStage.current() : video;
-            if (event.target === activeVideo) togglePlay();
+            if (event.target !== activeVideo) return;
+            if (lastPointerType === 'touch') {
+                toggleControlsFromTap();
+                return;
+            }
+            togglePlay();
         });
         video.addEventListener('play', function () { syncPlayState(); showControls(true); });
-        video.addEventListener('pause', function () { syncPlayState(); showControls(false); });
-        video.addEventListener('ended', function () { syncPlayState(); showControls(false); });
+        video.addEventListener('pause', function () { syncPlayState(); showControls(true); });
+        video.addEventListener('ended', function () { syncPlayState(); showControls(true); });
     }
     playerWrap.addEventListener('pointerenter', function (event) {
         markPointerType(event);
+        if (event.pointerType === 'touch') return;
         pointerInPlayer = true;
         showControls(true);
     });
     playerWrap.addEventListener('pointerleave', function (event) {
         markPointerType(event);
+        if (event.pointerType === 'touch') return;
         pointerInPlayer = false;
-        scheduleIdle(event && event.pointerType === 'touch' ? IDLE_HIDE_DELAY : LEAVE_HIDE_DELAY);
+        scheduleIdle(LEAVE_HIDE_DELAY);
     });
-    playerWrap.addEventListener('pointermove', function (event) { markPointerType(event); pointerInPlayer = true; showControls(true); });
-    playerWrap.addEventListener('pointerdown', function (event) { markPointerType(event); pointerInPlayer = true; showControls(true); });
+    playerWrap.addEventListener('pointermove', function (event) {
+        markPointerType(event);
+        if (event.pointerType === 'touch') return;
+        pointerInPlayer = true;
+        showControls(true);
+    });
+    playerWrap.addEventListener('pointerdown', function (event) {
+        markPointerType(event);
+        pointerInPlayer = true;
+        if (event.pointerType === 'touch') return;
+        showControls(true);
+    });
     videoControls.addEventListener('pointerenter', function (event) {
         markPointerType(event);
+        if (event.pointerType === 'touch') return;
         pointerInPlayer = true;
         hoverControls = true;
         showControls(true);
     });
     videoControls.addEventListener('pointerleave', function (event) {
         markPointerType(event);
+        if (event.pointerType === 'touch') return;
         hoverControls = false;
         scheduleIdle(!pointerInPlayer && lastPointerWasMouse ? LEAVE_HIDE_DELAY : IDLE_HIDE_DELAY);
     });
@@ -1371,4 +1407,8 @@
     });
     syncPlayState();
     syncProgress();
+    // Start the idle timer immediately: the bar shows briefly on load and then
+    // hides (also while paused); pointing at the player or tapping the video
+    // brings it back.
+    showControls(true);
 })();

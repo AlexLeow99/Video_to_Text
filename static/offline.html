@@ -71,6 +71,18 @@ button:focus-visible, a:focus-visible, video:focus-visible {
 ::selection { background: color-mix(in srgb, var(--accent) 40%, transparent); }
 .muted { color: var(--muted); }
 img { max-width: 100%; }
+.sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    clip-path: inset(50%);
+    border: 0;
+    white-space: nowrap;
+}
 .ui-sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
 .ui-icon { display: block; flex: 0 0 auto; width: 20px; height: 20px; overflow: visible; }
 
@@ -832,24 +844,26 @@ img { max-width: 100%; }
 .video-status.is-error .spinner { display: none; }
 .big-play {
     position: absolute;
-    inset: 0;
+    left: 50%;
+    top: 50%;
     z-index: 5;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 10px;
-    /* Sits below the custom controls (z-index 6) and keeps its label above the
-       control bar so the two never overlap on short/narrow players. */
-    padding: 0 0 80px;
+    display: grid;
+    place-items: center;
+    width: 62px;
+    height: 62px;
+    padding: 0;
     border: 0;
-    background: linear-gradient(180deg, rgba(0, 0, 0, 0.05), rgba(0, 0, 0, 0.45));
+    border-radius: 50%;
+    background: transparent;
     color: #fff;
-    font-size: 13.5px;
-    font-weight: 700;
-    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
     cursor: pointer;
+    transform: translate(-50%, -50%);
+    -webkit-appearance: none;
+    appearance: none;
 }
+.big-play:hover { color: #fff; }
+.big-play:focus { outline: none; }
+.big-play:focus-visible { outline: none; }
 .big-play-circle {
     display: grid;
     place-items: center;
@@ -862,9 +876,18 @@ img { max-width: 100%; }
     transition: transform 0.16s ease;
 }
 .big-play:hover .big-play-circle { transform: scale(1.05); }
+.big-play:focus-visible .big-play-circle {
+    box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.92), 0 12px 34px rgba(0, 0, 0, 0.35);
+}
 .big-play-circle svg { width: 28px; height: 28px; margin-left: 2px; }
 @media (max-width: 420px) {
-    .big-play { padding-bottom: 76px; }
+    .big-play {
+        top: calc(50% - 22px);
+        width: 52px;
+        height: 52px;
+    }
+    .big-play-circle { width: 52px; height: 52px; }
+    .big-play-circle svg { width: 24px; height: 24px; }
 }
 .offline-player-info { min-width: 0; }
 .offline-player-info .watch-title {
@@ -1198,7 +1221,7 @@ img { max-width: 100%; }
                     <span class="big-play-circle" aria-hidden="true">
                         <svg viewBox="0 0 24 24"><path d="M8 5.4v13.2L19 12 8 5.4Z" fill="currentColor"/></svg>
                     </span>
-                    <span id="bigPlayLabel" data-i18n="bigPlay"></span>
+                    <span id="bigPlayLabel" class="sr-only" data-i18n="bigPlay"></span>
                 </button>
                 <div class="video-controls" id="offlineVideoControls" role="group" aria-label="视频控制" data-i18n-aria="videoControls">
                     <div class="vctl-seek-wrap" id="offlineSeekWrap">
@@ -2394,12 +2417,11 @@ img { max-width: 100%; }
                 ? (saved.finished ? dict.replay : (pendingResumeTime > 0 ? dict.continuePlay : dict.bigPlay))
                 : dict.bigPlay;
         }
-        id('bigPlay').setAttribute('aria-label', fmt(dict.playAria, { title: entry.title || entry.filename }));
         replaceUrl(playerUrl(filename));
         window.scrollTo(0, 0);
         id('playerTitle').focus({ preventScroll: true });
         updateSidebarProgress();
-        showControls(false);
+        showControls(true);
         syncProgress();
         window.caches.open(MEDIA_CACHE).then(function (cache) {
             return cache.match(videoKey(filename));
@@ -2452,6 +2474,7 @@ img { max-width: 100%; }
         progressLastSaved = 0;
         id('videoStatus').hidden = true;
         updateSidebarProgress();
+        showControls(true);
         var playPromise = video.play();
         if (playPromise && playPromise.catch) {
             playPromise.catch(function () {
@@ -2527,6 +2550,7 @@ img { max-width: 100%; }
     var hoverControls = false;
     var pointerInPlayer = false;
     var lastPointerWasMouse = false;
+    var lastPointerType = '';
     var idleTimer = 0;
     var draggingSeek = false;
 
@@ -2638,18 +2662,23 @@ img { max-width: 100%; }
         return !!(activeElement && videoControls && videoControls.contains(activeElement) && activeElement.matches && activeElement.matches(':focus-visible'));
     }
     function markPointerType(event) {
-        if (event && event.pointerType) lastPointerWasMouse = event.pointerType === 'mouse';
+        if (event && event.pointerType) {
+            lastPointerType = event.pointerType;
+            lastPointerWasMouse = event.pointerType === 'mouse';
+        }
     }
     function scheduleIdle(delay) {
         clearTimeout(idleTimer);
-        if (!playerWrap || video.paused || video.ended || hoverControls || draggingSeek || menuIsOpen() || hasKeyboardFocusInControls()) return;
-        // Leaving the player with a mouse hides the bar after 0.5s. While the
-        // pointer stays over the video (or for touch input) keep the roomier
-        // 2.6s idle window so the controls never feel twitchy.
+        if (!playerWrap || hoverControls || draggingSeek || menuIsOpen() || hasKeyboardFocusInControls()) return;
+        // Controls hide after inactivity while playing OR paused, so a paused
+        // frame can be inspected without the seek bar over it. Mouse users bring
+        // them back by pointing at the player; touch users tap the video. Leaving
+        // the player with a mouse hides the bar after 0.5s; otherwise the roomier
+        // 2.6s idle window keeps controls from feeling twitchy.
         var wait = typeof delay === 'number' ? delay
             : (pointerInPlayer || !lastPointerWasMouse ? IDLE_HIDE_DELAY : LEAVE_HIDE_DELAY);
         idleTimer = window.setTimeout(function () {
-            if (!video.paused && !video.ended && !hoverControls && !draggingSeek && !menuIsOpen() && !hasKeyboardFocusInControls()) {
+            if (!hoverControls && !draggingSeek && !menuIsOpen() && !hasKeyboardFocusInControls()) {
                 playerWrap.classList.add('controls-idle');
             }
         }, wait);
@@ -2658,6 +2687,19 @@ img { max-width: 100%; }
         if (playerWrap) playerWrap.classList.remove('controls-idle');
         clearTimeout(idleTimer);
         if (restartTimer !== false) scheduleIdle();
+    }
+    // Touch devices have no hover: tapping the video toggles the control bar
+    // instead of changing playback, so frames can be inspected and controls
+    // summoned/hidden with one finger. Play/pause stays on the control button
+    // (and the big center play button).
+    function toggleControlsFromTap() {
+        if (!playerWrap) return;
+        clearTimeout(idleTimer);
+        if (playerWrap.classList.contains('controls-idle')) {
+            showControls(true);
+        } else if (!draggingSeek && !menuIsOpen()) {
+            playerWrap.classList.add('controls-idle');
+        }
     }
     function positionSpeedMenu() {
         if (!speedMenu || !speedBtn || speedMenu.hidden) return;
@@ -2709,6 +2751,7 @@ img { max-width: 100%; }
         hoverControls = false;
         pointerInPlayer = false;
         lastPointerWasMouse = false;
+        lastPointerType = '';
         if (playerWrap) playerWrap.classList.remove('controls-idle');
         clearTimeout(idleTimer);
         idleTimer = 0;
@@ -2720,10 +2763,16 @@ img { max-width: 100%; }
         syncFullscreen();
     }
     if (playBtn) playBtn.addEventListener('click', togglePlay);
-    video.addEventListener('click', togglePlay);
+    video.addEventListener('click', function () {
+        if (lastPointerType === 'touch') {
+            toggleControlsFromTap();
+            return;
+        }
+        togglePlay();
+    });
     video.addEventListener('play', function () { syncPlayState(); showControls(true); });
-    video.addEventListener('pause', function () { syncPlayState(); showControls(false); });
-    video.addEventListener('ended', function () { syncPlayState(); showControls(false); });
+    video.addEventListener('pause', function () { syncPlayState(); showControls(true); });
+    video.addEventListener('ended', function () { syncPlayState(); showControls(true); });
     video.addEventListener('ratechange', syncSpeed);
     video.addEventListener('volumechange', syncVolume);
     video.addEventListener('loadedmetadata', syncProgress);
@@ -2733,14 +2782,45 @@ img { max-width: 100%; }
     video.addEventListener('seeking', syncProgress);
     video.addEventListener('seeked', syncProgress);
     if (playerWrap) {
-        playerWrap.addEventListener('pointerenter', function (event) { markPointerType(event); pointerInPlayer = true; showControls(true); });
-        playerWrap.addEventListener('pointerleave', function (event) { markPointerType(event); pointerInPlayer = false; scheduleIdle(event && event.pointerType === 'touch' ? IDLE_HIDE_DELAY : LEAVE_HIDE_DELAY); });
-        playerWrap.addEventListener('pointermove', function (event) { markPointerType(event); pointerInPlayer = true; showControls(true); });
-        playerWrap.addEventListener('pointerdown', function (event) { markPointerType(event); pointerInPlayer = true; showControls(true); });
+        playerWrap.addEventListener('pointerenter', function (event) {
+            markPointerType(event);
+            if (event.pointerType === 'touch') return;
+            pointerInPlayer = true;
+            showControls(true);
+        });
+        playerWrap.addEventListener('pointerleave', function (event) {
+            markPointerType(event);
+            if (event.pointerType === 'touch') return;
+            pointerInPlayer = false;
+            scheduleIdle(LEAVE_HIDE_DELAY);
+        });
+        playerWrap.addEventListener('pointermove', function (event) {
+            markPointerType(event);
+            if (event.pointerType === 'touch') return;
+            pointerInPlayer = true;
+            showControls(true);
+        });
+        playerWrap.addEventListener('pointerdown', function (event) {
+            markPointerType(event);
+            pointerInPlayer = true;
+            if (event.pointerType === 'touch') return;
+            showControls(true);
+        });
     }
     if (videoControls) {
-        videoControls.addEventListener('pointerenter', function (event) { markPointerType(event); pointerInPlayer = true; hoverControls = true; showControls(true); });
-        videoControls.addEventListener('pointerleave', function (event) { markPointerType(event); hoverControls = false; scheduleIdle(!pointerInPlayer && lastPointerWasMouse ? LEAVE_HIDE_DELAY : IDLE_HIDE_DELAY); });
+        videoControls.addEventListener('pointerenter', function (event) {
+            markPointerType(event);
+            if (event.pointerType === 'touch') return;
+            pointerInPlayer = true;
+            hoverControls = true;
+            showControls(true);
+        });
+        videoControls.addEventListener('pointerleave', function (event) {
+            markPointerType(event);
+            if (event.pointerType === 'touch') return;
+            hoverControls = false;
+            scheduleIdle(!pointerInPlayer && lastPointerWasMouse ? LEAVE_HIDE_DELAY : IDLE_HIDE_DELAY);
+        });
         videoControls.addEventListener('focusin', function () { showControls(false); });
         videoControls.addEventListener('keydown', function () { showControls(true); });
         videoControls.addEventListener('focusout', function () { window.setTimeout(function () { if (!videoControls.contains(document.activeElement)) showControls(true); }, 0); });

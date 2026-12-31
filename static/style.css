@@ -3520,32 +3520,26 @@ body.cover-crop-open { overflow: hidden; }
 .chip.gray { color: var(--muted); }
 
 /* ------------------------------------------------ online player watch progress */
-/* Resume/replay affordance over the paused video. Sits below the custom control
-   bar (z-index 6) and above the danmaku preview layer (z-index 4), mirroring the
-   offline player's big-play overlay. Bottom padding keeps the circle and label
-   clear of the control bar (and its seek line) on short mobile videos. */
+/* Resume/replay affordance on the paused video: only the circular play button is
+   visible (no label, transparent backdrop), sitting above the custom control bar
+   (z-index 6). Only the circle is clickable so tapping elsewhere on touch still
+   toggles the controls; the sr-only label supplies the accessible name. */
 .watch-resume {
     position: absolute;
-    inset: 0;
+    left: 50%;
+    top: 50%;
     z-index: 5;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 10px;
-    width: 100%;
-    padding: 12px 12px 80px;
+    display: grid;
+    place-items: center;
+    width: 62px;
+    height: 62px;
+    padding: 0;
     border: 0;
-    border-radius: 0;
-    background: linear-gradient(180deg, rgba(0, 0, 0, 0.05), rgba(0, 0, 0, 0.45));
+    border-radius: 50%;
+    background: transparent;
     color: #fff;
-    font: inherit;
-    font-size: 13.5px;
-    font-weight: 700;
-    line-height: 1.45;
-    text-align: center;
-    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
     cursor: pointer;
+    transform: translate(-50%, -50%);
     -webkit-appearance: none;
     appearance: none;
 }
@@ -3569,15 +3563,11 @@ body.cover-crop-open { overflow: hidden; }
     box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.92), 0 12px 34px rgba(0, 0, 0, 0.35);
 }
 .watch-resume-circle .ui-icon { width: 28px; height: 28px; margin-left: 2px; }
-.watch-resume-label {
-    display: block;
-    max-width: 100%;
-    overflow-wrap: anywhere;
-}
 @media (max-width: 420px) {
     .watch-resume {
-        gap: 6px;
-        padding: 12px 12px 84px;
+        top: calc(50% - 22px);
+        width: 52px;
+        height: 52px;
     }
     .watch-resume-circle {
         width: 52px;
